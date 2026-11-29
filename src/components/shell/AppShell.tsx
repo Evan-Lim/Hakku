@@ -55,6 +55,9 @@ function InnerShell({ children }: { children: React.ReactNode }) {
 
   const isMirrorRoute = pathname?.startsWith("/portals/");
 
+  // The Hakku v5 app on "/" brings its own header, menu and footer.
+  if (pathname === "/") return <>{children}</>;
+
   return (
     <div className="flex min-h-screen flex-col bg-bg-white text-txt-black-900">
       <Skiplink href="#main-content">
