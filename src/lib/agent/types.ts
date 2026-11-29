@@ -38,7 +38,27 @@ export interface AgentFacts {
   daysSinceWorkCompleted?: number;
   invoiceAmountRm?: number;
   hasPaymentTerm?: boolean;
+  /** Days the client/platform has to pay under the agreement (e.g. Net 30 → 30). */
+  contractPaymentDays?: number;
   counterpartyName?: string;
+  /** Overtime / rest-day / public-holiday detail for employees. */
+  restDayHours?: number;
+  publicHolidayHours?: number;
+  /** Job is manual work or driving (EA First Schedule para 2): OT rules apply above RM4,000. */
+  manualOrDriver?: boolean;
+  epfNotDeducted?: boolean;
+  /** Part-time: the user themselves called the job "freelance". */
+  calledFreelance?: boolean;
+  /** Freelancer found the work through a gig platform (Act 872) rather than a direct client. */
+  viaPlatform?: boolean;
+  /** Identifiers the user typed (staff ID, rider ID, invoice/payout ref) — repeated in drafts, never invented. */
+  referenceIds?: string[];
+  payPeriod?: string;
+  branch?: string;
+  /** SME stamp-duty questions. */
+  stampInstrument?: "employment_contract" | "tenancy_workspace";
+  stampMonthlyRm?: number;
+  stampYears?: number;
 }
 
 export type AgentFactKey = keyof AgentFacts | "payrollFile" | "caseType";
@@ -50,7 +70,13 @@ export interface AgentQuestion {
   options?: { value: string; label: string }[];
 }
 
-export type AgentFindingLevel = "verified" | "potential" | "info";
+/**
+ * verified    – counted in the total.
+ * potential   – likely owed, counted in the total, but the user should keep proof.
+ * conditional – depends on an outcome or a fact we don't have yet; shown separately, NOT counted.
+ * info        – no money; something to know or do.
+ */
+export type AgentFindingLevel = "verified" | "potential" | "conditional" | "info";
 
 export interface AgentFinding {
   level: AgentFindingLevel;
@@ -62,7 +88,7 @@ export interface AgentFinding {
   citation: string;
 }
 
-export type PortalId = "wfw" | "gig_eaduan" | "mytax" | "kwsp";
+export type PortalId = "wfw" | "gig_eaduan" | "mytax" | "kwsp" | "small_claims";
 
 export interface PortalField {
   key: string;
@@ -90,6 +116,8 @@ export interface FormalBmReport {
   body: string;
   lampiran: string[];
   amountsUsedRm: number[];
+  /** Complaint category for portal forms when it differs from the case default. */
+  categoryMs?: string;
 }
 
 export interface AgentRequest {
@@ -109,7 +137,12 @@ export interface AgentResponse {
   steps: AgentStep[];
   questions: AgentQuestion[];
   findings: AgentFinding[];
+  /** Confirmed + likely amounts only. */
   totalRm: number;
+  /** Amounts that depend on an outcome (e.g. suspension inquiry) — never added to totalRm. */
+  conditionalRm: number;
+  /** Shown above the questions, e.g. when a negative number was typed. */
+  inputWarnings: string[];
   report: FormalBmReport | null;
   portals: PortalFillPlan[];
   /** Things only the user may do: log in with their own identity, review, and press submit. */

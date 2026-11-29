@@ -101,7 +101,7 @@ function InnerShell({ children }: { children: React.ReactNode }) {
         </NavbarMenu>
 
         <NavbarAction>
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="ml-3 flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Toggleable Sovereign AI Mode */}
             <button
               type="button"
@@ -111,7 +111,7 @@ function InnerShell({ children }: { children: React.ReactNode }) {
                   ? "Toggle between Live YTL ILMU API and Offline Sovereign Demo"
                   : "Sovereign Demo active (add ILMU_API_KEY in .env.local for Live YTL ILMU)"
               }
-              className="hidden items-center gap-1.5 rounded-full border border-otl-gray-200 bg-bg-washed px-2.5 py-1 text-body-xs font-medium text-txt-black-700 transition hover:bg-bg-white-hover md:flex"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-otl-gray-200 bg-bg-washed px-2.5 py-1 text-body-xs font-medium text-txt-black-700 transition hover:bg-bg-white-hover md:flex"
             >
               <Cpu className="h-3.5 w-3.5 text-txt-primary" />
               <span>
@@ -130,8 +130,9 @@ function InnerShell({ children }: { children: React.ReactNode }) {
               size="small"
               onClick={() => setLocale(locale === "en" ? "bm" : "en")}
               aria-label="Toggle language"
+              className="whitespace-nowrap"
             >
-              <Globe className="mr-1 h-3.5 w-3.5" />
+              <Globe className="mr-1 hidden h-3.5 w-3.5 sm:block" />
               {locale === "en" ? "BM" : "EN"}
             </Button>
 
@@ -141,14 +142,16 @@ function InnerShell({ children }: { children: React.ReactNode }) {
               variant={digitalIdProfile.authenticated ? "primary-outline" : "primary-fill"}
               size="small"
               onClick={() => setMyDigitalIdDialogOpen(true)}
+              className="whitespace-nowrap"
+              aria-label={t(locale, "signInMyDigitalId")}
             >
-              <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+              <ShieldCheck className="h-3.5 w-3.5 sm:mr-1.5" />
               <span className="hidden sm:inline">
                 {digitalIdProfile.authenticated
                   ? digitalIdProfile.nama.split(" ")[0]
                   : t(locale, "signInMyDigitalId")}
               </span>
-              <span className="sm:hidden">MyDigital ID</span>
+              <span className="sr-only sm:hidden">MyDigital ID</span>
             </Button>
           </div>
         </NavbarAction>

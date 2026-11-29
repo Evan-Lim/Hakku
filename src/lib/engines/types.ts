@@ -98,6 +98,8 @@ export interface GigCaseInput {
   statesSuspensionProcess: boolean;
   invoiceOrPayoutAmountRm: number;
   daysSinceWorkCompleted: number;
+  /** Days to pay under the agreement (e.g. Net 30). Act 872's 7-day default only applies when none was agreed. */
+  agreedPaymentDays?: number;
   isSuspended: boolean;
   suspensionDaysElapsed: number;
   averageDailyEarningsRm: number;
@@ -132,6 +134,10 @@ export interface StampDutyInput {
   tenancyYears: number;
   duplicateCopies: number;
   signedDaysAgo: number;
+  /** Fixed monthly allowances also count towards the Item 4 RM3,000 test. */
+  fixedAllowanceRm?: number;
+  /** Date the check is made (defaults to today). Used to work out the execution date for PKPS. */
+  asOf?: string;
   isSubsidiarySupplementaryDoc?: boolean;
   alreadyStamped: boolean;
 }
@@ -148,6 +154,10 @@ export interface StampDutyResult {
   isPast30DayWindow: boolean;
   pkpsAmnestyEligible: boolean;
   pkpsDeadline: string;
+  /** Execution date worked out from signedDaysAgo (YYYY-MM-DD). */
+  executedOn: string;
+  /** s.47A late-stamping penalty estimate (0 when on time or waived under PKPS). */
+  latePenaltyRm: number;
   findings: AuditFinding[];
 }
 

@@ -50,3 +50,32 @@
 @media (prefers-reduced-motion: reduce) {
   .hk-in, .hk-pop, .hk-ring, .hk-draw { animation: none; stroke-dashoffset: 0; }
 }
+
+/* QA 28 Nov: no sideways scroll on phones (390px showed ~12px of horizontal overflow). */
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+/* Form controls follow the theme (white-on-white text in dark mode on /lapor).
+   :where() keeps specificity at zero, so any utility class or inline style still wins. */
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select) {
+  background-color: rgb(var(--bg-white));
+  color: rgb(var(--txt-black-900));
+}
+:where(input, textarea)::placeholder {
+  color: rgb(var(--txt-black-500));
+}
+
+/* Theme-aware scrollbars for long reports and wide tables. */
+.hk-scroll,
+.dark textarea,
+.dark .overflow-auto,
+.dark .overflow-x-auto {
+  scrollbar-color: rgb(var(--otl-gray-300)) transparent;
+  scrollbar-width: thin;
+}
+.dark {
+  color-scheme: dark;
+}

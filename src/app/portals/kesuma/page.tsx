@@ -28,10 +28,8 @@ export default function KesumaMirrorPage() {
   );
 
   const defaultTab = persona === "freelancer" ? "tribunal" : "wfw";
-  const claimAmt =
-    defaultTab === "tribunal"
-      ? portalPayload.gigSummary?.totalClaimableRm ?? 1685
-      : portalPayload.payrollSummary?.underpaymentVarianceRm ?? 0;
+  // The Tribunal tab is the gig claim: always the gig amount, never an SME payroll gap.
+  const claimAmt = portalPayload.gigSummary?.totalClaimableRm ?? 0;
 
   const submitCase = (prefix: string) => {
     setTicketRef(`${prefix}-${Math.floor(10000 + Math.random() * 89999)}-2026`);

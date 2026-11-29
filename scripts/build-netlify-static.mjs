@@ -30,7 +30,7 @@ try {
   }
 
   console.log("Building Hakku static export for Netlify Drop...");
-  execSync("npx next build", {
+  execSync(`"${process.execPath}" scripts/next-build.mjs`, {
     cwd: rootDir,
     stdio: "inherit",
     env: {

@@ -2,15 +2,15 @@
 // live mode may ask ILMU to polish it, but the polish is only accepted if every
 // ringgit amount is unchanged (checkAmountsPreserved).
 
-import type { AgentCaseType, AgentFinding, FormalBmReport } from "./types";
+import type { AgentCaseType, AgentFacts, AgentFinding, FormalBmReport } from "./types";
 import { rmText } from "./portals";
 
 const PERKARA: Record<AgentCaseType, string> = {
   employee: "Aduan Gaji Tidak Dibayar Mengikut Akta Kerja 1955 dan Perintah Gaji Minimum 2024",
   part_time: "Aduan Kadar Gaji Sejam di Bawah Kadar Minimum (Perintah Gaji Minimum 2024)",
-  gig_rider: "Aduan Penggantungan Akaun dan Bayaran Pendapatan di Bawah Akta Pekerja Gig 2025 (Akta 872)",
+  gig_rider: "Aduan Bayaran Pendapatan dan Penggantungan Akaun di Bawah Akta Pekerja Gig 2025 (Akta 872)",
   freelancer: "Aduan Bayaran Pendapatan Tertunggak di Bawah Akta Pekerja Gig 2025 (Akta 872)",
-  sme: "Pembetulan Caruman dan Penyeteman Sebelum Pembayaran Gaji",
+  sme: "Penyeteman Dokumen dan Pembetulan Caruman",
 };
 
 const LAMPIRAN: Record<AgentCaseType, string[]> = {
@@ -20,6 +20,8 @@ const LAMPIRAN: Record<AgentCaseType, string[]> = {
   freelancer: ["Salinan invois", "Bukti penyerahan kerja", "Perbualan atau perjanjian dengan klien", "Laporan kiraan Hakku"],
   sme: ["Senarai gaji bulan semasa", "Perjanjian sewa / kontrak pekerjaan", "Laporan kiraan Hakku"],
 };
+
+const CONTRIBUTIONS_ONLY_PERKARA = "Aduan Caruman KWSP dan PERKESO Tidak Dibuat oleh Majikan";
 
 const PARTY_PLACEHOLDER: Record<AgentCaseType, string> = {
   employee: "[nama majikan]",
@@ -50,26 +52,48 @@ export function citationMs(c: string) {
     .replace(/\bAct\b/g, "Akta");
 }
 
-export function buildFormalBmReport(caseType: AgentCaseType, findings: AgentFinding[], totalRm: number, counterparty?: string): FormalBmReport {
+export function buildFormalBmReport(
+  caseType: AgentCaseType,
+  findings: AgentFinding[],
+  totalRm: number,
+  counterparty?: string,
+  extra: { conditionalRm?: number; facts?: AgentFacts } = {}
+): FormalBmReport {
   const party = partyOrPlaceholder(caseType, counterparty);
+  const facts = extra.facts ?? {};
+  const conditionalRm = extra.conditionalRm ?? 0;
   const rows = findings.filter((f) => f.level !== "info" || f.amountRm > 0);
   const butiran = rows
     .map((f, i) => {
       const amt = f.amountRm > 0 && !f.titleMs.includes(rmText(f.amountRm)) ? `: ${rmText(f.amountRm)}` : "";
-      return `(${letters[i]}) ${f.titleMs}${amt}. ${f.workingMs} [${citationMs(f.citation)}]`;
+      const note = f.level === "conditional" ? " (bergantung pada keputusan; tidak termasuk dalam jumlah)" : "";
+      return `(${letters[i]}) ${f.titleMs}${amt}${note}. ${f.workingMs} [${citationMs(f.citation)}]`;
     })
     .join("\n");
+  // Identifiers the user typed are repeated so the reader can find the record. Nothing is invented.
+  const refs = [
+    facts.referenceIds?.length ? `No. rujukan: ${facts.referenceIds.join(", ")}` : "",
+    facts.branch ? `Cawangan: ${facts.branch}` : "",
+    facts.payPeriod ? `Tempoh: ${facts.payPeriod}` : "",
+  ].filter(Boolean);
+  const contributionsOnly = caseType === "part_time" && totalRm === 0 && conditionalRm === 0;
+  const totalLine = contributionsOnly
+    ? "3. Tiada tunggakan gaji dikira, tetapi caruman KWSP dan PERKESO yang sepatutnya dibuat untuk saya perlu disemak."
+    : conditionalRm > 0
+      ? `3. Jumlah yang terhutang sekarang ialah ${rmText(totalRm)}. Secara berasingan, sehingga ${rmText(conditionalRm)} lagi mungkin perlu dibayar bergantung pada keputusan yang dinyatakan di atas. Kiraan ini dibuat berdasarkan maklumat yang saya berikan dan peruntukan undang-undang yang berkaitan.`
+      : `3. Jumlah keseluruhan yang dianggarkan terhutang ialah ${rmText(totalRm)}. Kiraan ini dibuat berdasarkan maklumat yang saya berikan dan peruntukan undang-undang yang berkaitan.`;
   const body = [
     "Tuan/Puan,",
     "",
     `Saya, [nama penuh seperti dalam MyKad], ingin mengemukakan aduan terhadap ${party} berhubung perkara di atas.`,
+    ...(refs.length ? ["", refs.join(" · ")] : []),
     "",
     "2. Butiran aduan adalah seperti berikut:",
     butiran,
     "",
-    `3. Jumlah keseluruhan yang dianggarkan terhutang ialah ${rmText(totalRm)}. Kiraan ini dibuat berdasarkan maklumat yang saya berikan dan peruntukan undang-undang yang berkaitan.`,
+    totalLine,
     "",
-    "4. Bersama-sama ini saya lampirkan dokumen sokongan seperti yang disenaraikan. Saya memohon pihak tuan/puan menyiasat perkara ini dan mengambil tindakan yang sewajarnya.",
+    "4. Saya akan mengemukakan dokumen sokongan yang disenaraikan di bawah bersama aduan ini. Saya memohon pihak tuan/puan menyiasat perkara ini dan mengambil tindakan yang sewajarnya.",
     "",
     "Sekian, terima kasih.",
     "",
@@ -79,7 +103,13 @@ export function buildFormalBmReport(caseType: AgentCaseType, findings: AgentFind
   ].join("\n");
   // Every RM figure in the template (totals and engine working) is the allow-list for the polish guard.
   const amountsUsedRm = [...new Set((body.match(/RM\s?[0-9][0-9,]*(?:\.[0-9]{1,2})?/gi) ?? []).map((s) => Number(s.replace(/RM\s?|,/gi, ""))))];
-  return { perkara: PERKARA[caseType], body, lampiran: LAMPIRAN[caseType], amountsUsedRm };
+  return {
+    perkara: contributionsOnly ? CONTRIBUTIONS_ONLY_PERKARA : PERKARA[caseType],
+    body,
+    lampiran: LAMPIRAN[caseType],
+    amountsUsedRm,
+    ...(contributionsOnly ? { categoryMs: "Caruman KWSP / PERKESO tidak dibuat" } : {}),
+  };
 }
 
 /** True only if the text mentions exactly the allowed ringgit amounts (no new, changed or missing figures). */

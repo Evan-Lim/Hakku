@@ -19,6 +19,15 @@ export const STATUTORY_CONSTANTS_2026 = {
   stampDuplicateCopyDutyRm: 10,
   stampWindowDays: 30,
   pkpsAmnestyExpiryDate: "2026-12-31",
+  /** PKPS 2026 only covers instruments executed from 1 Jan 2023 to 31 Dec 2025. */
+  pkpsInstrumentFrom: "2023-01-01",
+  pkpsInstrumentTo: "2025-12-31",
+  lindung24JamEffectiveDate: "2026-06-01",
+  lindung24JamOptOutDeadline: "2026-08-31",
+  /** Employment Act First Schedule: OT rules cover wages up to RM4,000 (manual workers and drivers at any wage). */
+  ea1955OtWageCeilingRm: 4000,
+  /** Small Claims (Order 93, Rules of Court 2012) limit. */
+  smallClaimsLimitRm: 5000,
 } as const;
 
 export const CITATIONS: Record<string, StatutoryCitation> = {
@@ -58,17 +67,17 @@ export const CITATIONS: Record<string, StatutoryCitation> = {
     act: "SOCSO Act 1969 & EIS Act 2017",
     section: "RM6,000 Insured Wage Ceiling",
     summaryEn:
-      "PERKESO Category 1 (1.75% employer / 0.5% employee) and EIS (0.2% each for citizens under 60) follow RM100 wage midpoint bands up to RM6,000.",
+      "PERKESO Category 1 (1.75% employer / 0.5% employee, including foreign workers first registered before 55) and EIS (0.2% each, citizens under 60 only) follow RM100 wage midpoint bands up to RM6,000.",
     summaryBm:
-      "PERKESO Kategori 1 (1.75% majikan / 0.5% pekerja) dan SIP/EIS (0.2% setiap pihak bagi warganegara <60 tahun) mengikut julat RM100 sehingga siling RM6,000.",
+      "PERKESO Kategori 1 (1.75% majikan / 0.5% pekerja, termasuk pekerja asing yang didaftarkan sebelum 55 tahun) dan SIP/EIS (0.2% setiap pihak, warganegara bawah 60 tahun sahaja) mengikut julat RM100 sehingga siling RM6,000.",
   },
   LINDUNG_24_JAM: {
     act: "PERKESO Skim Kemalangan Bukan Bencana Kerja (SKBBK)",
-    section: "Lindung 24 Jam (July 2026)",
+    section: "Lindung 24 Jam (in force 1 June 2026)",
     summaryEn:
-      "Phase 1 employee contribution is 0.75% up to RM6,000 ceiling. Mandatory for foreign workers; optional (opt-out permitted) for Malaysian citizens.",
+      "Phase 1 employee contribution is 0.75% of the PERKESO wage band, up to the RM6,000 ceiling. Mandatory for foreign workers and Category 2; Malaysian citizens could opt out until 31 August 2026.",
     summaryBm:
-      "Caruman fasa 1 pekerja ialah 0.75% sehingga siling RM6,000. Wajib bagi pekerja asing; pilihan (pengecualian dibenarkan) bagi warganegara Malaysia.",
+      "Caruman fasa 1 pekerja ialah 0.75% mengikut julat upah PERKESO, sehingga siling RM6,000. Wajib bagi pekerja asing dan Kategori 2; warganegara Malaysia boleh menarik diri sehingga 31 Ogos 2026.",
   },
   ACT_872_GIG_CONTRACT: {
     act: "Gig Workers Act 2025 (Act 872)",
@@ -106,9 +115,9 @@ export const CITATIONS: Record<string, StatutoryCitation> = {
     act: "Stamp Act 1949 (2026 Self-Assessment)",
     section: "First Schedule Item 49(a) & PKPS Amnesty",
     summaryEn:
-      "The historical RM2,400 annual rent exemption is abolished; tenancy duty applies to full annual rent per RM250 block (RM1/RM3/RM5/RM7). PKPS amnesty ends Dec 31, 2026.",
+      "The historical RM2,400 annual rent exemption is abolished; tenancy duty applies to full annual rent per RM250 block (RM1/RM3/RM5/RM7). PKPS 2026 waives late penalties only for instruments executed 2023–2025, if stamped by 31 Dec 2026. Later instruments stamped after 30 days attract the s.47A penalty.",
     summaryBm:
-      "Pengecualian sewa tahunan RM2,400 telah dimansuhkan; duti dikenakan atas keseluruhan sewa tahunan setiap RM250 (RM1/RM3/RM5/RM7). Pengampunan PKPS tamat 31 Dis 2026.",
+      "Pengecualian sewa tahunan RM2,400 telah dimansuhkan; duti dikenakan atas keseluruhan sewa tahunan setiap RM250 (RM1/RM3/RM5/RM7). PKPS 2026 hanya mengecualikan penalti bagi surat cara yang disempurnakan 2023–2025 jika disetem sebelum 31 Dis 2026. Surat cara selepas itu yang lewat disetem dikenakan penalti s.47A.",
   },
 };
 

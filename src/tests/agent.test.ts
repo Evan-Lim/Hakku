@@ -44,10 +44,11 @@ describe("runAgent", () => {
     expect(r.handoff?.userMust).toEqual(["login", "review", "submit"]);
   });
 
-  it("gig rider: suspension allowance from the engine", () => {
+  it("gig rider: suspension payment is conditional, kept out of the total", () => {
     const r = runAgent({ message: "Grab gantung akaun saya 19 hari, purata RM110 sehari" }, NOW);
     expect(r.caseType).toBe("gig_rider");
-    expect(r.totalRm).toBe(1045);
+    expect(r.totalRm).toBe(0);
+    expect(r.conditionalRm).toBe(1045);
     expect(r.portals[0].portalId).toBe("gig_eaduan");
   });
 
