@@ -78,7 +78,7 @@ export default function PortalsDirectoryPage() {
           <p className="mt-1 text-body-sm text-txt-black-500">
             {locale === "bm"
               ? "Memperlihatkan bagaimana Hakku akan mempraisi terus aplikasi kerajaan setelah disambungkan ke MyDigital ID & MyGDX."
-              : "Demonstrating zero-retyping pre-fill across all 5 Malaysian statutory portals powered by MyDigital ID."}
+              : "Demonstrating zero-retyping pre-fill across 4 Malaysian statutory portals powered by MyDigital ID."}
           </p>
         </div>
 

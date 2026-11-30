@@ -6,3 +6,4 @@ out/
 .DS_Store
 *.tsbuildinfo
 coverage/
+.next-static/

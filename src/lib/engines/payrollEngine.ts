@@ -86,11 +86,22 @@ export function calculateSocsoAndEis(
   const bracketIndex = Math.max(1, Math.ceil(cappedWage / 100));
   const midpoint = bracketIndex * 100 - 50;
 
-  if (citizenship === "foreign" || ageGroup === "60_plus") {
+  if (ageGroup === "60_plus") {
     // Category 2 (Employment Injury only: 1.25% employer, 0% employee; EIS exempt)
     return {
       socsoEmployeeRm: 0,
       socsoEmployerRm: roundToNearestFiveSen(midpoint * 0.0125),
+      eisEmployeeRm: 0,
+      eisEmployerRm: 0,
+    };
+  }
+
+  if (citizenship === "foreign") {
+    // Foreign workers first registered before 55 are Category 1 (1.75% employer / 0.5% employee).
+    // EIS does not cover foreign workers.
+    return {
+      socsoEmployeeRm: roundToNearestFiveSen(midpoint * 0.005),
+      socsoEmployerRm: roundToNearestFiveSen(midpoint * 0.0175),
       eisEmployeeRm: 0,
       eisEmployerRm: 0,
     };
@@ -105,8 +116,9 @@ export function calculateSocsoAndEis(
 }
 
 /**
- * Computes PERKESO Lindung 24 Jam (SKBBK) employee-borne Phase 1 (0.75% up to RM6,000 ceiling).
- * Mandatory for foreign workers; optional (opt-out allowed) for Malaysian citizens.
+ * Computes PERKESO Lindung 24 Jam (SKBBK) employee-borne Phase 1 (0.75% up to RM6,000 ceiling),
+ * using the same RM100 wage band midpoint as the PERKESO table (RM1,902.53 → band RM1,900.01–2,000 → RM14.65).
+ * In force 1 June 2026. Mandatory for foreign workers and Category 2; citizens could opt out until 31 Aug 2026.
  */
 export function calculateLindung24Jam(
   wagesRm: number,
@@ -116,7 +128,8 @@ export function calculateLindung24Jam(
   if (wagesRm <= 0) return 0;
   if (citizenship === "citizen" && optOut) return 0;
   const capped = Math.min(wagesRm, STATUTORY_CONSTANTS_2026.socsoCeilingRm);
-  return roundToNearestFiveSen(capped * STATUTORY_CONSTANTS_2026.lindung24JamPhase1Rate);
+  const midpoint = Math.max(1, Math.ceil(capped / 100)) * 100 - 50;
+  return roundToNearestFiveSen(midpoint * STATUTORY_CONSTANTS_2026.lindung24JamPhase1Rate);
 }
 
 /**
@@ -261,7 +274,9 @@ export function auditEmployeePayroll(
             : `Perbezaan Jadual Ketiga KWSP (Jangkaan Pekerja RM${epf.employeeRm} / Majikan RM${epf.employerRm})`,
         detailEn: `Recorded EE RM${d.epfEmployeeDeductedRm.toFixed(2)} / ER RM${d.epfEmployerContributedRm.toFixed(2)}. Statutory expectation is EE RM${epf.employeeRm.toFixed(2)} / ER RM${epf.employerRm.toFixed(2)}.`,
         detailBm: `Direkodkan Pekerja RM${d.epfEmployeeDeductedRm.toFixed(2)} / Majikan RM${d.epfEmployerContributedRm.toFixed(2)}. Jangkaan statutori ialah Pekerja RM${epf.employeeRm.toFixed(2)} / Majikan RM${epf.employerRm.toFixed(2)}.`,
-        varianceRm: Math.max(0, epfEmployerGap) + Math.max(0, Math.abs(epfEmployeeGap)),
+        // Only the employer's missing share is added to the total, so the line shows the same figure.
+        // The employee's own share (under-deducted from pay) is explained in the detail, not counted as owed.
+        varianceRm: positiveMissingEmployer,
         citation:
           input.citizenship === "foreign"
             ? CITATIONS.EPF_FOREIGN_2PCT

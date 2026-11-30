@@ -138,7 +138,7 @@ export function MyDigitalIdModal() {
       open={myDigitalIdDialogOpen}
       onOpenChange={setMyDigitalIdDialogOpen}
     >
-      <DialogBody className="max-w-lg">
+      <DialogBody className="flex max-h-[92vh] max-w-lg flex-col">
         <DialogHeader border>
           <div className="flex items-center gap-3">
             <img
@@ -161,7 +161,7 @@ export function MyDigitalIdModal() {
           </div>
         </DialogHeader>
 
-        <DialogContent className="space-y-4 py-4">
+        <DialogContent className="hk-scroll min-h-0 flex-1 space-y-4 overflow-y-auto py-4">
           <Callout variant="warning">
             <CalloutTitle>
               {locale === "bm"
