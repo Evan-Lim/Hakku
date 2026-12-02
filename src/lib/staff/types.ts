@@ -57,6 +57,7 @@ export interface StaffCaseFacts {
   extraChecked?: boolean;
   hourlyRateRm?: number;
   hoursThisMonth?: number;
+  partTimeScope?: "event" | "monthly";
   bossSetsShifts?: boolean;
 
   // Category 2: Gig Rider (Act 872)

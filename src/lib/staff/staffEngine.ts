@@ -599,6 +599,15 @@ export function extractStaffFacts(
     const rateM = /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam)/i.exec(tNoMinWageRef);
     if (rateM) f.hourlyRateRm = Number(rateM[1]);
 
+    if (
+      f.subIssue === "part_time_hourly" &&
+      /(event|majlis|konsert|booth|promoter|crew|banquet|roadshow|expo|fair|1 day|one day|seharian|sehari|weekend|hujung minggu|single shift|one[- ]?off|ad[- ]?hoc)/i.test(
+        lower
+      )
+    ) {
+      f.partTimeScope = "event";
+    }
+
     // Strip "LINDUNG 24 Jam" before matching OT hours so "24 Jam" never overwrites user's OT hours!
     const tWithoutLindung = t.replace(/lindung\s*24\s*jam/gi, "");
     const hrMatch = /(\d+(?:\.\d+)?)\s*(?:h\b|hrs?\b|hours?\b|jam\b)/i.exec(tWithoutLindung);
@@ -997,19 +1006,29 @@ function buildQuestionForMissing(
 
     case "hoursThisMonth":
       return {
-        replyText: isEn
-          ? "How many total hours did you work this month?"
-          : "Berapa jumlah jam anda bekerja bulan ini?",
-        quickChips: isEn
-          ? ["40 hours", "60 hours", "80 hours", "100 hours"]
-          : ["40 jam", "60 jam", "80 jam", "100 jam"],
+        replyText:
+          f.partTimeScope === "event"
+            ? isEn
+              ? "Got it — even for a one-off event or single shift, Malaysia's RM8.72/hr minimum rate still applies. How many total hours did you work for that event?"
+              : "Faham — walaupun hanya satu acara (event) atau syif singkat, kadar minimum RM8.72 sejam tetap terpakai. Berapa jumlah jam anda bekerja untuk acara tersebut?"
+            : isEn
+              ? "How many total hours did you work (for that event, shift, or month)?"
+              : "Berapa jumlah jam anda bekerja (untuk acara, syif, atau bulan ini)?",
+        quickChips:
+          f.partTimeScope === "event"
+            ? isEn
+              ? ["6 hours", "8 hours", "12 hours", "24 hours"]
+              : ["6 jam", "8 jam", "12 jam", "24 jam"]
+            : isEn
+              ? ["8 hours", "16 hours", "40 hours", "80 hours"]
+              : ["8 jam", "16 jam", "40 jam", "80 jam"],
       };
 
     case "bossSetsShifts":
       return {
         replyText: isEn
-          ? "Does your boss set your shifts and tell you how to do the job (even if they call it 'freelance')?"
-          : "Adakah majikan menetapkan jadual syif dan cara kerja anda (walaupun dipanggil 'freelance')?",
+          ? "Does your boss or organizer set your shifts and tell you how to do the job (even if they call it 'freelance' or 'event crew')?"
+          : "Adakah majikan atau penganjur menetapkan jadual syif dan cara kerja anda (walaupun dipanggil 'freelance' atau 'kru acara')?",
         quickChips: isEn
           ? ["Yes, boss sets shifts", "No, I choose my own hours"]
           : ["Ya, bos tetap syif", "Tidak, saya pilih masa sendiri"],
@@ -1375,8 +1394,8 @@ function buildInvalidInputWarning(lang: StaffLang, missing: MissingFieldKey): st
         : "Saya perlukan nombor RM (contoh: 1850 atau 0) untuk soalan itu. Sila masukkan angka atau pilih butang.";
     case "hoursThisMonth":
       return isEn
-        ? "Please enter the total hours worked this month (for example: 40 or 80 hours)."
-        : "Sila masukkan jumlah jam kerja bulan ini (contoh: 40 atau 80 jam).";
+        ? "Please enter the total hours worked as a number (for example: 8, 12, or 40 hours) — even for a single event or shift."
+        : "Sila masukkan jumlah jam bekerja dalam bentuk nombor (contoh: 8, 12, atau 40 jam) — termasuk untuk satu acara atau syif sahaja.";
     case "otHours":
       return isEn
         ? "Please enter the exact number of OT hours (for example: 8 or 16 hours)."
