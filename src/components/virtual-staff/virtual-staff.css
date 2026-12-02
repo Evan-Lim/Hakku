@@ -713,6 +713,28 @@
   border-color: var(--blue);
 }
 
+.vs-chip-other {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #fff;
+  border: 1.5px dashed var(--blue);
+  color: var(--blue);
+}
+
+.vs-chip-other:hover,
+.vs-chip-other.active {
+  background: var(--sky);
+  border-style: solid;
+}
+
+.vs-other-hint {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--blue);
+}
+
 .vs-comp {
   flex: none;
   padding: 8px 12px 10px;
@@ -734,9 +756,10 @@
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
-.vs-box:focus-within {
+.vs-box:focus-within,
+.vs-box-highlight {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px rgba(31, 79, 216, 0.14);
+  box-shadow: 0 0 0 3px rgba(31, 79, 216, 0.16);
 }
 
 .vs-box input {
