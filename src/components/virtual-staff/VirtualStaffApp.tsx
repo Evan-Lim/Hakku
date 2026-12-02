@@ -77,7 +77,8 @@ const UI_TEXT = {
   en: {
     steps: "Steps",
     tag: "Your workplace rights helper",
-    voice: "Voice reply",
+    voiceOff: "Voice: Off",
+    voiceOn: "Voice: On",
     report: "Report",
     sign: "not a government agency",
     b3: "Please check",
@@ -95,11 +96,15 @@ const UI_TEXT = {
     gmail: "Send by Gmail",
     wa: "Send Step-1 via WhatsApp",
     portal: "Copy & Open Official Portal",
+    copyDraft: "Copy Draft",
+    copiedDraft: "Copied ✓",
     mTitle: "Check before sending",
     mCheck: "I have checked that my details and amounts are correct",
     cancel: "Cancel",
     go: "Continue",
     you: "You",
+    typingMsg: "Hakku is checking…",
+    progressLabel: "Case details",
     drafting: "Drafting",
     ready: "Ready to check",
     liveAi: "Live YTL ILMU",
@@ -114,8 +119,17 @@ const UI_TEXT = {
     msgLabel: "Message",
     speakLabel: "Speak",
     closeLabel: "Close",
-    typeOwn: "✏️ Type my own answer",
+    dismissWarn: "Dismiss warning",
     repCardTitle: "Report Draft",
+    tabChat: "Chat",
+    tabReportShort: "Report",
+    statusFormal: "Formal Complaint",
+    statusBrief: "Compliance Brief",
+    statusCheck: "Status Check",
+    condSuffix: "conditional",
+    namesReady: "Ready",
+    namesMissing: "Fill names",
+    checkedLabel: "checked",
     st: {
       greet: "Greeting",
       listen: "Listen",
@@ -138,7 +152,8 @@ const UI_TEXT = {
   ms: {
     steps: "Langkah",
     tag: "Pembantu hak pekerja anda",
-    voice: "Balasan suara",
+    voiceOff: "Suara: Mati",
+    voiceOn: "Suara: Hidup",
     report: "Laporan",
     sign: "bukan agensi kerajaan",
     b3: "Sila semak",
@@ -156,11 +171,15 @@ const UI_TEXT = {
     gmail: "Hantar melalui Gmail",
     wa: "Hantar Langkah 1 via WhatsApp",
     portal: "Salin & Buka Portal Rasmi",
+    copyDraft: "Salin Draf",
+    copiedDraft: "Disalin ✓",
     mTitle: "Semak sebelum hantar",
     mCheck: "Saya telah menyemak bahawa semua butiran dan jumlah adalah betul",
     cancel: "Batal",
     go: "Teruskan",
     you: "Anda",
+    typingMsg: "Hakku sedang menyemak…",
+    progressLabel: "Butiran kes",
     drafting: "Sedang ditulis",
     ready: "Sedia untuk disemak",
     liveAi: "YTL ILMU Langsung",
@@ -175,8 +194,17 @@ const UI_TEXT = {
     msgLabel: "Mesej",
     speakLabel: "Bercakap",
     closeLabel: "Tutup",
-    typeOwn: "✏️ Taip jawapan sendiri",
+    dismissWarn: "Tutup amaran",
     repCardTitle: "Laporan Aduan",
+    tabChat: "Sembang",
+    tabReportShort: "Laporan",
+    statusFormal: "Aduan Rasmi",
+    statusBrief: "Ringkasan Pematuhan",
+    statusCheck: "Semakan Status",
+    condSuffix: "bersyarat",
+    namesReady: "Lengkap",
+    namesMissing: "Isi nama",
+    checkedLabel: "disemak",
     st: {
       greet: "Alu-aluan",
       listen: "Dengar",
@@ -233,11 +261,13 @@ export default function VirtualStaffApp() {
   const [chips, setChips] = useState<string[]>(() => getStaffGreeting("en").chips);
   const [inputVal, setInputVal] = useState("");
   const [dynamicPlaceholder, setDynamicPlaceholder] = useState("");
-  const [highlightBox, setHighlightBox] = useState(false);
+  const [inlineWarning, setInlineWarning] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [report, setReport] = useState<StaffReportData | null>(null);
   const [editedReport, setEditedReport] = useState<EditableReportFields | null>(null);
+  const [checkedEvidence, setCheckedEvidence] = useState<Record<number, boolean>>({});
+  const [copied, setCopied] = useState(false);
   const [politeDraft, setPoliteDraft] = useState("");
   const [calcDisplay, setCalcDisplay] = useState("RM 0.00");
   const [toastMsg, setToastMsg] = useState("");
@@ -262,13 +292,7 @@ export default function VirtualStaffApp() {
     scrollBottom();
     const raf = window.requestAnimationFrame(scrollBottom);
     return () => window.cancelAnimationFrame(raf);
-  }, [captions, chips]);
-
-  function focusCustomInput() {
-    setHighlightBox(true);
-    window.setTimeout(() => setHighlightBox(false), 900);
-    window.requestAnimationFrame(() => inputRef.current?.focus());
-  }
+  }, [captions, chips, busy, inlineWarning]);
 
   const t = UI_TEXT[lang];
 
@@ -344,8 +368,11 @@ export default function VirtualStaffApp() {
     setCaptions([{ who: "h", text: g.greetingText }]);
     setChips(g.chips);
     setDynamicPlaceholder("");
+    setInlineWarning("");
     setReport(null);
     setEditedReport(null);
+    setCheckedEvidence({});
+    setCopied(false);
     customDetailIdxRef.current = new Set();
     customPoliteRef.current = false;
     setPoliteDraft("");
@@ -374,6 +401,7 @@ export default function VirtualStaffApp() {
     setBusy(true);
     setInputVal("");
     setChips([]);
+    setInlineWarning("");
     setActionResult("");
 
     const nextHistory: StaffHistoryItem[] = [...history, { role: "user", text: clean }];
@@ -395,7 +423,7 @@ export default function VirtualStaffApp() {
       showToast(res.fallbackNotice);
     }
     if (res.inputWarning) {
-      showToast(res.inputWarning);
+      setInlineWarning(res.inputWarning);
     }
 
     setCategory(res.category);
@@ -422,6 +450,8 @@ export default function VirtualStaffApp() {
     if (res.report && res.narration) {
       setCalcDisplay(res.narration.calcDisplay);
       setReport(res.report);
+      setCheckedEvidence({});
+      setCopied(false);
       setEditedReport({
         agency: res.report.agency,
         dateStr: res.report.dateStr,
@@ -645,6 +675,20 @@ export default function VirtualStaffApp() {
     setModalAction(null);
   }
 
+  async function handleCopyDraft() {
+    if (!report) return;
+    const textBody = extractEditableReportText();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(textBody);
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      showToast(t.editHint);
+    }
+  }
+
   const lawBookText = report?.lawBookLabel ?? "Akta Kerja 1955";
 
   return (
@@ -680,7 +724,7 @@ export default function VirtualStaffApp() {
         </div>
 
         <span
-          className={`vs-ai-badge${activeExecMode === "live" ? " live" : ""}`}
+          className={`vs-ai-badge vs-ai-top${activeExecMode === "live" ? " live" : ""}`}
           title="AI & statutory mode"
         >
           <span className="vs-ai-dot" aria-hidden="true" />
@@ -691,8 +735,8 @@ export default function VirtualStaffApp() {
           type="button"
           className="vs-tbtn"
           aria-pressed={voiceOn}
-          aria-label={t.voice}
-          title={t.voice}
+          aria-label={voiceOn ? t.voiceOn : t.voiceOff}
+          title={voiceOn ? t.voiceOn : t.voiceOff}
           onClick={() => {
             const next = !voiceOn;
             setVoiceOn(next);
@@ -718,7 +762,7 @@ export default function VirtualStaffApp() {
             <path d="M4 9v6h4l5 4V5L8 9z" />
             <path d="M16 9a4 4 0 0 1 0 6" />
           </svg>
-          <span>{t.voice}</span>
+          <span>{voiceOn ? t.voiceOn : t.voiceOff}</span>
         </button>
 
         <button
@@ -760,6 +804,30 @@ export default function VirtualStaffApp() {
           </button>
         </div>
       </header>
+
+      {report ? (
+        <div className="vs-mobile-switch" role="tablist" aria-label={t.repH}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!repOpen}
+            className={!repOpen ? "active" : ""}
+            onClick={() => setRepOpen(false)}
+          >
+            {t.tabChat}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={repOpen}
+            className={repOpen ? "active" : ""}
+            onClick={() => setRepOpen(true)}
+          >
+            <span className={`vs-mswitch-dot${repReady ? " ready" : ""}`} aria-hidden="true" />
+            {`${t.tabReportShort} · ${fmtRm(report.confirmedTotalRm)}`}
+          </button>
+        </div>
+      ) : null}
 
       <div className="vs-main">
         <nav className="vs-side" aria-label={t.sideH}>
@@ -818,6 +886,13 @@ export default function VirtualStaffApp() {
           ) : null}
 
           <div className="vs-side-links">
+            <span
+              className={`vs-ai-badge vs-ai-side${activeExecMode === "live" ? " live" : ""}`}
+              title="AI & statutory mode"
+            >
+              <span className="vs-ai-dot" aria-hidden="true" />
+              <span>{activeExecMode === "live" ? t.liveAi : t.demoAi}</span>
+            </span>
             <button
               type="button"
               className="vs-newc"
@@ -838,9 +913,23 @@ export default function VirtualStaffApp() {
             className={`vs-scene${talking ? " talk" : ""}`}
             data-s={sceneState}
           >
+            <div className="vs-stage-bar">
+              <div className={`vs-pill${working ? "" : " idle"}`}>
+                <span className="vs-dots">
+                  <b />
+                  <b />
+                  <b />
+                </span>
+                <span>{t.pill[sceneState]}</span>
+              </div>
+
+              {scenarioLabel ? (
+                <div className="vs-scenario-tag">{scenarioLabel}</div>
+              ) : null}
+            </div>
             <svg
               viewBox="0 0 900 340"
-              preserveAspectRatio="xMidYMax slice"
+              preserveAspectRatio="xMidYMid meet"
               role="img"
               aria-label="The Hakku virtual staff helper at a desk"
             >
@@ -1175,105 +1264,145 @@ export default function VirtualStaffApp() {
                 <circle cx="490" cy="264" r="10" fill="#e0a678" />
               </g>
             </svg>
+          </div>
 
-            <div className="vs-stage-bar">
-              <div className={`vs-pill${working ? "" : " idle"}`}>
-                <span className="vs-dots">
-                  <b />
-                  <b />
-                  <b />
-                </span>
-                <span>{t.pill[sceneState]}</span>
+          <div className="vs-chat-panel">
+            {collectedSummary.length > 0 ? (
+              <div className="vs-progress-strip">
+                <div className="vs-progress-top">
+                  <span className="vs-progress-label">{t.progressLabel}</span>
+                  <div className="vs-progress-track" aria-hidden="true">
+                    <div
+                      className="vs-progress-fill"
+                      style={{
+                        width: `${Math.min(100, Math.round((progress.answered / Math.max(1, progress.total)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                  <span className="vs-progress-count">
+                    {progress.answered}/{progress.total}
+                  </span>
+                </div>
+                <div className="vs-summary-pills">
+                  {collectedSummary.map((item) => (
+                    <span key={item.label} className="vs-sum-pill">
+                      <span>{item.label}:</span> <b>{item.value}</b>
+                    </span>
+                  ))}
+                </div>
               </div>
+            ) : null}
 
-              {scenarioLabel ? (
-                <div className="vs-scenario-tag">{scenarioLabel}</div>
+            <div className="vs-chat-messages" ref={capsRef} aria-live="polite">
+              {captions.map((c, idx) => (
+                <div key={idx} className={`vs-cap ${c.who}`}>
+                  {c.who === "h" ? (
+                    <span className="vs-cap-avatar" aria-hidden="true">
+                      H
+                    </span>
+                  ) : null}
+                  <div className="vs-cap-body">
+                    <b>{c.who === "h" ? "Hakku" : t.you}</b>
+                    <div className="vs-cap-text">{c.text}</div>
+                  </div>
+                </div>
+              ))}
+              {busy ? (
+                <div className="vs-cap h vs-cap-typing">
+                  <span className="vs-cap-avatar" aria-hidden="true">
+                    H
+                  </span>
+                  <div className="vs-cap-body">
+                    <b>Hakku</b>
+                    <div className="vs-cap-text">
+                      <span className="vs-typing-dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                      <span>{t.typingMsg}</span>
+                    </div>
+                  </div>
+                </div>
               ) : null}
             </div>
 
-            <div className="vs-caps" ref={capsRef} aria-live="polite">
-              {captions.slice(-3).map((c, idx) => (
-                <div key={idx} className={`vs-cap ${c.who}`}>
-                  <b>{c.who === "h" ? "Hakku" : t.you}</b>
-                  {c.text}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {chips.length > 0 ? (
-            <div className="vs-chips-wrap">
-              <button
-                type="button"
-                className="vs-chip vs-chip-own"
-                disabled={busy}
-                onClick={focusCustomInput}
-              >
-                {t.typeOwn}
-              </button>
-              <div className="vs-chips">
-                {chips.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    className="vs-chip"
-                    disabled={busy}
-                    onClick={() => submitUserMessage(c)}
-                  >
-                    {c}
-                  </button>
-                ))}
+            {inlineWarning ? (
+              <div className="vs-inline-warn" role="alert">
+                <span className="vs-inline-warn-text">{inlineWarning}</span>
+                <button
+                  type="button"
+                  className="vs-inline-warn-close"
+                  aria-label={t.dismissWarn}
+                  onClick={() => setInlineWarning("")}
+                >
+                  ×
+                </button>
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          <div className="vs-comp-hint">
-            {lang === "en"
-              ? "Tap an option above, or type your own answer directly below:"
-              : "Tekan pilihan di atas, atau taip jawapan anda sendiri di bawah:"}
-          </div>
+            {chips.length > 0 ? (
+              <div className="vs-chips-dock">
+                <div className="vs-chips">
+                  {chips.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      className="vs-chip"
+                      disabled={busy}
+                      onClick={() => submitUserMessage(c)}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
-          <form
-            className="vs-comp"
-            onSubmit={(e) => {
-              e.preventDefault();
-              submitUserMessage(inputVal);
-            }}
-          >
-            <div className={`vs-box${highlightBox ? " highlight" : ""}`}>
-              <input
-                ref={inputRef}
-                type="text"
-                value={inputVal}
-                onChange={(e) => setInputVal(e.target.value)}
-                placeholder={dynamicPlaceholder || t.ph}
-                aria-label={t.msgLabel}
-                disabled={busy}
-              />
-              <button className="vs-send" type="submit" disabled={busy}>
-                {t.send}
-              </button>
-            </div>
-            <button
-              type="button"
-              className={`vs-mic${recording ? " on" : ""}`}
-              aria-pressed={recording}
-              aria-label={t.speakLabel}
-              title={t.speakLabel}
-              onClick={handleMicClick}
+            <form
+              className="vs-comp"
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitUserMessage(inputVal);
+              }}
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              >
-                <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
-                <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-              </svg>
-            </button>
-          </form>
+              <div className="vs-box">
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={inputVal}
+                  onChange={(e) => setInputVal(e.target.value)}
+                  placeholder={dynamicPlaceholder || t.ph}
+                  aria-label={t.msgLabel}
+                  disabled={busy}
+                />
+                <button
+                  type="button"
+                  className={`vs-mic-inline${recording ? " on" : ""}`}
+                  aria-pressed={recording}
+                  aria-label={t.speakLabel}
+                  title={t.speakLabel}
+                  onClick={handleMicClick}
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  >
+                    <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+                    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                  </svg>
+                </button>
+                <button className="vs-send" type="submit" disabled={busy || !inputVal.trim()}>
+                  {t.send}
+                </button>
+              </div>
+            </form>
+          </div>
         </section>
 
         <aside className="vs-rep" aria-label={t.repH}>
@@ -1292,17 +1421,23 @@ export default function VirtualStaffApp() {
             </button>
           </div>
 
-          <div className="vs-rtabs">
+          <div className="vs-rtabs" role="tablist" aria-label={t.repH}>
             <button
               type="button"
+              role="tab"
+              aria-selected={repTab === "official"}
               className={`vs-rtab${repTab === "official" ? " active" : ""}`}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => setRepTab("official")}
             >
               {t.tabOfficial}
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={repTab === "polite"}
               className={`vs-rtab${repTab === "polite" ? " active" : ""}`}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => setRepTab("polite")}
             >
               {t.tabPolite}
@@ -1311,247 +1446,296 @@ export default function VirtualStaffApp() {
 
           <div className="vs-rbody">
             {report && editedReport ? (
-              repTab === "official" ? (
-                (() => {
-                  const rl = REPORT_LABELS[report.lang];
-                  const isPartyPlaceholder = editedReport.counterparty === report.counterparty && /^\[/.test(report.counterparty);
-                  const isNamePlaceholder = editedReport.complainant === report.complainantPlaceholder && /^\[/.test(report.complainantPlaceholder);
-                  return (
-                    <>
-                      <div className="vs-quickfill">
-                        <div className="vs-quickfill-head">{rl.fillNames}</div>
-                        <div className="vs-quickfill-grid">
-                          <label>
-                            <span>{report.complainantLabel}</span>
-                            <input
-                              type="text"
-                              value={isNamePlaceholder ? "" : editedReport.complainant}
-                              placeholder={rl.yourNamePh}
-                              onChange={(e) => {
-                                const v = e.target.value;
-                                setEditedReport((prev) =>
-                                  prev ? { ...prev, complainant: v.trim() ? v : report.complainantPlaceholder } : prev
-                                );
-                              }}
-                            />
-                          </label>
-                          <label>
-                            <span>{report.counterpartyLabel}</span>
-                            <input
-                              type="text"
-                              value={isPartyPlaceholder ? "" : editedReport.counterparty}
-                              placeholder={report.counterparty}
-                              onChange={(e) => handleQuickCounterpartyChange(e.target.value)}
-                            />
-                          </label>
-                        </div>
+              (() => {
+                const rl = REPORT_LABELS[report.lang];
+                const isPartyPlaceholder = editedReport.counterparty === report.counterparty && /^\[/.test(report.counterparty);
+                const isNamePlaceholder = editedReport.complainant === report.complainantPlaceholder && /^\[/.test(report.complainantPlaceholder);
+                const namesComplete = !isNamePlaceholder && !isPartyPlaceholder;
+                const statusClass = report.isFormalComplaint
+                  ? "formal"
+                  : category === "sme"
+                    ? "brief"
+                    : "check";
+                const statusLabel = report.isFormalComplaint
+                  ? t.statusFormal
+                  : category === "sme"
+                    ? t.statusBrief
+                    : t.statusCheck;
+                const checkedCount = editedReport.evidenceChecklist.filter((_, idx) => Boolean(checkedEvidence[idx])).length;
+                return (
+                  <>
+                    <div className="vs-rep-hero">
+                      <div className="vs-rep-hero-top">
+                        <span className={`vs-rep-status ${statusClass}`}>{statusLabel}</span>
+                        {report.conditionalTotalRm > 0 ? (
+                          <span className="vs-rep-cond-pill">
+                            {`+ ${fmtRm(report.conditionalTotalRm)} ${t.condSuffix}`}
+                          </span>
+                        ) : null}
                       </div>
+                      <div className="vs-rep-hero-amt">{fmtRm(report.confirmedTotalRm)}</div>
+                      <div className="vs-rep-hero-agency">{editedReport.agency}</div>
+                    </div>
 
-                      <div className="vs-paper" ref={paperRef}>
-                        <h3>{report.title}</h3>
-                        <div className={`vs-blk${revealedBlocks >= 1 ? " in" : ""}`}>
-                          <dl className="vs-kv">
-                            <dt>{rl.to}</dt>
-                            <dd
-                              contentEditable
-                              suppressContentEditableWarning
-                              onBlur={(e) => {
-                                const txt = e.currentTarget.textContent ?? "";
-                                setEditedReport((prev) => (prev ? { ...prev, agency: txt } : prev));
-                              }}
-                            >
-                              {editedReport.agency}
-                            </dd>
-                            <dt>{rl.date}</dt>
-                            <dd
-                              contentEditable
-                              suppressContentEditableWarning
-                              onBlur={(e) => {
-                                const txt = e.currentTarget.textContent ?? "";
-                                setEditedReport((prev) => (prev ? { ...prev, dateStr: txt } : prev));
-                              }}
-                            >
-                              {editedReport.dateStr}
-                            </dd>
-                            <dt>{report.complainantLabel}</dt>
-                            <dd
-                              contentEditable
-                              suppressContentEditableWarning
-                              onBlur={(e) => {
-                                const txt = e.currentTarget.textContent ?? "";
-                                setEditedReport((prev) => (prev ? { ...prev, complainant: txt } : prev));
-                              }}
-                            >
-                              {editedReport.complainant}
-                            </dd>
-                            <dt>{report.counterpartyLabel}</dt>
-                            <dd
-                              contentEditable
-                              suppressContentEditableWarning
-                              onBlur={(e) => {
-                                const txt = e.currentTarget.textContent ?? "";
-                                handleQuickCounterpartyChange(txt);
-                              }}
-                            >
-                              {editedReport.counterparty}
-                            </dd>
-                          </dl>
-                        </div>
-
-                        <div className={`vs-blk${revealedBlocks >= 2 ? " in" : ""}`}>
-                          <h4>{rl.subject}</h4>
-                          <div
-                            contentEditable
-                            suppressContentEditableWarning
-                            onBlur={(e) => {
-                              const txt = e.currentTarget.textContent ?? "";
-                              setEditedReport((prev) => (prev ? { ...prev, subject: txt } : prev));
-                            }}
-                          >
-                            {editedReport.subject}
+                    {repTab === "official" ? (
+                      <>
+                        <div className="vs-quickfill">
+                          <div className="vs-quickfill-top">
+                            <span className="vs-quickfill-head">{rl.fillNames}</span>
+                            <span className={`vs-qf-pill${namesComplete ? " ok" : ""}`}>
+                              {namesComplete ? t.namesReady : t.namesMissing}
+                            </span>
+                          </div>
+                          <div className="vs-quickfill-grid">
+                            <label>
+                              <span>{report.complainantLabel}</span>
+                              <input
+                                type="text"
+                                value={isNamePlaceholder ? "" : editedReport.complainant}
+                                placeholder={rl.yourNamePh}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  setEditedReport((prev) =>
+                                    prev ? { ...prev, complainant: v.trim() ? v : report.complainantPlaceholder } : prev
+                                  );
+                                }}
+                              />
+                            </label>
+                            <label>
+                              <span>{report.counterpartyLabel}</span>
+                              <input
+                                type="text"
+                                value={isPartyPlaceholder ? "" : editedReport.counterparty}
+                                placeholder={report.counterparty}
+                                onChange={(e) => handleQuickCounterpartyChange(e.target.value)}
+                              />
+                            </label>
                           </div>
                         </div>
 
-                        <div className={`vs-blk${revealedBlocks >= 3 ? " in" : ""}`}>
-                          <h4>{rl.details}</h4>
-                          {editedReport.detailsParagraphs.map((p, i) => (
-                            <p
-                              key={i}
-                              style={{ margin: "0 0 6px" }}
-                              contentEditable
-                              suppressContentEditableWarning
-                              onBlur={(e) => {
-                                const txt = e.currentTarget.textContent ?? "";
-                                customDetailIdxRef.current.add(i);
-                                setEditedReport((prev) => {
-                                  if (!prev) return prev;
-                                  const next = [...prev.detailsParagraphs];
-                                  next[i] = txt;
-                                  return { ...prev, detailsParagraphs: next };
-                                });
-                              }}
-                            >
-                              {p}
-                            </p>
-                          ))}
-                        </div>
-
-                        <div className={`vs-blk${revealedBlocks >= 4 ? " in" : ""}`}>
-                          <h4>{rl.provisions}</h4>
-                          <ul>
-                            {editedReport.provisions.map((pv, i) => (
-                              <li
-                                key={i}
+                        <div className="vs-paper" ref={paperRef}>
+                          <h3>{report.title}</h3>
+                          <div className={`vs-blk${revealedBlocks >= 1 ? " in" : ""}`}>
+                            <dl className="vs-kv">
+                              <dt>{rl.to}</dt>
+                              <dd
                                 contentEditable
                                 suppressContentEditableWarning
                                 onBlur={(e) => {
                                   const txt = e.currentTarget.textContent ?? "";
+                                  setEditedReport((prev) => (prev ? { ...prev, agency: txt } : prev));
+                                }}
+                              >
+                                {editedReport.agency}
+                              </dd>
+                              <dt>{rl.date}</dt>
+                              <dd
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(e) => {
+                                  const txt = e.currentTarget.textContent ?? "";
+                                  setEditedReport((prev) => (prev ? { ...prev, dateStr: txt } : prev));
+                                }}
+                              >
+                                {editedReport.dateStr}
+                              </dd>
+                              <dt>{report.complainantLabel}</dt>
+                              <dd
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(e) => {
+                                  const txt = e.currentTarget.textContent ?? "";
+                                  setEditedReport((prev) => (prev ? { ...prev, complainant: txt } : prev));
+                                }}
+                              >
+                                {editedReport.complainant}
+                              </dd>
+                              <dt>{report.counterpartyLabel}</dt>
+                              <dd
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(e) => {
+                                  const txt = e.currentTarget.textContent ?? "";
+                                  handleQuickCounterpartyChange(txt);
+                                }}
+                              >
+                                {editedReport.counterparty}
+                              </dd>
+                            </dl>
+                          </div>
+
+                          <div className={`vs-blk${revealedBlocks >= 2 ? " in" : ""}`}>
+                            <h4>{rl.subject}</h4>
+                            <div
+                              contentEditable
+                              suppressContentEditableWarning
+                              onBlur={(e) => {
+                                const txt = e.currentTarget.textContent ?? "";
+                                setEditedReport((prev) => (prev ? { ...prev, subject: txt } : prev));
+                              }}
+                            >
+                              {editedReport.subject}
+                            </div>
+                          </div>
+
+                          <div className={`vs-blk${revealedBlocks >= 3 ? " in" : ""}`}>
+                            <h4>{rl.details}</h4>
+                            {editedReport.detailsParagraphs.map((p, i) => (
+                              <p
+                                key={i}
+                                style={{ margin: "0 0 6px" }}
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(e) => {
+                                  const txt = e.currentTarget.textContent ?? "";
+                                  customDetailIdxRef.current.add(i);
                                   setEditedReport((prev) => {
                                     if (!prev) return prev;
-                                    const next = [...prev.provisions];
+                                    const next = [...prev.detailsParagraphs];
                                     next[i] = txt;
-                                    return { ...prev, provisions: next };
+                                    return { ...prev, detailsParagraphs: next };
                                   });
                                 }}
                               >
-                                {pv}
-                              </li>
+                                {p}
+                              </p>
                             ))}
-                          </ul>
-                        </div>
+                          </div>
 
-                        <div className={`vs-blk${revealedBlocks >= 5 ? " in" : ""}`}>
-                          <h4>{rl.claims}</h4>
-                          <table className="vs-amt">
-                            <tbody>
-                              {report.lineItems.map((it, i) => (
-                                <tr key={i} className={it.conditional ? "cond" : ""}>
-                                  <td
+                          <div className={`vs-blk${revealedBlocks >= 4 ? " in" : ""}`}>
+                            <h4>{rl.provisions}</h4>
+                            <ul>
+                              {editedReport.provisions.map((pv, i) => (
+                                <li
+                                  key={i}
+                                  contentEditable
+                                  suppressContentEditableWarning
+                                  onBlur={(e) => {
+                                    const txt = e.currentTarget.textContent ?? "";
+                                    setEditedReport((prev) => {
+                                      if (!prev) return prev;
+                                      const next = [...prev.provisions];
+                                      next[i] = txt;
+                                      return { ...prev, provisions: next };
+                                    });
+                                  }}
+                                >
+                                  {pv}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          <div className={`vs-blk${revealedBlocks >= 5 ? " in" : ""}`}>
+                            <h4>{rl.claims}</h4>
+                            <table className="vs-amt">
+                              <tbody>
+                                {report.lineItems.map((it, i) => (
+                                  <tr key={i} className={it.conditional ? "cond" : ""}>
+                                    <td
+                                      contentEditable
+                                      suppressContentEditableWarning
+                                      onBlur={(e) => {
+                                        const txt = e.currentTarget.textContent ?? "";
+                                        setEditedReport((prev) => {
+                                          if (!prev) return prev;
+                                          const next = [...prev.lineItemLabels];
+                                          next[i] = txt;
+                                          return { ...prev, lineItemLabels: next };
+                                        });
+                                      }}
+                                    >
+                                      {editedReport.lineItemLabels[i] ?? it.label}
+                                    </td>
+                                    <td>{fmtRm(it.amountRm)}</td>
+                                  </tr>
+                                ))}
+                                <tr className="total">
+                                  <td>{rl.confirmed}</td>
+                                  <td>{fmtRm(report.confirmedTotalRm)}</td>
+                                </tr>
+                                {report.conditionalTotalRm > 0 ? (
+                                  <tr className="cond">
+                                    <td>{rl.conditional}</td>
+                                    <td>{fmtRm(report.conditionalTotalRm)}</td>
+                                  </tr>
+                                ) : null}
+                              </tbody>
+                            </table>
+                          </div>
+
+                          <div className={`vs-blk${revealedBlocks >= 6 ? " in" : ""}`}>
+                            <div className="vs-ev-head">
+                              <h4>{rl.evidence}</h4>
+                              <span className="vs-ev-count">
+                                {`${checkedCount}/${editedReport.evidenceChecklist.length} ${t.checkedLabel}`}
+                              </span>
+                            </div>
+                            <ul className="vs-ev-list">
+                              {editedReport.evidenceChecklist.map((ev, i) => (
+                                <li key={i} className={`vs-ev-row${checkedEvidence[i] ? " checked" : ""}`}>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(checkedEvidence[i])}
+                                    aria-label={ev}
+                                    onChange={(e) =>
+                                      setCheckedEvidence((prev) => ({
+                                        ...prev,
+                                        [i]: e.target.checked,
+                                      }))
+                                    }
+                                  />
+                                  <span
                                     contentEditable
                                     suppressContentEditableWarning
                                     onBlur={(e) => {
                                       const txt = e.currentTarget.textContent ?? "";
                                       setEditedReport((prev) => {
                                         if (!prev) return prev;
-                                        const next = [...prev.lineItemLabels];
+                                        const next = [...prev.evidenceChecklist];
                                         next[i] = txt;
-                                        return { ...prev, lineItemLabels: next };
+                                        return { ...prev, evidenceChecklist: next };
                                       });
                                     }}
                                   >
-                                    {editedReport.lineItemLabels[i] ?? it.label}
-                                  </td>
-                                  <td>{fmtRm(it.amountRm)}</td>
-                                </tr>
+                                    {ev}
+                                  </span>
+                                </li>
                               ))}
-                              <tr className="total">
-                                <td>{rl.confirmed}</td>
-                                <td>{fmtRm(report.confirmedTotalRm)}</td>
-                              </tr>
-                              {report.conditionalTotalRm > 0 ? (
-                                <tr className="cond">
-                                  <td>{rl.conditional}</td>
-                                  <td>{fmtRm(report.conditionalTotalRm)}</td>
-                                </tr>
-                              ) : null}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        <div className={`vs-blk${revealedBlocks >= 6 ? " in" : ""}`}>
-                          <h4>{rl.evidence}</h4>
-                          <ul>
-                            {editedReport.evidenceChecklist.map((ev, i) => (
-                              <li
-                                key={i}
-                                contentEditable
-                                suppressContentEditableWarning
-                                onBlur={(e) => {
-                                  const txt = e.currentTarget.textContent ?? "";
-                                  setEditedReport((prev) => {
-                                    if (!prev) return prev;
-                                    const next = [...prev.evidenceChecklist];
-                                    next[i] = txt;
-                                    return { ...prev, evidenceChecklist: next };
-                                  });
-                                }}
-                              >
-                                {ev}
-                              </li>
-                            ))}
-                          </ul>
-                          <h4 style={{ marginTop: 10 }}>{rl.declaration}</h4>
-                          <div
-                            contentEditable
-                            suppressContentEditableWarning
-                            onBlur={(e) => {
-                              const txt = e.currentTarget.textContent ?? "";
-                              setEditedReport((prev) => (prev ? { ...prev, declaration: txt } : prev));
-                            }}
-                          >
-                            {editedReport.declaration}
+                            </ul>
+                            <h4 style={{ marginTop: 10 }}>{rl.declaration}</h4>
+                            <div
+                              contentEditable
+                              suppressContentEditableWarning
+                              onBlur={(e) => {
+                                const txt = e.currentTarget.textContent ?? "";
+                                setEditedReport((prev) => (prev ? { ...prev, declaration: txt } : prev));
+                              }}
+                            >
+                              {editedReport.declaration}
+                            </div>
                           </div>
                         </div>
+                        <p className="vs-rnote">{t.editHint}</p>
+                        <p className="vs-rnote">{t.sample}</p>
+                      </>
+                    ) : (
+                      <div className="vs-paper">
+                        <h3>{t.tabPolite}</h3>
+                        <textarea
+                          className="vs-polite-box"
+                          value={politeDraft}
+                          onChange={(e) => {
+                            customPoliteRef.current = true;
+                            setPoliteDraft(e.target.value);
+                          }}
+                        />
+                        <p className="vs-rnote">{t.politeHint}</p>
                       </div>
-                      <p className="vs-rnote">{t.editHint}</p>
-                      <p className="vs-rnote">{t.sample}</p>
-                    </>
-                  );
-                })()
-              ) : (
-                <div className="vs-paper">
-                  <h3>{t.tabPolite}</h3>
-                  <textarea
-                    className="vs-polite-box"
-                    value={politeDraft}
-                    onChange={(e) => {
-                      customPoliteRef.current = true;
-                      setPoliteDraft(e.target.value);
-                    }}
-                  />
-                  <p className="vs-rnote">{t.politeHint}</p>
-                </div>
-              )
+                    )}
+                  </>
+                );
+              })()
             ) : (
               <p className="vs-rnote">
                 {lang === "en"
@@ -1563,42 +1747,76 @@ export default function VirtualStaffApp() {
 
           <div className="vs-ract">
             {repTab === "polite" || report?.hidePortalButton ? (
-              <button
-                type="button"
-                className="wa"
-                disabled={!repReady}
-                onClick={() => {
-                  setModalChecked(false);
-                  setModalAction("wa");
-                }}
-              >
-                {t.wa}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="g"
-              disabled={!repReady}
-              onClick={() => {
-                setModalChecked(false);
-                setModalAction("gmail");
-              }}
-            >
-              {t.gmail}
-            </button>
-            {!report?.hidePortalButton ? (
-              <button
-                type="button"
-                className="p"
-                disabled={!repReady}
-                onClick={() => {
-                  setModalChecked(false);
-                  setModalAction("portal");
-                }}
-              >
-                {t.portal}
-              </button>
-            ) : null}
+              <>
+                <button
+                  type="button"
+                  className="wa"
+                  disabled={!repReady}
+                  onClick={() => {
+                    setModalChecked(false);
+                    setModalAction("wa");
+                  }}
+                >
+                  {t.wa}
+                </button>
+                <div className="vs-ract-sub">
+                  <button
+                    type="button"
+                    className="copy"
+                    disabled={!repReady}
+                    onClick={handleCopyDraft}
+                  >
+                    {copied ? t.copiedDraft : t.copyDraft}
+                  </button>
+                  <button
+                    type="button"
+                    className="g-sec"
+                    disabled={!repReady}
+                    onClick={() => {
+                      setModalChecked(false);
+                      setModalAction("gmail");
+                    }}
+                  >
+                    {t.gmail}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="g"
+                  disabled={!repReady}
+                  onClick={() => {
+                    setModalChecked(false);
+                    setModalAction("portal");
+                  }}
+                >
+                  {t.portal}
+                </button>
+                <div className="vs-ract-sub">
+                  <button
+                    type="button"
+                    className="g-sec"
+                    disabled={!repReady}
+                    onClick={() => {
+                      setModalChecked(false);
+                      setModalAction("gmail");
+                    }}
+                  >
+                    {t.gmail}
+                  </button>
+                  <button
+                    type="button"
+                    className="copy"
+                    disabled={!repReady}
+                    onClick={handleCopyDraft}
+                  >
+                    {copied ? t.copiedDraft : t.copyDraft}
+                  </button>
+                </div>
+              </>
+            )}
             {actionResult ? <div className="vs-result">{actionResult}</div> : null}
           </div>
         </aside>
