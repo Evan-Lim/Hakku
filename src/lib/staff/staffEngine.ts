@@ -1,5 +1,9 @@
 import { STATUTORY_CONSTANTS_2026 } from "@/data/statutory-2026/rules";
-import { auditEmployeePayroll } from "@/lib/engines/payrollEngine";
+import {
+  auditEmployeePayroll,
+  calculateEpfContributions,
+  calculateSocsoAndEis,
+} from "@/lib/engines/payrollEngine";
 import { auditPartTimePay } from "@/lib/engines/partTimeEngine";
 import { auditGigCase } from "@/lib/engines/gigEngine";
 import { calculateStampDuty2026 } from "@/lib/engines/stampDutyEngine";
@@ -120,6 +124,9 @@ function toNum(s: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+const UNPAID_WAGES_CUE_RE =
+  /(stop coming|jangan datang|fired|terminated|diberhentikan|without notice|tanpa notis|unpaid monthly|monthly salary|gaji tertunggak|ganti notis|months?\s+(?:of\s+)?(?:unpaid|not paid|never pay|owe[ds]?)|(?:dua|two|tiga|three|empat|four|\d+)\s+(?:bulan|months?).{0,30}(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar)|(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar).{0,30}(?:dua|two|tiga|three|empat|four|\d+)\s*(?:bulan|months?))/i;
+
 /** Classify into the 4 Hakku categories + whether category was unambiguously confirmed. */
 export function classifyStaffCategory(
   rawText: string,
@@ -128,13 +135,13 @@ export function classifyStaffCategory(
 ): { category: StaffCategory; confirmed: boolean; subIssue?: StaffSubIssue } {
   const t = rawText.toLowerCase().trim();
 
-  // If already inside a confirmed category, keep it unless the user explicitly switches categories via numbered selection (1. / 2. / 3. / 4.)!
-  if (prevCategory && prevCategory !== "unclassified" && prevFacts?.categoryConfirmed && !/^[1-4]\./.test(t)) {
+  // If already inside a confirmed category, keep it unless the user explicitly switches categories via numbered menu selection (1. / 2. / 3. / 4., NOT decimals like 4.5!)!
+  if (prevCategory && prevCategory !== "unclassified" && prevFacts?.categoryConfirmed && !/^[1-4]\.(?!\d)/.test(t)) {
     return { category: prevCategory, confirmed: true, subIssue: prevFacts.subIssue };
   }
 
   // Explicit category button selections or crystal-clear cues
-  if (/^1\.|full[- ]?time worker|part[- ]?time.*worker|worker \/ employee|pekerja \/ staf|i'?m a worker|saya pekerja|worker\s*[—–-]/i.test(t)) {
+  if (/^1\.(?!\d)|full[- ]?time worker|part[- ]?time.*worker|worker \/ employee|pekerja \/ staf|i'?m a worker|saya pekerja|worker\s*[—–-]/i.test(t)) {
     const isUmbrellaWorkerChip = /(?:or|atau)\s*(?:part[- ]?time|kerja sambilan)/i.test(t);
     const sub: StaffSubIssue | undefined = isUmbrellaWorkerChip
       ? prevFacts?.subIssue
@@ -149,30 +156,35 @@ export function classifyStaffCategory(
   }
 
   if (
-    /^2\.|gig rider|rider gig|grab|food ?panda|lalamove|shopee ?food|airasia ride|maxim|p-hailing|penghantar|\brider\b/i.test(
+    /^2\.(?!\d)|gig rider|rider gig|grab|food ?panda|lalamove|shopee ?food|airasia ride|maxim|p-hailing|penghantar|\brider\b/i.test(
       t
     )
   ) {
     return { category: "gig_rider", confirmed: true, subIssue: "gig_payout_suspension" };
   }
 
-  if (/^3\.|freelancer|pekerja bebas|client invoice|invois klien|invois pelanggan|\binvoice\b|\binvois\b|\bklien\b|\bclient\b/i.test(t)) {
+  if (/^3\.(?!\d)|freelancer|pekerja bebas|client invoice|invois klien|invois pelanggan|\binvoice\b|\binvois\b|\bklien\b|\bclient\b/i.test(t)) {
     return { category: "freelancer", confirmed: true, subIssue: "freelance_invoice" };
   }
 
   if (
-    /^4\.|sme|business owner|pemilik pks|majikan|i'?m the boss|i am the boss|saya majikan|saya bos|my staff|staf saya|pekerja saya|foreign worker|pekerja asing|stamp duty|duti setem|tenancy|sewa kedai|employer|我是老板|老板|雇主|我的.*员工|外劳|外籍员工/i.test(
+    /^4\.(?!\d)|sme|business owner|pemilik pks|majikan|i'?m the boss|i am the boss|saya majikan|saya bos|my staff|staf saya|pekerja saya|foreign worker|pekerja asing|stamp duty|duti setem|tenancy|sewa kedai|employer|我是老板|老板|雇主|我的.*员工|外劳|外籍员工/i.test(
       t
     )
   ) {
     const isUmbrellaSmeChip = /(?:or|atau)\s*(?:stamp duty|duti setem)/i.test(t);
+    const hasPayrollChoicePrompt = /(?:local or foreign|tempatan atau asing)/i.test(t);
     const sub: StaffSubIssue | undefined = isUmbrellaSmeChip
       ? prevFacts?.subIssue
       : /(stamp|setem|lease|tenancy|sewa|contract|kontrak)/i.test(t)
         ? "sme_stamp_duty"
-        : /(payroll|epf|kwsp|perkeso|socso|foreign|asing|staf|staff|外劳|外籍|员工)/i.test(t)
-          ? "sme_payroll_foreign"
-          : prevFacts?.subIssue;
+        : /(both local & foreign|mixed|kedua-dua|tempatan & asing)/i.test(t) && !hasPayrollChoicePrompt
+          ? "sme_payroll_mixed"
+          : /(foreign worker|pekerja asing|外劳|外籍)/i.test(t) && !hasPayrollChoicePrompt
+            ? "sme_payroll_foreign"
+            : /(malaysian citizen|local staff|warganegara)/i.test(t) && !hasPayrollChoicePrompt
+              ? "sme_payroll_local"
+              : prevFacts?.subIssue;
     return { category: "sme", confirmed: true, subIssue: sub };
   }
 
@@ -194,7 +206,7 @@ export function classifyStaffCategory(
   ) {
     const sub: StaffSubIssue = /(part[- ]?time|sambilan|sejam|per hour|\/\s?(hr|hour|jam))/i.test(t)
       ? "part_time_hourly"
-      : /(stop coming|jangan datang|fired|terminated|diberhentikan|without notice|tanpa notis|months?\s+(?:of\s+)?unpaid|(?:dua|two|tiga|three|\d+)\s+(?:bulan|months?).{0,25}(?:unpaid|not paid|tak bayar|tak dibayar|belum bayar)|(?:unpaid|not paid|tak bayar|tak dibayar).{0,25}(?:dua|two|tiga|three|\d+)\s*(?:bulan|months?))/i.test(t)
+      : UNPAID_WAGES_CUE_RE.test(t)
         ? "unpaid_wages_termination"
         : "unpaid_ot_minwage";
     return { category: "worker", confirmed: true, subIssue: sub };
@@ -446,12 +458,12 @@ export function extractStaffFacts(
 
   // Sub-issue resolution on Category 1 ("worker")
   if (category === "worker") {
-    const isUmbrellaWorkerChip = /(?:^1\.|worker|pekerja).*(?:or|atau)\s*(?:part[- ]?time|kerja sambilan)/i.test(lower);
+    const isUmbrellaWorkerChip = /(?:^1\.(?!\d)|worker|pekerja).*(?:or|atau)\s*(?:part[- ]?time|kerja sambilan)/i.test(lower);
     if (!isUmbrellaWorkerChip) {
       if (/(part[- ]?time|sambilan|hourly|sejam)/i.test(lower)) {
         f.subIssue = "part_time_hourly";
         f.employmentType = "part_time";
-      } else if (/(unpaid monthly|monthly salary|fired|stop coming|jangan datang|gaji tertunggak|ganti notis|tanpa notis|without notice)/i.test(lower)) {
+      } else if (UNPAID_WAGES_CUE_RE.test(lower)) {
         f.subIssue = "unpaid_wages_termination";
         f.employmentType = "full_time";
       } else if (/(unpaid ot|payslip|slip gaji|full[- ]?time|kerj[ae] lebih masa|\bot\b)/i.test(lower)) {
@@ -473,9 +485,17 @@ export function extractStaffFacts(
       }
     }
 
-    if (/(still employed|not fired|masih bekerja|belum diberhentikan|no, still)/i.test(lower) || (currentlyMissing === "terminatedWithoutNotice" && noRe.test(lower))) {
+    if (
+      /(still employed|still working|not fired|masih bekerja|belum diberhentikan|no, still)/i.test(lower) ||
+      (currentlyMissing === "terminatedWithoutNotice" && noRe.test(lower))
+    ) {
       f.terminatedWithoutNotice = false;
-    } else if (/(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(lower) || (currentlyMissing === "terminatedWithoutNotice" && yesRe.test(lower))) {
+    } else if (
+      /(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(
+        lower
+      ) ||
+      (currentlyMissing === "terminatedWithoutNotice" && yesRe.test(lower))
+    ) {
       f.terminatedWithoutNotice = true;
       f.noticeWeeks = f.noticeWeeks ?? 4;
     }
@@ -530,8 +550,12 @@ export function extractStaffFacts(
       }
     }
 
-    // Part-time explicit numbers
-    const rateM = /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam)/i.exec(t);
+    // Part-time explicit numbers (strip statutory RM8.72 benchmark mentions so option labels never pre-fill 8.72!)
+    const tNoMinWageRef = t.replace(
+      /(?:below|under|bawah|di bawah|minimum(?:\s+rate)?(?:\s+of)?|<|<=)\s*rm\s?8\.72(?:\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam))?/gi,
+      ""
+    );
+    const rateM = /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam)/i.exec(tNoMinWageRef);
     if (rateM) f.hourlyRateRm = Number(rateM[1]);
 
     // Strip "LINDUNG 24 Jam" before matching OT hours so "24 Jam" never overwrites user's OT hours!
@@ -569,20 +593,24 @@ export function extractStaffFacts(
       f.unpaidMonths = 2;
     }
 
-    // Basic salary
+    // Basic salary (never parse hourly rates or sub-RM400 figures as monthly basic salary)
+    const lowerNoMinWageRef = tNoMinWageRef.toLowerCase();
     const salExplicit =
-      /(?:basic|gaji pokok|gaji asas|salary|gaji|wage|a month|per month|sebulan)[^0-9\n]{0,18}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower) ??
-      /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/\s*(?:mo|month|bulan)|a month|per month|sebulan|basic|salary|gaji)/i.exec(lower);
-    if (salExplicit) {
-      f.basicSalaryRm = toNum(salExplicit[1]);
+      /(?:basic|gaji pokok|gaji asas|salary|gaji|wage|a month|per month|sebulan)[^0-9\n]{0,18}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lowerNoMinWageRef) ??
+      /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/\s*(?:mo|month|bulan)|a month|per month|sebulan|basic|salary|gaji)/i.exec(lowerNoMinWageRef);
+    if (salExplicit && f.subIssue !== "part_time_hourly") {
+      const salAmt = toNum(salExplicit[1]);
+      if (salAmt !== undefined && salAmt >= 400) {
+        f.basicSalaryRm = salAmt;
+      }
     }
   }
 
   // Category 2: Gig Rider
   if (category === "gig_rider") {
-    const isUmbrellaRiderChip = /(?:^2\.|gig rider|rider gig).*(?:or|\/|atau)/i.test(lower);
+    const isUmbrellaRiderChip = /(?:^2\.(?!\d)|gig rider|rider gig).*(?:or|\/|atau)/i.test(lower);
     if (!isUmbrellaRiderChip && (!f.riderIssue || currentlyMissing === "riderIssue")) {
-      const hasPayoutCue = /(payout|earnings|stuck|sangkut|missing|hilang|overdue|terhutang|bayaran lewat|belum dibayar)/i.test(lower);
+      const hasPayoutCue = /(payout|earnings|owes?|stuck|sangkut|missing|hilang|overdue|terhutang|bayaran lewat|belum dibayar)/i.test(lower);
       const hasSuspCue = /(suspend\w*|gantung|digantung|deactivat)/i.test(lower);
       if (/both|kedua-dua/i.test(lower) || (hasPayoutCue && hasSuspCue)) {
         f.riderIssue = "both";
@@ -605,10 +633,12 @@ export function extractStaffFacts(
 
     if (
       currentlyMissing !== "suspensionAlreadyPaidRm" &&
-      !/\b(?:tiada bayaran|nothing paid|dibayar rm)\b/i.test(lower) &&
+      !/^(?:tiada bayaran|nothing paid|dibayar rm\s?\d|paid rm\s?\d)/i.test(lower) &&
       (f.pendingPayoutRm === undefined || currentlyMissing === "pendingPayoutRm")
     ) {
-      const payM = /(?:payout|bayaran|earnings|pending|stuck|sangkut|unpaid)[^0-9]{0,20}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower) ?? /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:payout|bayaran|stuck|sangkut|missing|unpaid|overdue)/i.exec(lower);
+      const payM =
+        /(?:payout|bayaran|earnings|pending|stuck|sangkut|unpaid|owes?)[^0-9]{0,20}rm\s?(\d[\d,]*(?:\.\d{1,2})?)(?!\s*(?:\/\s*(?:day|hari)|a day|per day|sehari|daily))/i.exec(lower) ??
+        /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:payout|bayaran|stuck|sangkut|missing|unpaid|overdue)/i.exec(lower);
       if (payM) f.pendingPayoutRm = toNum(payM[1]);
     }
 
@@ -623,15 +653,27 @@ export function extractStaffFacts(
       f.inquiryOutcome = "no_fault";
     } else if (/(ongoing|masih berjalan|under review|masih menyiasat)/i.test(lower)) {
       f.inquiryOutcome = "ongoing";
-    } else if (/(no reason|belum ada sebab|tiada sebab)/i.test(lower) || (currentlyMissing === "inquiryOutcome" && /\b(no|tidak|tiada|none|haven't|belum)\b/i.test(lower))) {
+    } else if (/(no\s+(?:written\s+)?reason(?:\s+given)?|belum ada sebab(?:\s+bertulis)?|tiada sebab(?:\s+bertulis)?)/i.test(lower) || (currentlyMissing === "inquiryOutcome" && /\b(no|tidak|tiada|none|haven't|belum)\b/i.test(lower))) {
       f.inquiryOutcome = "no_reason";
     }
 
+    const inSuspCtx = f.riderIssue === "suspension" || f.riderIssue === "both" || f.suspensionDays !== undefined;
     if (
       currentlyMissing === "suspensionAlreadyPaidRm" &&
       /(nothing paid|rm0|tiada bayaran|no, nothing|none|nothing|zero|nope|takde|tiada|^no$|^tidak$)/i.test(lower)
     ) {
       f.suspensionAlreadyPaidRm = 0;
+    } else if (
+      inSuspCtx &&
+      f.suspensionAlreadyPaidRm === undefined &&
+      /(nothing paid|no suspension (?:allowance|pay)|tiada bayaran(?:\s+gantung)?|paid rm\s?0\b|rm\s?0 paid)/i.test(lower)
+    ) {
+      f.suspensionAlreadyPaidRm = 0;
+    } else if (inSuspCtx && f.suspensionAlreadyPaidRm === undefined) {
+      const suspPaidM =
+        /(?:allowance|elaun)[^0-9]{0,16}(?:paid|dibayar)[^0-9]{0,8}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower) ??
+        /(?:paid|dibayar)\s*rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
+      if (suspPaidM) f.suspensionAlreadyPaidRm = toNum(suspPaidM[1]);
     }
   }
 
@@ -680,13 +722,18 @@ export function extractStaffFacts(
         f.subIssue = "sme_stamp_duty";
       } else if (/(payroll|epf|kwsp|perkeso|socso|foreign worker|pekerja asing|staf|staff|外劳|外籍|员工)/i.test(lower)) {
         f.smeFocus = f.smeFocus ?? "payroll";
-        f.subIssue = f.staffCitizenship === "local" ? "sme_payroll_local" : "sme_payroll_foreign";
+        if (f.staffCitizenship === "mixed") f.subIssue = "sme_payroll_mixed";
+        else if (f.staffCitizenship === "local") f.subIssue = "sme_payroll_local";
+        else if (f.staffCitizenship === "foreign") f.subIssue = "sme_payroll_foreign";
       }
     }
 
     if (!isSmePayrollFocusChip) {
-      if (/(both local & foreign|mixed|kedua-dua|local or foreign|tempatan atau asing)/i.test(lower)) {
-        if (!/(?:local or foreign|tempatan atau asing)/i.test(lower)) f.staffCitizenship = "mixed";
+      if (/(both local & foreign|mixed|kedua-dua|tempatan & asing|local or foreign|tempatan atau asing)/i.test(lower)) {
+        if (!/(?:local or foreign|tempatan atau asing)/i.test(lower)) {
+          f.staffCitizenship = "mixed";
+          if (f.smeFocus === "payroll") f.subIssue = "sme_payroll_mixed";
+        }
       } else if (/(foreign|asing|bukan warganegara|外劳|外籍)/i.test(lower)) {
         f.staffCitizenship = "foreign";
         if (f.smeFocus === "payroll") f.subIssue = "sme_payroll_foreign";
@@ -712,44 +759,50 @@ export function extractStaffFacts(
   }
 
   // Smart Contextual Single-Value Extraction based on which exact question is currently waiting!
+  // Never let an RM-prefixed amount (e.g. "RM10 sejam") leak into a duration/count slot like hours/days/years/months!
   const numericOnly = /^\s*(?:rm\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:hours?|hrs?|jam|days?|hari|years?|tahun|months?|bulan)?\s*$/i.exec(lowerNoThresholds);
   const ctxVal = numericOnly ? toNum(numericOnly[1]) : undefined;
-  const rmFallback = /rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lowerNoThresholds);
-  const fallbackVal = ctxVal ?? (rmFallback ? toNum(rmFallback[1]) : undefined);
+  const rmFallbackM = /rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lowerNoThresholds);
+  const rmValOnly = rmFallbackM ? toNum(rmFallbackM[1]) : undefined;
+  const moneyFallback = ctxVal ?? rmValOnly;
+  const countFallback = /\brm\s?\d/i.test(lowerNoThresholds) ? undefined : ctxVal;
 
-  if (fallbackVal !== undefined) {
-    if (currentlyMissing === "basicSalaryRm" && f.basicSalaryRm === undefined && fallbackVal >= 400) {
-      f.basicSalaryRm = fallbackVal;
-    } else if (currentlyMissing === "hourlyRateRm" && f.hourlyRateRm === undefined && fallbackVal > 0 && fallbackVal <= 200) {
-      f.hourlyRateRm = fallbackVal;
-    } else if (currentlyMissing === "hoursThisMonth" && f.hoursThisMonth === undefined && fallbackVal > 0 && fallbackVal <= 400) {
-      f.hoursThisMonth = fallbackVal;
-    } else if (currentlyMissing === "unpaidMonths" && f.unpaidMonths === undefined && fallbackVal >= 1 && fallbackVal <= 24) {
-      f.unpaidMonths = fallbackVal;
-    } else if (currentlyMissing === "otHours" && f.otHours === undefined && fallbackVal > 0 && fallbackVal <= 400) {
-      f.otHours = fallbackVal;
-    } else if (currentlyMissing === "otPaidRm" && f.otPaidRm === undefined && fallbackVal >= 0) {
-      f.otPaidRm = fallbackVal;
-    } else if (currentlyMissing === "pendingPayoutRm" && f.pendingPayoutRm === undefined && fallbackVal >= 0) {
-      f.pendingPayoutRm = fallbackVal;
-    } else if (currentlyMissing === "daysSinceWorkCompleted" && f.daysSinceWorkCompleted === undefined && fallbackVal >= 0) {
-      f.daysSinceWorkCompleted = fallbackVal;
-    } else if (currentlyMissing === "suspensionDays" && f.suspensionDays === undefined && fallbackVal >= 1) {
-      f.suspensionDays = fallbackVal;
-    } else if (currentlyMissing === "averageDailyEarningsRm" && f.averageDailyEarningsRm === undefined && fallbackVal > 0) {
-      f.averageDailyEarningsRm = fallbackVal;
-    } else if (currentlyMissing === "suspensionAlreadyPaidRm" && f.suspensionAlreadyPaidRm === undefined && fallbackVal >= 0) {
-      f.suspensionAlreadyPaidRm = fallbackVal;
-    } else if (currentlyMissing === "invoiceAmountRm" && f.invoiceAmountRm === undefined && fallbackVal > 0) {
-      f.invoiceAmountRm = fallbackVal;
-    } else if (currentlyMissing === "staffBasicSalaryRm" && f.staffBasicSalaryRm === undefined && fallbackVal >= 400) {
-      f.staffBasicSalaryRm = fallbackVal;
-    } else if (currentlyMissing === "stampMonthlyRm" && f.stampMonthlyRm === undefined && fallbackVal > 0) {
-      f.stampMonthlyRm = fallbackVal;
-    } else if (currentlyMissing === "stampYears" && f.stampYears === undefined && fallbackVal >= 1 && fallbackVal <= 30) {
-      f.stampYears = fallbackVal;
-    } else if (currentlyMissing === "signedDaysAgo" && f.signedDaysAgo === undefined && fallbackVal >= 0) {
-      f.signedDaysAgo = fallbackVal;
+  if (moneyFallback !== undefined) {
+    if (currentlyMissing === "basicSalaryRm" && f.basicSalaryRm === undefined && moneyFallback >= 400) {
+      f.basicSalaryRm = moneyFallback;
+    } else if (currentlyMissing === "hourlyRateRm" && f.hourlyRateRm === undefined && moneyFallback > 0 && moneyFallback <= 200) {
+      f.hourlyRateRm = moneyFallback;
+    } else if (currentlyMissing === "otPaidRm" && f.otPaidRm === undefined && moneyFallback >= 0) {
+      f.otPaidRm = moneyFallback;
+    } else if (currentlyMissing === "pendingPayoutRm" && f.pendingPayoutRm === undefined && moneyFallback >= 0) {
+      f.pendingPayoutRm = moneyFallback;
+    } else if (currentlyMissing === "averageDailyEarningsRm" && f.averageDailyEarningsRm === undefined && moneyFallback > 0) {
+      f.averageDailyEarningsRm = moneyFallback;
+    } else if (currentlyMissing === "suspensionAlreadyPaidRm" && f.suspensionAlreadyPaidRm === undefined && moneyFallback >= 0) {
+      f.suspensionAlreadyPaidRm = moneyFallback;
+    } else if (currentlyMissing === "invoiceAmountRm" && f.invoiceAmountRm === undefined && moneyFallback > 0) {
+      f.invoiceAmountRm = moneyFallback;
+    } else if (currentlyMissing === "staffBasicSalaryRm" && f.staffBasicSalaryRm === undefined && moneyFallback >= 400) {
+      f.staffBasicSalaryRm = moneyFallback;
+    } else if (currentlyMissing === "stampMonthlyRm" && f.stampMonthlyRm === undefined && moneyFallback > 0) {
+      f.stampMonthlyRm = moneyFallback;
+    }
+  }
+  if (countFallback !== undefined) {
+    if (currentlyMissing === "hoursThisMonth" && f.hoursThisMonth === undefined && countFallback > 0 && countFallback <= 400) {
+      f.hoursThisMonth = countFallback;
+    } else if (currentlyMissing === "unpaidMonths" && f.unpaidMonths === undefined && countFallback >= 1 && countFallback <= 24) {
+      f.unpaidMonths = countFallback;
+    } else if (currentlyMissing === "otHours" && f.otHours === undefined && countFallback > 0 && countFallback <= 400) {
+      f.otHours = countFallback;
+    } else if (currentlyMissing === "daysSinceWorkCompleted" && f.daysSinceWorkCompleted === undefined && countFallback >= 0) {
+      f.daysSinceWorkCompleted = countFallback;
+    } else if (currentlyMissing === "suspensionDays" && f.suspensionDays === undefined && countFallback >= 1) {
+      f.suspensionDays = countFallback;
+    } else if (currentlyMissing === "stampYears" && f.stampYears === undefined && countFallback >= 1 && countFallback <= 30) {
+      f.stampYears = countFallback;
+    } else if (currentlyMissing === "signedDaysAgo" && f.signedDaysAgo === undefined && countFallback >= 0) {
+      f.signedDaysAgo = countFallback;
     }
   }
 
@@ -1103,8 +1156,16 @@ function buildQuestionForMissing(
           ? "Did your agreement set a specific payment deadline (like Net 14 or Net 30), or was nothing written?"
           : "Adakah perjanjian menetapkan tempoh bayaran tertentu (seperti Net 14 atau Net 30), atau tiada tarikh bertulis?",
         quickChips: isEn
-          ? ["No written term (7-day default)", "Net 14 agreement", "Net 30 agreement"]
-          : ["Tiada tarikh bertulis (had 7 hari)", "Perjanjian Net 14", "Perjanjian Net 30"],
+          ? [
+              f.hiredVia === "direct_client" ? "No written due date" : "No written term (7-day default)",
+              "Net 14 agreement",
+              "Net 30 agreement",
+            ]
+          : [
+              f.hiredVia === "direct_client" ? "Tiada tarikh bertulis" : "Tiada tarikh bertulis (had 7 hari)",
+              "Perjanjian Net 14",
+              "Perjanjian Net 30",
+            ],
       };
 
     case "smeFocus":
@@ -1128,11 +1189,11 @@ function buildQuestionForMissing(
     case "staffCitizenship":
       return {
         replyText: isEn
-          ? "Is the employee a Malaysian citizen (<60) or a documented foreign worker (2% EPF rule since Oct 2025)?"
-          : "Adakah pekerja ini warganegara Malaysia (<60) atau pekerja asing sah (KWSP 2% wajib mulai Okt 2025)?",
+          ? "Is the employee a Malaysian citizen (<60), a documented foreign worker (2% EPF rule since Oct 2025), or both?"
+          : "Adakah pekerja ini warganegara Malaysia (<60), pekerja asing sah (KWSP 2% wajib mulai Okt 2025), atau kedua-duanya?",
         quickChips: isEn
-          ? ["Foreign worker (2% EPF + Cat 1 PERKESO)", "Malaysian citizen (<60)"]
-          : ["Pekerja asing (KWSP 2% + PERKESO Kat 1)", "Warganegara Malaysia (<60)"],
+          ? ["Foreign worker (2% EPF + Cat 1 PERKESO)", "Malaysian citizen (<60)", "Both local & foreign"]
+          : ["Pekerja asing (KWSP 2% + PERKESO Kat 1)", "Warganegara Malaysia (<60)", "Tempatan & asing"],
       };
 
     case "staffBasicSalaryRm":
@@ -1473,7 +1534,7 @@ function getJurisdictionMeta(lang: StaffLang, category: StaffCategory, f: StaffC
       officialUrl: "https://eaduan-gig.mohr.gov.my/",
       mirrorPath: "/portals/kesuma",
       emailTo: "jtksm@mohr.gov.my",
-      lawBookLabel: isEn ? "Gig Workers Act 2025 (Act 872)" : "Akta Pekerja Gig 872",
+      lawBookLabel: isEn ? "Gig Workers Act 2025 (Act 872)" : "Akta Pekerja Gig 2025 (Akta 872)",
     };
   }
   if (category === "freelancer") {
@@ -1614,18 +1675,30 @@ function buildReportData(
       epfDeducted: false,
     });
     confirmedTotalRm = pt.shortfallRm;
-    const epfFloor13 = round2(pt.minimumDueRm * 0.13);
+    const epfWageBase = round2(Math.max(pt.paidRm, pt.minimumDueRm));
+    const epfFloor13 = round2(epfWageBase * 0.13);
+    const regionalActLabel =
+      loc === "sabah"
+        ? isEn ? "Sabah Labour Ordinance (Cap. 67)" : "Ordinan Buruh Sabah (Cap. 67)"
+        : loc === "sarawak"
+          ? isEn ? "Sarawak Labour Ordinance (Cap. 76)" : "Ordinan Buruh Sarawak (Cap. 76)"
+          : isEn ? "Employment Act 1955 (Act 265)" : "Akta Kerja 1955 (Akta 265)";
     lineItems.push({
-      label: isEn
-        ? `Hourly wage shortfall (${rmText(pt.minimumHourlyRm)} − ${rmText(rate)}) × ${hrs} hrs`
-        : `Kekurangan gaji sejam (${rmText(pt.minimumHourlyRm)} − ${rmText(rate)}) × ${hrs} jam`,
+      label:
+        pt.shortfallRm === 0
+          ? isEn
+            ? `Hourly pay verification (${rmText(rate)}/hr vs ${rmText(pt.minimumHourlyRm)}/hr min × ${hrs} hrs)`
+            : `Semakan kadar sejam (${rmText(rate)}/jam berbanding minimum ${rmText(pt.minimumHourlyRm)}/jam × ${hrs} jam)`
+          : isEn
+            ? `Hourly wage shortfall (${rmText(pt.minimumHourlyRm)} − ${rmText(rate)}) × ${hrs} hrs`
+            : `Kekurangan gaji sejam (${rmText(pt.minimumHourlyRm)} − ${rmText(rate)}) × ${hrs} jam`,
       amountRm: pt.shortfallRm,
     });
     if (pt.likelyEmployee) {
       lineItems.push({
         label: isEn
-          ? `Estimated employer EPF (13% on ${rmText(pt.minimumDueRm)} minimum wage floor)`
-          : `Anggaran KWSP majikan (13% atas lantai gaji minimum ${rmText(pt.minimumDueRm)})`,
+          ? `Estimated employer EPF (13% on ${rmText(epfWageBase)}${pt.shortfallRm > 0 ? " minimum wage floor" : " earned wages"})`
+          : `Anggaran KWSP majikan (13% atas ${pt.shortfallRm > 0 ? "lantai gaji minimum" : "gaji sebenar"} ${rmText(epfWageBase)})`,
         amountRm: epfFloor13,
         conditional: true,
       });
@@ -1650,14 +1723,18 @@ function buildReportData(
         : isEn
           ? `1. I work for ${party} and was paid ${rmText(rate)}/hour for ${hrs} hours (${rmText(pt.paidRm)}), below Malaysia's statutory minimum hourly rate of ${rmText(pt.minimumHourlyRm)}/hour (${rmText(pt.minimumDueRm)} minimum due)${refLine}.`
           : `1. Saya bekerja dengan ${party} dan dibayar ${rmText(rate)} sejam bagi ${hrs} jam (${rmText(pt.paidRm)}), sedangkan kadar minimum ialah ${rmText(pt.minimumHourlyRm)} sejam (${rmText(pt.minimumDueRm)} patut dibayar)${refLine}.`,
-      isEn
-        ? `2. The confirmed wage shortfall owed to my account is ${rmText(confirmedTotalRm)}.`
-        : `2. Jumlah kekurangan yang disahkan terhutang ke akaun saya ialah ${rmText(confirmedTotalRm)}.`,
+      pt.shortfallRm === 0
+        ? isEn
+          ? "2. Confirmed hourly wage shortfall owed today is RM0.00."
+          : "2. Kekurangan kadar gaji sejam yang terhutang hari ini ialah RM0.00."
+        : isEn
+          ? `2. The confirmed wage shortfall owed to my account is ${rmText(confirmedTotalRm)}.`
+          : `2. Jumlah kekurangan yang disahkan terhutang ke akaun saya ialah ${rmText(confirmedTotalRm)}.`,
       ...(pt.likelyEmployee
         ? [
             isEn
-              ? `3. Because the employer controls shifts and work methods, statutory EPF (~${rmText(epfFloor13)} employer share at 13% of ${rmText(pt.minimumDueRm)}) and PERKESO contributions are also required.`
-              : `3. Oleh sebab majikan menetapkan syif dan cara kerja, caruman KWSP (~${rmText(epfFloor13)} syer majikan iaitu 13% daripada ${rmText(pt.minimumDueRm)}) dan PERKESO perlu dibuat.`,
+              ? `3. Because the employer controls shifts and work methods, statutory EPF (~${rmText(epfFloor13)} employer share at 13% of ${rmText(epfWageBase)}) and PERKESO contributions are also required.`
+              : `3. Oleh sebab majikan menetapkan syif dan cara kerja, caruman KWSP (~${rmText(epfFloor13)} syer majikan iaitu 13% daripada ${rmText(epfWageBase)}) dan PERKESO perlu dibuat.`,
           ]
         : [])
     );
@@ -1668,8 +1745,8 @@ function buildReportData(
       ...(pt.likelyEmployee
         ? [
             isEn
-              ? "Employment Act 1955 & EPF Act 1991: workers under employer shift control qualify for EPF & PERKESO"
-              : "Akta Kerja 1955 & Akta KWSP 1991: pekerja di bawah arahan syif layak caruman statutori",
+              ? `${regionalActLabel} & EPF Act 1991: workers under employer shift control qualify for EPF & PERKESO`
+              : `${regionalActLabel} & Akta KWSP 1991: pekerja di bawah arahan syif layak caruman statutori`,
           ]
         : [])
     );
@@ -1710,9 +1787,17 @@ function buildReportData(
         : loc === "sarawak"
           ? isEn ? "Sarawak Labour Ordinance (Cap. 76)" : "Ordinan Buruh Sarawak (Cap. 76)"
           : isEn ? "Employment Act 1955 (Act 265)" : "Akta Kerja 1955 (Akta 265)";
+    const sWage =
+      loc === "peninsular"
+        ? isEn ? "Section 19" : "Seksyen 19"
+        : loc === "sabah"
+          ? isEn ? "Section 110" : "Seksyen 110"
+          : isEn ? "Section 111" : "Seksyen 111";
+    const sNotice = isEn ? "Sections 12 & 13" : "Seksyen 12 & 13";
+    const monthsEn = months === 1 ? "1 month" : `${months} months`;
 
     lineItems.push({
-      label: isEn ? `Unpaid salary (${months} month(s) × ${rmText(wage)})` : `Gaji tertunggak (${months} bulan × ${rmText(wage)})`,
+      label: isEn ? `Unpaid salary (${monthsEn} × ${rmText(wage)})` : `Gaji tertunggak (${months} bulan × ${rmText(wage)})`,
       amountRm: unpaidRm,
     });
     if (noticeRm > 0) {
@@ -1727,7 +1812,7 @@ function buildReportData(
       : isEn ? "Complaint Regarding Unpaid Monthly Wages" : "Aduan Tunggakan Gaji Belum Dibayar oleh Majikan";
     detailsParagraphs.push(
       isEn
-        ? `1. I wish to report unpaid salary against ${party} for ${months} month(s) at a basic salary of ${rmText(wage)}/month (${rmText(unpaidRm)} total) still owed to my account${refLine}.`
+        ? `1. I wish to report unpaid salary against ${party} for ${monthsEn} at a basic salary of ${rmText(wage)}/month (${rmText(unpaidRm)} total) still owed to my account${refLine}.`
         : `1. Saya ingin membuat aduan terhadap ${party} mengenai gaji pokok ${rmText(wage)} sebulan selama ${months} bulan (${rmText(unpaidRm)}) yang belum dibayar ke akaun saya${refLine}.`
     );
     if (f.terminatedWithoutNotice) {
@@ -1736,13 +1821,6 @@ function buildReportData(
           ? `2. My employer also instructed me to stop coming to work with immediate effect without written notice or indemnity in lieu (${rmText(noticeRm)}, calculated at ${noticeWeeks} weeks — statutory minimum is 4 weeks for <2 yrs, 6 weeks for 2–5 yrs, 8 weeks for 5+ yrs). Important: send a polite message asking the employer to confirm the termination in writing to prevent any false AWOL allegation, and note the strict 60-day deadline to file an unfair dismissal representation at JPP under Section 20 IRA 1967.`
           : `2. Majikan juga mengarahkan saya berhenti kerja serta-merta tanpa notis bertulis atau bayaran ganti notis (${rmText(noticeRm)} untuk ${noticeWeeks} minggu — kadar statutori: 4 minggu <2 tahun, 6 minggu 2–5 tahun, 8 minggu ≥5 tahun). Penting: hantar mesej sopan meminta pengesahan bertulis penamatan kerja bagi mengelakkan dakwaan ponteng kerja (AWOL), dan ambil maklum had 60 hari untuk aduan pemecatan tidak adil di JPP di bawah Seksyen 20 Akta Perhubungan Perusahaan 1967.`
       );
-      const sWage =
-        loc === "peninsular"
-          ? isEn ? "Section 19" : "Seksyen 19"
-          : loc === "sabah"
-            ? isEn ? "Section 110" : "Seksyen 110"
-            : isEn ? "Section 111" : "Seksyen 111";
-      const sNotice = isEn ? "Sections 12 & 13" : "Seksyen 12 & 13";
       provisions.push(
         isEn ? `${actName} (${sWage}): wages must be paid within 7 days after the wage period ends` : `${actName} (${sWage}): gaji wajib dibayar dalam 7 hari selepas tamat tempoh gaji`,
         isEn ? `${actName} (${sNotice}): immediate termination without notice requires indemnity in lieu (4/6/8 weeks by tenure)` : `${actName} (${sNotice}): penamatan tanpa notis memerlukan bayaran ganti notis (4/6/8 minggu mengikut tempoh khidmat)`,
@@ -1750,7 +1828,7 @@ function buildReportData(
       );
     } else {
       provisions.push(
-        isEn ? `${actName}: earned wages must be paid within the statutory wage period without delay` : `${actName}: upah kerja wajib dibayar mengikut tempoh gaji tanpa kelewatan`
+        isEn ? `${actName} (${sWage}): earned wages must be paid within 7 days after the wage period ends without delay` : `${actName} (${sWage}): upah kerja wajib dibayar dalam tempoh 7 hari selepas tamat tempoh gaji tanpa kelewatan`
       );
     }
     detailsParagraphs.push(
@@ -1758,17 +1836,33 @@ function buildReportData(
     );
 
     evidenceChecklist = isEn
-      ? ["WhatsApp/SMS termination instructions (and written confirmation message)", "Bank transfer history & earlier payslips", "Shift roster or attendance proof"]
-      : ["Mesej WhatsApp/SMS arahan berhenti kerja (dan mesej pengesahan bertulis)", "Penyata bank masuk gaji & slip gaji terdahulu", "Rekod kehadiran / jadual syif"];
-    lawText = isEn
-      ? `Checked ${actName}: unpaid salaries beyond 7 days and termination without notice both give you a clear statutory claim.`
-      : `Semakan ${actName}: tunggakan gaji melebihi 7 hari dan penamatan tanpa notis kedua-duanya memberi hak tuntutan yang jelas.`;
+      ? [
+          ...(f.terminatedWithoutNotice ? ["WhatsApp/SMS termination instructions (and written confirmation message)"] : ["Payslips / employment letter confirming monthly basic salary"]),
+          "Bank transfer history showing missing salary months",
+          "Shift roster or attendance proof",
+        ]
+      : [
+          ...(f.terminatedWithoutNotice ? ["Mesej WhatsApp/SMS arahan berhenti kerja (dan mesej pengesahan bertulis)"] : ["Slip gaji / surat lantikan yang menunjukkan gaji pokok bulanan"]),
+          "Penyata bank masuk gaji yang menunjukkan bulan tertunggak",
+          "Rekod kehadiran / jadual syif",
+        ];
+    lawText = f.terminatedWithoutNotice
+      ? isEn
+        ? `Checked ${actName}: unpaid salaries beyond 7 days and termination without notice both give you a clear statutory claim.`
+        : `Semakan ${actName}: tunggakan gaji melebihi 7 hari dan penamatan tanpa notis kedua-duanya memberi hak tuntutan yang jelas.`
+      : isEn
+        ? `Checked ${actName} (${sWage}): earned monthly wages must be paid within 7 days after the wage period ends.`
+        : `Semakan ${actName} (${sWage}): gaji bulanan wajib dibayar dalam tempoh 7 hari selepas tamat tempoh gaji.`;
     calcText = isEn
       ? `Unpaid salary (${rmText(unpaidRm)})${noticeRm > 0 ? ` + notice pay (${rmText(noticeRm)})` : ""} = ${rmText(confirmedTotalRm)} total.`
       : `Gaji tertunggak (${rmText(unpaidRm)})${noticeRm > 0 ? ` + ganti notis (${rmText(noticeRm)})` : ""} = ${rmText(confirmedTotalRm)} jumlah.`;
-    politeStep1Message = isEn
-      ? `Hi Boss / HR, following your recent instruction asking me not to report to work, could you confirm my employment status in writing and let me know when my ${months} month(s) unpaid salary (${rmText(unpaidRm)})${noticeRm > 0 ? ` plus notice pay (${rmText(noticeRm)})` : ""} will be credited? Total ${rmText(confirmedTotalRm)}. Thank you.`
-      : `Hai Bos / HR, susulan arahan baru-baru ini supaya saya tidak datang kerja, mohon pengesahan bertulis status kerja saya serta tarikh bayaran tunggakan gaji ${months} bulan (${rmText(unpaidRm)})${noticeRm > 0 ? ` dan ganti notis (${rmText(noticeRm)})` : ""} berjumlah ${rmText(confirmedTotalRm)}. Terima kasih.`;
+    politeStep1Message = f.terminatedWithoutNotice
+      ? isEn
+        ? `Hi Boss / HR, following your recent instruction asking me not to report to work, could you confirm my employment status in writing and let me know when my ${monthsEn} unpaid salary (${rmText(unpaidRm)})${noticeRm > 0 ? ` plus notice pay (${rmText(noticeRm)})` : ""} will be credited? Total ${rmText(confirmedTotalRm)}. Thank you.`
+        : `Hai Bos / HR, susulan arahan baru-baru ini supaya saya tidak datang kerja, mohon pengesahan bertulis status kerja saya serta tarikh bayaran tunggakan gaji ${months} bulan (${rmText(unpaidRm)})${noticeRm > 0 ? ` dan ganti notis (${rmText(noticeRm)})` : ""} berjumlah ${rmText(confirmedTotalRm)}. Terima kasih.`
+      : isEn
+        ? `Hi Boss / HR, friendly check-in regarding my ${monthsEn} of unpaid salary (${rmText(unpaidRm)} total). Could you let me know when it will be credited? Thank you.`
+        : `Hai Bos / HR, pertanyaan mesra mengenai gaji saya yang tertunggak selama ${months} bulan berjumlah ${rmText(unpaidRm)}. Boleh maklumkan bila bayaran akan dikreditkan? Terima kasih.`;
   } else if (category === "worker") {
     const basic = f.basicSalaryRm ?? 1700;
     const hrs = f.otHours ?? 0;
@@ -1860,6 +1954,16 @@ function buildReportData(
         });
       }
       confirmedTotalRm = round2(minWageShortfall + otShortfall + allowanceShortfall + lindungRefund);
+      if (confirmedTotalRm === 0 && !f.epfNotDeducted) {
+        isFormalComplaint = false;
+        hidePortalButton = true;
+        lineItems.push({
+          label: isEn
+            ? `OT verification (${hrs} hrs × ${mult}× = ${rmText(expectedOt)}, paid ${rmText(paidOt)} → RM0.00 shortfall)`
+            : `Semakan OT (${hrs} jam × ${mult}× = ${rmText(expectedOt)}, dibayar ${rmText(paidOt)} → kekurangan RM0.00)`,
+          amountRm: 0,
+        });
+      }
     } else {
       isFormalComplaint = false;
       hidePortalButton = true;
@@ -1897,15 +2001,21 @@ function buildReportData(
       ? isEn
         ? "Internal HR / Contract Review Request for Extra Hours Worked (>RM4,000 Role)"
         : "Permohonan Semakan Polisi Syarikat Bagi Bayaran Kerja Lebih Masa"
-      : isEn
-        ? `Complaint Regarding Unpaid ${extraSubTagsEn.join(", ")}`
-        : `Aduan Tunggakan ${extraSubTagsBm.join(", ")}`;
+      : !isFormalComplaint
+        ? isEn
+          ? "Overtime (OT) Payslip Verification Summary (No Statutory Shortfall)"
+          : "Semakan Bayaran Kerja Lebih Masa (OT) — Tiada Kekurangan"
+        : isEn
+          ? `Complaint Regarding Unpaid ${extraSubTagsEn.join(", ")}`
+          : `Aduan Tunggakan ${extraSubTagsBm.join(", ")}`;
 
     if (coveredByEa) {
+      const paidPhraseEn = paidOt === 0 ? "received no OT pay (RM0.00)" : `received ${isFormalComplaint ? "only " : ""}${rmText(paidOt)} for OT pay`;
+      const paidPhraseBm = paidOt === 0 ? "tiada bayaran OT diterima (RM0.00)" : `menerima ${rmText(paidOt)} bagi bayaran OT`;
       detailsParagraphs.push(
         isEn
-          ? `1. I am employed by ${party} with a basic pay of ${rmText(basic)}/month, worked ${hrs} hours of ${otType === "rest" ? "rest day " : otType === "ph" ? "public holiday " : ""}OT (${mult}×), and received only ${rmText(paidOt)} for OT pay${refLine}.`
-          : `1. Saya bekerja dengan ${party} dengan gaji pokok ${rmText(basic)} sebulan, melaksanakan ${hrs} jam OT ${otType === "rest" ? "hari rehat " : otType === "ph" ? "cuti umum " : ""}(${mult}×), dan hanya menerima ${rmText(paidOt)} bagi bayaran OT${refLine}.`,
+          ? `1. I am employed by ${party} with a basic pay of ${rmText(basic)}/month, worked ${hrs} hours of ${otType === "rest" ? "rest day " : otType === "ph" ? "public holiday " : ""}OT (${mult}×), and ${paidPhraseEn}${refLine}.`
+          : `1. Saya bekerja dengan ${party} dengan gaji pokok ${rmText(basic)} sebulan, melaksanakan ${hrs} jam OT ${otType === "rest" ? "hari rehat " : otType === "ph" ? "cuti umum " : ""}(${mult}×), dan ${paidPhraseBm}${refLine}.`,
         isEn
           ? `2. Based on the statutory hourly rate of ${rmText(round2(hrp))}/hour (from RM${fmtMoney(floor)} ÷ 26 ÷ 8), OT pay due is ${rmText(expectedOt)} (shortfall ${rmText(otShortfall)})${minWageShortfall > 0 ? `, plus basic pay minimum wage shortfall ${rmText(minWageShortfall)}` : ""}${allowanceShortfall > 0 ? `, plus unpaid allowance ${rmText(allowanceShortfall)}` : ""}${lindungRefund > 0 ? `, plus LINDUNG 24 Jam opt-out refund ${rmText(lindungRefund)}` : ""}.${otType === "rest" && basic > 4000 ? " Note: Monthly-rated rest day work also follows statutory First Schedule / s.60(3)(b) tiers." : ""}`
           : `2. Mengikut kadar asas ${rmText(round2(hrp))}/jam (RM${fmtMoney(floor)} ÷ 26 ÷ 8), bayaran OT sepatutnya ialah ${rmText(expectedOt)} (kekurangan ${rmText(otShortfall)})${minWageShortfall > 0 ? `, ditambah kekurangan gaji pokok minimum ${rmText(minWageShortfall)}` : ""}${allowanceShortfall > 0 ? `, ditambah elaun tertunggak ${rmText(allowanceShortfall)}` : ""}${lindungRefund > 0 ? `, serta pemulangan potongan LINDUNG 24 Jam ${rmText(lindungRefund)}` : ""}.${otType === "rest" && basic > 4000 ? " Nota: Kerja hari rehat bergaji bulanan tertakluk kepada jadual gaji harian/sejam akta." : ""}`,
@@ -1995,13 +2105,17 @@ function buildReportData(
       ? isEn
         ? `Hi HR / Manager, I'd like to check our company policy or TOIL arrangement for the ${hrs} extra hours worked (${rmText(otShortfall)} contractual reference). Thank you!`
         : `Hai HR / Pengurus, saya ingin semak polisi syarikat atau cuti ganti (TOIL) bagi ${hrs} jam kerja tambahan saya. Terima kasih!`
-      : basic > 4000 && f.manualOrDriver
+      : !isFormalComplaint
         ? isEn
-          ? `Hi Boss / HR, under Employment Act 1955 First Schedule para 2, manual/driver roles still qualify for statutory ${otType === "rest" ? "rest day " : ""}OT even above RM4,000. My ${hrs}h OT comes to ${rmText(confirmedTotalRm)} — could we include this in the next payroll? Thank you!`
-          : `Hai Bos / HR, di bawah Jadual Pertama perenggan 2 Akta Kerja 1955, pekerja manual/pemandu layak OT statutori walaupun gaji melebihi RM4,000. Baki ${hrs} jam OT saya berjumlah ${rmText(confirmedTotalRm)} — boleh masukkan dalam gaji seterusnya? Terima kasih!`
-        : isEn
-          ? `Hi Boss / HR, I checked my payslip — after counting the ${rmText(paidOt)} paid, there is still ${rmText(confirmedTotalRm)} owed for my ${hrs}h OT${minWageShortfall > 0 ? " + RM1,700 basic floor" : ""}${allowanceShortfall > 0 ? ` + unpaid allowance (${rmText(allowanceShortfall)})` : ""}${lindungRefund > 0 ? ` + LINDUNG opt-out refund (${rmText(lindungRefund)})` : ""}${f.epfNotDeducted ? ", and my EPF/KWSP contribution wasn't remitted" : ""}. Could we adjust this in the next payout? Thank you!`
-          : `Hai Bos / HR, selepas kira bayaran OT ${rmText(paidOt)} yang diterima, masih ada baki ${rmText(confirmedTotalRm)} bagi ${hrs} jam OT${minWageShortfall > 0 ? " + gaji asas RM1,700" : ""}${allowanceShortfall > 0 ? ` + elaun tertunggak (${rmText(allowanceShortfall)})` : ""}${lindungRefund > 0 ? ` + LINDUNG 24 Jam (${rmText(lindungRefund)})` : ""}${f.epfNotDeducted ? ", selain caruman KWSP yang belum direkodkan" : ""}. Boleh laraskan pada gaji seterusnya? Terima kasih!`;
+          ? `Hi Boss / HR, I verified my ${hrs}h OT calculation (${rmText(expectedOt)} statutory vs ${rmText(paidOt)} paid) — everything is settled with RM0.00 shortfall. Thank you!`
+          : `Hai Bos / HR, saya telah semak kiraan ${hrs} jam OT (statutori ${rmText(expectedOt)} berbanding bayaran ${rmText(paidOt)}) — tiada kekurangan dan semuanya mencukupi. Terima kasih!`
+        : basic > 4000 && f.manualOrDriver
+          ? isEn
+            ? `Hi Boss / HR, under Employment Act 1955 First Schedule para 2, manual/driver roles still qualify for statutory ${otType === "rest" ? "rest day " : ""}OT even above RM4,000. My ${hrs}h OT comes to ${rmText(confirmedTotalRm)} — could we include this in the next payroll? Thank you!`
+            : `Hai Bos / HR, di bawah Jadual Pertama perenggan 2 Akta Kerja 1955, pekerja manual/pemandu layak OT statutori walaupun gaji melebihi RM4,000. Baki ${hrs} jam OT saya berjumlah ${rmText(confirmedTotalRm)} — boleh masukkan dalam gaji seterusnya? Terima kasih!`
+          : isEn
+            ? `Hi Boss / HR, I checked my payslip${paidOt > 0 ? ` — after counting the ${rmText(paidOt)} paid,` : " —"} there is still ${rmText(confirmedTotalRm)} owed for my ${hrs}h OT${minWageShortfall > 0 ? " + RM1,700 basic floor" : ""}${allowanceShortfall > 0 ? ` + unpaid allowance (${rmText(allowanceShortfall)})` : ""}${lindungRefund > 0 ? ` + LINDUNG opt-out refund (${rmText(lindungRefund)})` : ""}${f.epfNotDeducted ? ", and my EPF/KWSP contribution wasn't remitted" : ""}. Could we adjust this in the next payout? Thank you!`
+            : `Hai Bos / HR, ${paidOt > 0 ? `selepas kira bayaran OT ${rmText(paidOt)} yang diterima, ` : ""}masih ada baki ${rmText(confirmedTotalRm)} bagi ${hrs} jam OT${minWageShortfall > 0 ? " + gaji asas RM1,700" : ""}${allowanceShortfall > 0 ? ` + elaun tertunggak (${rmText(allowanceShortfall)})` : ""}${lindungRefund > 0 ? ` + LINDUNG 24 Jam (${rmText(lindungRefund)})` : ""}${f.epfNotDeducted ? ", selain caruman KWSP yang belum direkodkan" : ""}. Boleh laraskan pada gaji seterusnya? Terima kasih!`;
   } else if (category === "gig_rider") {
     const payout = f.pendingPayoutRm ?? 0;
     const daysSince = f.daysSinceWorkCompleted ?? 0;
@@ -2032,13 +2146,11 @@ function buildReportData(
     const hasPayout = f.riderIssue === "payout" || f.riderIssue === "both" || (payout > 0 && f.riderIssue !== "suspension");
     const hasSusp = f.riderIssue === "suspension" || f.riderIssue === "both" || suspDays > 0;
     const payoutDue = hasPayout && gig.isPayoutOverdue ? round2(payout) : 0;
-    const payoutInWindow = hasPayout && !hasSusp && payout > 0 && !gig.isPayoutOverdue && penaltyRm === 0;
+    const isPayoutInWindow = hasPayout && payout > 0 && !gig.isPayoutOverdue;
+    const payoutInWindow = isPayoutInWindow && !hasSusp && penaltyRm === 0;
     const suspDue = hasSusp && suspDays > 0 ? gig.backPayShortfallRm : 0;
-
-    if (payoutInWindow) {
-      isFormalComplaint = false;
-      hidePortalButton = true;
-    }
+    const expectedSuspHalf = hasSusp && suspDays > 0 ? round2(suspDays * avgDaily * 0.5) : 0;
+    const inquiryBreached14 = hasSusp && suspDays > 14 && f.inquiryOutcome !== "no_fault";
 
     if (f.inquiryOutcome === "no_fault") {
       confirmedTotalRm = round2(payoutDue + suspDue + penaltyRm);
@@ -2048,12 +2160,20 @@ function buildReportData(
       conditionalTotalRm = suspDue;
     }
 
+    const isNoFaultZeroDue = f.inquiryOutcome === "no_fault" && confirmedTotalRm === 0;
+    const isOngoingWithinCapOnly =
+      hasSusp && !inquiryBreached14 && confirmedTotalRm === 0 && f.inquiryOutcome === "ongoing" && payoutDue === 0;
+    if (payoutInWindow || isNoFaultZeroDue || isOngoingWithinCapOnly) {
+      isFormalComplaint = false;
+      hidePortalButton = true;
+    }
+
     if (payoutDue > 0) {
       lineItems.push({
         label: isEn ? `Overdue delivery payout (${gig.daysOverdue} days late past 7-day limit)` : `Bayaran penghantaran tertunggak (${gig.daysOverdue} hari lewat)`,
         amountRm: payoutDue,
       });
-    } else if (payoutInWindow) {
+    } else if (isPayoutInWindow) {
       lineItems.push({
         label: isEn ? `Completed payout ${rmText(payout)} (Within 7-day limit — Day ${daysSince})` : `Bayaran selesai ${rmText(payout)} (Masih dalam had 7 hari — hari ke-${daysSince})`,
         amountRm: 0,
@@ -2073,18 +2193,32 @@ function buildReportData(
         amountRm: suspDue,
         conditional: f.inquiryOutcome !== "no_fault",
       });
+    } else if (hasSusp && suspDays > 0) {
+      lineItems.push({
+        label: isEn
+          ? `Suspension allowance settled (${suspDays}d × 50% × ${rmText(avgDaily)} = ${rmText(expectedSuspHalf)}, paid ${rmText(paidSusp)})`
+          : `Elaun penggantungan dilangsaikan (${suspDays} hari × 50% × ${rmText(avgDaily)} = ${rmText(expectedSuspHalf)}, dibayar ${rmText(paidSusp)})`,
+        amountRm: 0,
+      });
     }
 
-    const inquiryBreached14 = hasSusp && suspDays > 14 && f.inquiryOutcome !== "no_fault";
     if (payoutInWindow) {
       subject = isEn
         ? "Gig Payout Schedule Check (Within Act 872 7-Day Statutory Limit)"
         : "Semakan Jadual Bayaran Gig (Masih Dalam Had 7 Hari Akta 872)";
-    } else if (hasPayout && hasSusp) {
+    } else if (isNoFaultZeroDue) {
+      subject = isEn
+        ? "Gig Suspension Backpay Verification (Cleared & Settled)"
+        : "Semakan Elaun Penggantungan Gig (Tiada Salah & Dilangsaikan)";
+    } else if (isOngoingWithinCapOnly) {
+      subject = isEn
+        ? "Gig Suspension Inquiry Status Check (Within 14-Day Act 872 Window)"
+        : "Semakan Status Siasatan Penggantungan Gig (Dalam Had 14 Hari Akta 872)";
+    } else if (payoutDue > 0 && hasSusp) {
       subject = isEn
         ? "Complaint Regarding Delayed Gig Payout and Account Suspension Under Gig Workers Act 2025 (Act 872)"
         : "Aduan Bayaran Pendapatan dan Penggantungan Akaun di Bawah Akta Pekerja Gig 2025 (Akta 872)";
-    } else if (hasPayout) {
+    } else if (payoutDue > 0) {
       subject = isEn
         ? "Complaint Regarding Delayed Gig Payout Under Gig Workers Act 2025 (Act 872)"
         : "Aduan Bayaran Pendapatan Lewat di Bawah Akta Pekerja Gig 2025 (Akta 872)";
@@ -2095,7 +2229,7 @@ function buildReportData(
     }
 
     let gStep = 1;
-    if (payoutInWindow) {
+    if (isPayoutInWindow) {
       const daysLeft = Math.max(0, 7 - daysSince);
       detailsParagraphs.push(
         isEn
@@ -2123,14 +2257,26 @@ function buildReportData(
     }
 
     if (hasSusp && suspDue > 0) {
+      const windowNoteEn = inquiryBreached14
+        ? ` Note: ${suspDays} days exceeds Act 872 Section 14's strict 14-day inquiry limit without written clearance.`
+        : f.inquiryOutcome === "ongoing"
+          ? ` Note: ${suspDays} day(s) is still within Act 872 Section 14's 14-day inquiry window.`
+          : "";
+      const windowNoteBm = inquiryBreached14
+        ? ` Perhatian: tempoh ${suspDays} hari telah melangkaui had wajib siasatan 14 hari di bawah Seksyen 14 Akta 872.`
+        : f.inquiryOutcome === "ongoing"
+          ? ` Nota: tempoh ${suspDays} hari masih dalam had wajib siasatan 14 hari di bawah Seksyen 14 Akta 872.`
+          : "";
       detailsParagraphs.push(
         isEn
-          ? `${gStep++}. My account was suspended for ${suspDays} days.${inquiryBreached14 ? ` Note: ${suspDays} days exceeds Act 872 Section 14's strict 14-day inquiry limit without written clearance.` : ""} Under Section 14 of Act 872, 50% average daily earnings (${rmText(suspDue)}${paidSusp > 0 ? ` net after ${rmText(paidSusp)} paid` : ""}) ${f.inquiryOutcome === "no_fault" ? "is owed now as no misconduct was found" : "remains separated pending final inquiry outcome"}.`
-          : `${gStep++}. Akaun saya digantung ${suspDays} hari.${inquiryBreached14 ? ` Perhatian: tempoh ${suspDays} hari telah melangkaui had wajib siasatan 14 hari di bawah Seksyen 14 Akta 872.` : ""} Mengikut Seksyen 14 Akta 872, 50% purata pendapatan harian berjumlah ${rmText(suspDue)}${paidSusp > 0 ? ` (baki bersih selepas ${rmText(paidSusp)} dibayar)` : ""} ${f.inquiryOutcome === "no_fault" ? "perlu dibayar kerana tiada kesalahan ditemui" : "diasingkan sementara menunggu keputusan bertulis siasatan"}.`
+          ? `${gStep++}. My account was suspended for ${suspDays} days.${windowNoteEn} Under Section 14 of Act 872, 50% average daily earnings (${rmText(suspDue)}${paidSusp > 0 ? ` net after ${rmText(paidSusp)} paid` : ""}) ${f.inquiryOutcome === "no_fault" ? "is owed now as no misconduct was found" : "remains separated pending final inquiry outcome"}.`
+          : `${gStep++}. Akaun saya digantung ${suspDays} hari.${windowNoteBm} Mengikut Seksyen 14 Akta 872, 50% purata pendapatan harian berjumlah ${rmText(suspDue)}${paidSusp > 0 ? ` (baki bersih selepas ${rmText(paidSusp)} dibayar)` : ""} ${f.inquiryOutcome === "no_fault" ? "perlu dibayar kerana tiada kesalahan ditemui" : "diasingkan sementara menunggu keputusan bertulis siasatan"}.`
       );
-    } else if (hasSusp) {
+    } else if (hasSusp && suspDue === 0) {
       detailsParagraphs.push(
-        isEn ? `${gStep++}. Complaint regarding suspension status of my rider account with ${party}${refLine}.` : `${gStep++}. Aduan berkaitan status penggantungan akaun rider saya dengan ${party}${refLine}.`
+        isEn
+          ? `${gStep++}. For my ${suspDays}-day suspension with ${party}, 50% average daily earnings over ${suspDays} days equals ${rmText(expectedSuspHalf)}; because ${rmText(paidSusp)} was already paid, the remaining suspension allowance balance due is RM0.00.${refLine}`
+          : `${gStep++}. Bagi penggantungan akaun selama ${suspDays} hari dengan ${party}, 50% purata pendapatan harian ialah ${rmText(expectedSuspHalf)}; memandangkan ${rmText(paidSusp)} telah dibayar, baki elaun penggantungan terhutang ialah RM0.00.${refLine}`
       );
     }
 
@@ -2169,35 +2315,51 @@ function buildReportData(
       ? isEn
         ? `Your ${rmText(payout)} payout is ${daysSince} day(s) old — still inside Act 872 Section 11's 7-day payment window (RM0.00 overdue today).`
         : `Bayaran ${rmText(payout)} baru ${daysSince} hari — masih dalam had wajib 7 hari Seksyen 11 Akta 872 (RM0.00 lewat hari ini).`
-      : !hasPayout
+      : isNoFaultZeroDue
         ? isEn
-          ? `Under Act 872 Section 14, ${f.inquiryOutcome === "no_fault" ? "suspension backpay (50%/day) becomes confirmed owed once cleared of fault" : "50% daily suspension pay stays separated until written inquiry outcome"}${inquiryBreached14 ? ", and 15+ days breaches the 14-day inquiry limit" : ""}.`
-          : `Di bawah Seksyen 14 Akta 872, ${f.inquiryOutcome === "no_fault" ? "wang penggantungan (50%/hari) disahkan wajib dibayar setelah tiada kesalahan ditemui" : "wang penggantungan 50%/hari diasingkan sehingga keputusan bertulis siasatan"}${inquiryBreached14 ? ", selain melebihi had siasatan 14 hari" : ""}.`
-        : isEn
-          ? `Under Act 872, overdue payouts (>7 days) are confirmed owed now${inquiryBreached14 ? ", and a 15+ day ongoing suspension exceeds Section 14's 14-day inquiry limit" : ""}${hasSusp ? ", while suspension pay (50%/day) stays separate unless cleared" : ""}.`
-          : `Di bawah Akta 872, bayaran lewat (>7 hari) disahkan terhutang sekarang${inquiryBreached14 ? ", manakala siasatan melebihi 14 hari melanggar had Seksyen 14" : ""}${hasSusp ? ", dan wang penggantungan (50%/hari) diasingkan kecuali tiada kesalahan disahkan" : ""}.`;
+          ? `Under Act 872 Section 14, 50% suspension allowance (${rmText(expectedSuspHalf)}) is already covered by the ${rmText(paidSusp)} paid — RM0.00 balance owed.`
+          : `Di bawah Seksyen 14 Akta 872, elaun 50% (${rmText(expectedSuspHalf)}) sudah dipenuhi oleh bayaran ${rmText(paidSusp)} — baki RM0.00.`
+        : !hasPayout
+          ? isEn
+            ? `Under Act 872 Section 14, ${f.inquiryOutcome === "no_fault" ? "suspension backpay (50%/day) becomes confirmed owed once cleared of fault" : "50% daily suspension pay stays separated until written inquiry outcome"}${inquiryBreached14 ? `, and ${suspDays} days breaches the 14-day inquiry limit` : ` (${suspDays} days is still inside the 14-day inquiry window)`}.`
+            : `Di bawah Seksyen 14 Akta 872, ${f.inquiryOutcome === "no_fault" ? "wang penggantungan (50%/hari) disahkan wajib dibayar setelah tiada kesalahan ditemui" : "wang penggantungan 50%/hari diasingkan sehingga keputusan bertulis siasatan"}${inquiryBreached14 ? `, selain melebihi had siasatan 14 hari` : ` (${suspDays} hari masih dalam had siasatan 14 hari)`}.`
+          : isEn
+            ? `Under Act 872, ${payoutDue > 0 ? "overdue payouts (>7 days) are confirmed owed now" : `completed payouts within 7 days are not yet overdue`}${inquiryBreached14 ? `, and a ${suspDays}-day ongoing suspension exceeds Section 14's 14-day inquiry limit` : ""}${hasSusp ? ", while suspension pay (50%/day) stays separate unless cleared" : ""}.`
+            : `Di bawah Akta 872, ${payoutDue > 0 ? "bayaran lewat (>7 hari) disahkan terhutang sekarang" : "bayaran dalam 7 hari belum dikira lewat"}${inquiryBreached14 ? `, manakala siasatan ${suspDays} hari melanggar had 14 hari Seksyen 14` : ""}${hasSusp ? ", dan wang penggantungan (50%/hari) diasingkan kecuali tiada kesalahan disahkan" : ""}.`;
 
     calcText = payoutInWindow
       ? isEn
         ? `Within 7-day limit (${rmText(payout)} expected within ${Math.max(0, 7 - daysSince)} more day(s)); RM0.00 overdue today.`
         : `Masih dalam tempoh 7 hari (${rmText(payout)}, baki ${Math.max(0, 7 - daysSince)} hari lagi); RM0.00 lewat hari ini.`
-      : isEn
-        ? `Confirmed owed now: ${rmText(confirmedTotalRm)}${conditionalTotalRm > 0 ? `. Possible later: ${rmText(conditionalTotalRm)} kept separate` : ""}.`
-        : `Disahkan sekarang: ${rmText(confirmedTotalRm)}${conditionalTotalRm > 0 ? `. Mungkin kemudian: ${rmText(conditionalTotalRm)} diasingkan` : ""}.`;
+      : isNoFaultZeroDue
+        ? isEn
+          ? `50% statutory minimum (${rmText(expectedSuspHalf)}) covered by ${rmText(paidSusp)} already paid → RM0.00 due.`
+          : `Minimum 50% (${rmText(expectedSuspHalf)}) telah dipenuhi oleh ${rmText(paidSusp)} yang dibayar → baki RM0.00.`
+        : isEn
+          ? `Confirmed owed now: ${rmText(confirmedTotalRm)}${conditionalTotalRm > 0 ? `. Possible later: ${rmText(conditionalTotalRm)} kept separate` : ""}.`
+          : `Disahkan sekarang: ${rmText(confirmedTotalRm)}${conditionalTotalRm > 0 ? `. Mungkin kemudian: ${rmText(conditionalTotalRm)} diasingkan` : ""}.`;
 
     if (payoutInWindow) {
       politeStep1Message = isEn
         ? `Hi ${party} Support, friendly check-in on my completed delivery earnings of ${rmText(payout)} from ${daysSince} days ago — confirming payout schedule within Act 872's 7-day window. Thank you!`
         : `Hai Sokongan ${party}, semakan mesra bagi bayaran penghantaran saya sebanyak ${rmText(payout)} dari ${daysSince} hari lalu — ingin sahkan jadual bayaran dalam had 7 hari Akta 872. Terima kasih!`;
+    } else if (isNoFaultZeroDue) {
+      politeStep1Message = isEn
+        ? `Hi ${party} Support, thank you for confirming no fault and remitting ${rmText(paidSusp)} (meeting Act 872 Section 14's 50% minimum of ${rmText(expectedSuspHalf)}). Could you confirm my rider account status is fully active again? Thank you.`
+        : `Hai Sokongan ${party}, terima kasih atas pengesahan tiada kesalahan dan bayaran ${rmText(paidSusp)} (memenuhi minimum 50% Seksyen 14 Akta 872 sebanyak ${rmText(expectedSuspHalf)}). Boleh sahkan akaun rider saya sudah aktif sepenuhnya? Terima kasih.`;
     } else if (!hasPayout && hasSusp) {
       politeStep1Message =
-        f.inquiryOutcome === "no_fault"
+        f.inquiryOutcome === "no_fault" && confirmedTotalRm > 0
           ? isEn
             ? `Hi ${party} Support, since your inquiry found no fault after my ${suspDays}-day suspension, could you release my confirmed Act 872 Section 14 suspension pay of ${rmText(confirmedTotalRm)}? Thank you.`
             : `Hai Sokongan ${party}, memandangkan siasatan mendapati tiada kesalahan selepas penggantungan ${suspDays} hari, mohon lepaskan bayaran penggantungan Seksyen 14 Akta 872 saya berjumlah ${rmText(confirmedTotalRm)}. Terima kasih.`
           : isEn
             ? `Hi ${party} Support, could you send a written reason and inquiry update for my ${suspDays}-day suspension (note Act 872 Section 14's 14-day inquiry limit & 50% daily suspension pay)? Thank you.`
             : `Hai Sokongan ${party}, boleh berikan sebab bertulis serta kemas kini siasatan bagi penggantungan akaun ${suspDays} hari (mengikut had 14 hari Seksyen 14 Akta 872)? Terima kasih.`;
+    } else if (payoutDue === 0 && isPayoutInWindow && hasSusp) {
+      politeStep1Message = isEn
+        ? `Hi ${party} Support, could you provide a written reason and inquiry update for my ${suspDays}-day suspension under Act 872 Section 14 (and confirm my pending ${rmText(payout)} payout from ${daysSince} days ago stays on schedule within 7 days)? Thank you.`
+        : `Hai Sokongan ${party}, boleh berikan sebab bertulis serta kemas kini siasatan bagi penggantungan ${suspDays} hari di bawah Seksyen 14 Akta 872 (serta pengesahan jadual bayaran ${rmText(payout)} dari ${daysSince} hari lalu dalam had 7 hari)? Terima kasih.`;
     } else {
       const penaltyTxtEn = penaltyRm > 0 ? ` plus refund of the disputed ${rmText(penaltyRm)} penalty` : "";
       const penaltyTxtBm = penaltyRm > 0 ? ` serta pemulangan penalti dipertikaikan ${rmText(penaltyRm)}` : "";
@@ -2222,7 +2384,9 @@ function buildReportData(
 
     lineItems.push({
       label: isNotDueYet
-        ? isEn ? `Invoice ${rmText(inv)} (Not due yet — Net ${term} term, Day ${daysDone})` : `Invois ${rmText(inv)} (Belum lewat — tempoh ${term} hari, hari ke-${daysDone})`
+        ? f.hasPaymentTerm
+          ? isEn ? `Invoice ${rmText(inv)} (Not due yet — Net ${term} term, Day ${daysDone})` : `Invois ${rmText(inv)} (Belum lewat — tempoh ${term} hari, hari ke-${daysDone})`
+          : isEn ? `Invoice ${rmText(inv)} (Not due yet — 7-day default window, Day ${daysDone})` : `Invois ${rmText(inv)} (Belum lewat — tempoh lalai 7 hari, hari ke-${daysDone})`
         : isEn ? `Overdue invoice (${daysDone} days since delivery, ${termDescEn})` : `Invois tertunggak (${daysDone} hari sejak serahan, ${termDescBm})`,
       amountRm: confirmedTotalRm,
     });
@@ -2256,8 +2420,8 @@ function buildReportData(
     detailsParagraphs.push(
       isNotDueYet
         ? isEn
-          ? `1. The invoice of ${rmText(inv)} for ${party} has not exceeded the ${term}-day payment term (${Math.max(0, term - daysDone)} days remaining). Overdue amount due today is RM0.00.`
-          : `1. Invois berjumlah ${rmText(inv)} bagi ${party} belum melebihi tempoh bayaran ${term} hari (baki ${Math.max(0, term - daysDone)} hari lagi). Jumlah tertunggak hari ini ialah RM0.00.`
+          ? `1. The invoice of ${rmText(inv)} for ${party} has not exceeded the ${f.hasPaymentTerm ? `${term}-day payment term` : "7-day default payment window"} (${Math.max(0, term - daysDone)} days remaining). Overdue amount due today is RM0.00.${refLine}`
+          : `1. Invois berjumlah ${rmText(inv)} bagi ${party} belum melebihi ${f.hasPaymentTerm ? `tempoh bayaran ${term} hari` : "tempoh lalai 7 hari"} (baki ${Math.max(0, term - daysDone)} hari lagi). Jumlah tertunggak hari ini ialah RM0.00.${refLine}`
         : isEn
           ? `1. Work for ${party} worth ${rmText(inv)} was delivered ${daysDone} days ago (${termDescEn}) and remains unpaid to my account.${f.hiredVia !== "platform" ? (overSmallClaims ? ` Because I was hired directly by a private client and ${rmText(confirmedTotalRm)} exceeds Small Claims Order 93's RM5,000 cap, formal recovery proceeds via Civil Letter of Demand / civil claim rather than Small Claims.` : " Because I was hired directly by a private client rather than through a gig platform, recovery falls under Magistrate's Court Small Claims (Order 93 Form 198) rather than Act 872.") : ""}${refLine}`
           : `1. Kerja bagi ${party} bernilai ${rmText(inv)} telah siap ${daysDone} hari lalu (${termDescBm}) dan masih belum dibayar ke akaun saya.${f.hiredVia !== "platform" ? (overSmallClaims ? ` Oleh sebab kontrak terus dengan klien dan jumlah ${rmText(confirmedTotalRm)} melebihi had RM5,000 Aturan 93, tuntutan dibuat melalui Surat Tuntutan Sivil / tuntutan mahkamah biasa.` : " Oleh sebab kontrak adalah terus dengan klien (bukan melalui platform gig), tuntutan dibuat melalui Tuntutan Kecil Mahkamah Majistret Aturan 93 dan bukan Akta Pekerja Gig 872.") : ""}${refLine}`
@@ -2267,99 +2431,183 @@ function buildReportData(
       : ["Salinan invois & perbualan sebut harga", "Bukti serahan kerja siap", "Peringatan bayaran bertulis"];
     lawText = isEn
       ? isNotDueYet
-        ? `Day ${daysDone} of Net ${term} means it's not overdue yet (RM0.00). Use Step 1 to send a polite check-in instead of filing a claim.`
+        ? `Day ${daysDone} of ${f.hasPaymentTerm ? `Net ${term}` : "the 7-day default window"} means it's not overdue yet (RM0.00). Use Step 1 to send a polite check-in instead of filing a claim.`
         : f.hiredVia === "platform"
           ? "Platform work falls under Act 872 Section 11."
           : overSmallClaims
             ? `At ${rmText(confirmedTotalRm)} (>RM5,000 Small Claims cap), send a written Letter of Demand before filing a civil claim.`
             : "Direct client invoices up to RM5,000 use Small Claims (Order 93 Form 198), not Act 872."
       : isNotDueYet
-        ? `Hari ke-${daysDone} daripada Net ${term} bermaksud belum lewat (RM0.00). Gunakan Langkah 1 untuk semakan mesra.`
+        ? `Hari ke-${daysDone} daripada ${f.hasPaymentTerm ? `tempoh ${term} hari` : "tempoh lalai 7 hari"} bermaksud belum lewat (RM0.00). Gunakan Langkah 1 untuk semakan mesra.`
         : f.hiredVia === "platform"
           ? "Kerja melalui platform di bawah Seksyen 11 Akta 872."
           : overSmallClaims
             ? `Jumlah ${rmText(confirmedTotalRm)} melebihi had Tuntutan Kecil RM5,000; hantar Surat Tuntutan Sivil terlebih dahulu.`
             : "Invois klien terus sehingga RM5,000 guna Tuntutan Kecil (Aturan 93 Borang 198), bukan Akta 872.";
     calcText = isEn ? `Confirmed overdue today: ${rmText(confirmedTotalRm)}.` : `Disahkan tertunggak hari ini: ${rmText(confirmedTotalRm)}.`;
+    const stepRef = f.referenceIds?.length ? ` (${f.referenceIds.join(", ")})` : "";
     politeStep1Message = isNotDueYet
-      ? (isEn ? `Hi ${party}, friendly check-in on invoice (${rmText(inv)}) delivered ${daysDone} days ago — confirming everything is on track for the Net ${term} due date. Thank you!` : `Hai ${party}, semakan mesra bagi invois (${rmText(inv)}) yang siap ${daysDone} hari lalu — ingin sahkan jadual bayaran Net ${term} berjalan lancar. Terima kasih!`)
-      : (isEn ? `Hi ${party}, gentle reminder regarding my overdue invoice of ${rmText(inv)} (${daysDone} days since delivery, ${termDescEn}). Could you update when payment will be made? Thank you.` : `Hai ${party}, peringatan mesra bagi invois tertunggak ${rmText(inv)} (${daysDone} hari sejak serahan, ${termDescBm}). Mohon maklumkan tarikh bayaran. Terima kasih.`);
+      ? isEn
+        ? `Hi ${party}, friendly check-in on invoice${stepRef} (${rmText(inv)}) delivered ${daysDone} days ago — confirming everything is on track for ${f.hasPaymentTerm ? `the Net ${term} due date` : "our 7-day default payout schedule"}. Thank you!`
+        : `Hai ${party}, semakan mesra bagi invois${stepRef} (${rmText(inv)}) yang siap ${daysDone} hari lalu — ingin sahkan jadual bayaran ${f.hasPaymentTerm ? `${term} hari` : "lalai 7 hari"} berjalan lancar. Terima kasih!`
+      : isEn
+        ? `Hi ${party}, gentle reminder regarding my overdue invoice${stepRef} of ${rmText(inv)} (${daysDone} days since delivery, ${termDescEn}). Could you update when payment will be made? Thank you.`
+        : `Hai ${party}, peringatan mesra bagi invois tertunggak${stepRef} ${rmText(inv)} (${daysDone} hari sejak serahan, ${termDescBm}). Mohon maklumkan tarikh bayaran. Terima kasih.`;
   } else {
     // Category 4: SME / Business Owner (uses real Payroll & StampDuty engines!)
     if (f.smeFocus === "payroll") {
       const sal = f.staffBasicSalaryRm ?? 1751;
-      const isForeign = f.staffCitizenship !== "local";
-      const audit = auditEmployeePayroll({
-        id: "sme-staff",
-        name: "Staf",
-        citizenship: isForeign ? "foreign" : "citizen",
-        ageGroup: "under_60",
-        basicSalaryRm: sal,
-        fixedAllowanceRm: 0,
-        commissionOrBonusRm: 0,
-        normalDailyHours: 8,
-        normalOtHours: 0,
-        restDayHours: 0,
-        publicHolidayHours: 0,
-        lindung24JamOptOut: false,
-      });
-      const eeTotal = round2(audit.expected.epfEmployeeRm + audit.expected.socsoEmployeeRm + audit.expected.eisEmployeeRm);
-      const erTotal = round2(audit.expected.epfEmployerRm + audit.expected.socsoEmployerRm + audit.expected.eisEmployerRm);
-      confirmedTotalRm = round2(eeTotal + erTotal);
+      const isMixed = f.staffCitizenship === "mixed";
+      const isForeign = f.staffCitizenship === "foreign";
+      const belowMinWage = sal < STATUTORY_CONSTANTS_2026.minimumWageRm;
+      const minGap = belowMinWage ? round2(STATUTORY_CONSTANTS_2026.minimumWageRm - sal) : 0;
+      const calcBase = Math.max(sal, STATUTORY_CONSTANTS_2026.minimumWageRm);
+      const baseNoteEn = belowMinWage ? ` (on RM1,700.00 min-wage floor)` : "";
+      const baseNoteBm = belowMinWage ? ` (atas lantai minimum RM1,700.00)` : "";
 
-      lineItems.push(
-        { label: isEn ? `EPF Employee (${isForeign ? "2% mandatory foreign worker" : "11%"})` : `KWSP Pekerja (${isForeign ? "2% wajib pekerja asing" : "11%"})`, amountRm: audit.expected.epfEmployeeRm },
-        { label: isEn ? `EPF Employer (${isForeign ? "2% mandatory foreign worker" : "13%/12%"})` : `KWSP Majikan (${isForeign ? "2% wajib pekerja asing" : "13%/12%"})`, amountRm: audit.expected.epfEmployerRm },
-        { label: isEn ? "PERKESO Category 1 (Employee)" : "PERKESO Kategori 1 (Pekerja)", amountRm: audit.expected.socsoEmployeeRm },
-        { label: isEn ? "PERKESO Category 1 (Employer)" : "PERKESO Kategori 1 (Majikan)", amountRm: audit.expected.socsoEmployerRm }
-      );
-      if (!isForeign) {
-        lineItems.push({ label: isEn ? "EIS / SIP (Employee + Employer)" : "SIP / EIS (Pekerja + Majikan)", amountRm: round2(audit.expected.eisEmployeeRm + audit.expected.eisEmployerRm) });
+      const runAudit = (cit: "citizen" | "foreign") =>
+        auditEmployeePayroll({
+          id: `sme-${cit}`,
+          name: "Staf",
+          citizenship: cit,
+          ageGroup: "under_60",
+          basicSalaryRm: sal,
+          fixedAllowanceRm: 0,
+          commissionOrBonusRm: 0,
+          normalDailyHours: 8,
+          normalOtHours: 0,
+          restDayHours: 0,
+          publicHolidayHours: 0,
+          lindung24JamOptOut: false,
+        });
+
+      const minWageWarnEn = belowMinWage
+        ? `MINIMUM WAGE BREACH WARNING: ${rmText(sal)}/month is ${rmText(minGap)}/month below Malaysia's RM1,700.00 Minimum Wages Order (2025/2026). Adjust basic salary to at least RM1,700.00 first; statutory figures below use the mandatory RM1,700.00 floor.`
+        : "";
+      const minWageWarnBm = belowMinWage
+        ? `AMARAN PELANGGARAN GAJI MINIMUM: Gaji pokok ${rmText(sal)} sebulan ialah ${rmText(minGap)} di bawah had wajib Perintah Gaji Minimum 2025/2026 (RM1,700.00). Majikan wajib menaikkan gaji pokok kepada sekurang-kurangnya RM1,700.00 terlebih dahulu; kiraan di bawah menggunakan lantai wajib RM1,700.00.`
+        : "";
+
+      if (isMixed) {
+        const localAudit = runAudit("citizen");
+        const foreignAudit = runAudit("foreign");
+        const localEe = round2(localAudit.expected.epfEmployeeRm + localAudit.expected.socsoEmployeeRm + localAudit.expected.eisEmployeeRm);
+        const localEr = round2(localAudit.expected.epfEmployerRm + localAudit.expected.socsoEmployerRm + localAudit.expected.eisEmployerRm);
+        const localTotal = round2(localEe + localEr);
+        const foreignEe = round2(foreignAudit.expected.epfEmployeeRm + foreignAudit.expected.socsoEmployeeRm);
+        const foreignEr = round2(foreignAudit.expected.epfEmployerRm + foreignAudit.expected.socsoEmployerRm);
+        const foreignTotal = round2(foreignEe + foreignEr);
+        confirmedTotalRm = round2(localTotal + foreignTotal);
+
+        lineItems.push(
+          { label: isEn ? `Malaysian citizen — EPF (11% EE / ${sal <= 5000 ? "13%" : "12%"} ER)${baseNoteEn}` : `Warganegara — KWSP (11% Pek / ${sal <= 5000 ? "13%" : "12%"} Maj)${baseNoteBm}`, amountRm: round2(localAudit.expected.epfEmployeeRm + localAudit.expected.epfEmployerRm) },
+          { label: isEn ? `Malaysian citizen — PERKESO Cat 1 & EIS (Act 800)` : `Warganegara — PERKESO Kat 1 & SIP (Akta 800)`, amountRm: round2(localAudit.expected.socsoEmployeeRm + localAudit.expected.socsoEmployerRm + localAudit.expected.eisEmployeeRm + localAudit.expected.eisEmployerRm) },
+          { label: isEn ? `Foreign worker — EPF (2% EE + 2% ER)${baseNoteEn}` : `Pekerja asing — KWSP (2% Pek + 2% Maj)${baseNoteBm}`, amountRm: round2(foreignAudit.expected.epfEmployeeRm + foreignAudit.expected.epfEmployerRm) },
+          { label: isEn ? `Foreign worker — PERKESO Cat 1 (EIS RM0.00 exempt)` : `Pekerja asing — PERKESO Kat 1 (SIP RM0.00 dikecualikan)`, amountRm: round2(foreignAudit.expected.socsoEmployeeRm + foreignAudit.expected.socsoEmployerRm) }
+        );
+
+        subject = isEn
+          ? `Mixed Staff Statutory Payroll Summary (Local & Foreign @ ${rmText(sal)})`
+          : `Senarai Semak Caruman Staf Campuran (Tempatan & Asing @ ${rmText(sal)})`;
+
+        let pNo = 1;
+        if (belowMinWage) detailsParagraphs.push(`${pNo++}. ${isEn ? minWageWarnEn : minWageWarnBm}`);
+        detailsParagraphs.push(
+          isEn
+            ? `${pNo++}. For ${party} (${rmText(calcBase)}/month base): per Malaysian citizen (<60) monthly statutory total is ${rmText(localTotal)} (Employee ${rmText(localEe)} [EPF ${rmText(localAudit.expected.epfEmployeeRm)} + PERKESO ${rmText(localAudit.expected.socsoEmployeeRm)} + EIS ${rmText(localAudit.expected.eisEmployeeRm)}] + Employer ${rmText(localEr)} [EPF ${rmText(localAudit.expected.epfEmployerRm)} + PERKESO ${rmText(localAudit.expected.socsoEmployerRm)} + EIS ${rmText(localAudit.expected.eisEmployerRm)}]).`
+            : `${pNo++}. Bagi ${party} (asas ${rmText(calcBase)}/bln): bagi seorang warganegara Malaysia (<60) jumlah caruman ialah ${rmText(localTotal)} (Pekerja ${rmText(localEe)} + Majikan ${rmText(localEr)}, termasuk KWSP 11%/13%, PERKESO Kat 1, dan SIP/EIS).`,
+          isEn
+            ? `${pNo++}. Per documented foreign worker at ${rmText(calcBase)}/month: monthly statutory total is ${rmText(foreignTotal)} (Employee ${rmText(foreignEe)} [2% EPF ${rmText(foreignAudit.expected.epfEmployeeRm)} + PERKESO ${rmText(foreignAudit.expected.socsoEmployeeRm)}] + Employer ${rmText(foreignEr)} [2% EPF ${rmText(foreignAudit.expected.epfEmployerRm)} + PERKESO ${rmText(foreignAudit.expected.socsoEmployerRm)}]; EIS is RM0.00 exempt for foreign workers). Combined 1 local + 1 foreign sample total = ${rmText(confirmedTotalRm)}.`
+            : `${pNo++}. Bagi seorang pekerja asing sah pada ${rmText(calcBase)}/bln: jumlah caruman ialah ${rmText(foreignTotal)} (Pekerja ${rmText(foreignEe)} [KWSP 2% ${rmText(foreignAudit.expected.epfEmployeeRm)} + PERKESO ${rmText(foreignAudit.expected.socsoEmployeeRm)}] + Majikan ${rmText(foreignAudit.expected.socsoEmployerRm)} + KWSP ${rmText(foreignAudit.expected.epfEmployerRm)}; SIP/EIS ialah RM0.00 dikecualikan). Jumlah contoh 1 staf tempatan + 1 asing = ${rmText(confirmedTotalRm)}.`
+        );
+        provisions.push(
+          isEn ? "EPF Act 1991: Third Schedule (11%/13% locals) & 2025 Amendment Part F (2% + 2% foreign workers effective Oct 2025)" : "Akta KWSP 1991: Jadual Ketiga (11%/13% tempatan) & Pindaan 2025 Bahagian F (2% + 2% pekerja asing mulai Okt 2025)",
+          isEn ? "Employees' Social Security Act 1969 (Act 4): Category 1 PERKESO for both local & foreign staff" : "Akta Keselamatan Sosial Pekerja 1969 (Akta 4): PERKESO Kategori 1 bagi staf tempatan & asing",
+          isEn ? "Employment Insurance System Act 2017 (Act 800): mandatory EIS / SIP for local staff <60 (foreign workers exempt RM0.00)" : "Akta Sistem Insurans Pekerjaan 2017 (Akta 800): SIP wajib bagi staf tempatan <60 (pekerja asing dikecualikan RM0.00)",
+          isEn ? "Minimum Wages Order (2025/2026) [P.U.(A) 376/2024]: basic monthly salary must be at least RM1,700.00" : "Perintah Gaji Minimum (2025/2026) [P.U.(A) 376/2024]: gaji asas mestilah sekurang-kurangnya RM1,700.00 sebulan"
+        );
+        lawText = isEn
+          ? `${belowMinWage ? `${minWageWarnEn} ` : ""}Mixed workforce rules: Malaysian citizens (<60) follow 11%/13% EPF + PERKESO Cat 1 + EIS (Act 800); foreign workers follow 2%+2% EPF + PERKESO Cat 1 (EIS exempt RM0).`
+          : `${belowMinWage ? `${minWageWarnBm} ` : ""}Staf campuran: warganegara (<60) ikut KWSP 11%/13% + PERKESO Kat 1 + SIP; pekerja asing ikut KWSP 2%+2% + PERKESO Kat 1 (SIP RM0).`;
+        calcText = isEn
+          ? `Per ${rmText(calcBase)} wage: Local ${rmText(localTotal)} + Foreign ${rmText(foreignTotal)} = ${rmText(confirmedTotalRm)} (1 local + 1 foreign sample).`
+          : `Bagi gaji ${rmText(calcBase)}: Tempatan ${rmText(localTotal)} + Asing ${rmText(foreignTotal)} = ${rmText(confirmedTotalRm)} (contoh 1+1).`;
+        politeStep1Message = isEn
+          ? `Payroll memo${belowMinWage ? ` (URGENT: adjust ${rmText(sal)} up by ${rmText(minGap)} to RM1,700.00 minimum wage floor first)` : ""}: At ${rmText(calcBase)}, submit i-Akaun & ASSIST before the 15th — Local staff: EPF ${rmText(localAudit.expected.epfEmployeeRm)}/${rmText(localAudit.expected.epfEmployerRm)}, PERKESO ${rmText(localAudit.expected.socsoEmployeeRm)}/${rmText(localAudit.expected.socsoEmployerRm)}, EIS ${rmText(localAudit.expected.eisEmployeeRm)}/${rmText(localAudit.expected.eisEmployerRm)}; Foreign staff: EPF ${rmText(foreignAudit.expected.epfEmployeeRm)}/${rmText(foreignAudit.expected.epfEmployerRm)}, PERKESO ${rmText(foreignAudit.expected.socsoEmployeeRm)}/${rmText(foreignAudit.expected.socsoEmployerRm)} (EIS RM0 exempt).`
+          : `Memo gaji${belowMinWage ? ` (SEGERA: laraskan gaji ${rmText(sal)} kepada minimum RM1,700 dahulu)` : ""}: Pada ${rmText(calcBase)}, hantar i-Akaun & ASSIST sebelum 15hb — Staf tempatan: KWSP ${rmText(localAudit.expected.epfEmployeeRm)}/${rmText(localAudit.expected.epfEmployerRm)}, PERKESO ${rmText(localAudit.expected.socsoEmployeeRm)}/${rmText(localAudit.expected.socsoEmployerRm)}, SIP ${rmText(localAudit.expected.eisEmployeeRm)}/${rmText(localAudit.expected.eisEmployerRm)}; Pekerja asing: KWSP ${rmText(foreignAudit.expected.epfEmployeeRm)}/${rmText(foreignAudit.expected.epfEmployerRm)}, PERKESO ${rmText(foreignAudit.expected.socsoEmployeeRm)}/${rmText(foreignAudit.expected.socsoEmployerRm)} (SIP RM0).`;
+      } else {
+        const audit = runAudit(isForeign ? "foreign" : "citizen");
+        const eeTotal = round2(audit.expected.epfEmployeeRm + audit.expected.socsoEmployeeRm + audit.expected.eisEmployeeRm);
+        const erTotal = round2(audit.expected.epfEmployerRm + audit.expected.socsoEmployerRm + audit.expected.eisEmployerRm);
+        confirmedTotalRm = round2(eeTotal + erTotal);
+
+        const rawCit = isForeign ? "foreign" : "citizen";
+        const rawEpf = belowMinWage ? calculateEpfContributions(sal, rawCit, "under_60") : null;
+        const rawSocso = belowMinWage ? calculateSocsoAndEis(sal, rawCit, "under_60") : null;
+
+        lineItems.push(
+          { label: isEn ? `EPF Employee (${isForeign ? "2% mandatory foreign worker" : "11%"}${baseNoteEn})` : `KWSP Pekerja (${isForeign ? "2% wajib pekerja asing" : "11%"}${baseNoteBm})`, amountRm: audit.expected.epfEmployeeRm },
+          { label: isEn ? `EPF Employer (${isForeign ? "2% mandatory foreign worker" : sal <= 5000 ? "13%" : "12%"}${baseNoteEn})` : `KWSP Majikan (${isForeign ? "2% wajib pekerja asing" : sal <= 5000 ? "13%" : "12%"}${baseNoteBm})`, amountRm: audit.expected.epfEmployerRm },
+          { label: isEn ? `PERKESO Category 1 (Employee)${baseNoteEn}` : `PERKESO Kategori 1 (Pekerja)${baseNoteBm}`, amountRm: audit.expected.socsoEmployeeRm },
+          { label: isEn ? `PERKESO Category 1 (Employer)${baseNoteEn}` : `PERKESO Kategori 1 (Majikan)${baseNoteBm}`, amountRm: audit.expected.socsoEmployerRm }
+        );
+        if (!isForeign) {
+          lineItems.push({ label: isEn ? `EIS / SIP (Employee + Employer)${baseNoteEn}` : `SIP / EIS (Pekerja + Majikan)${baseNoteBm}`, amountRm: round2(audit.expected.eisEmployeeRm + audit.expected.eisEmployerRm) });
+        }
+
+        subject = isForeign
+          ? isEn
+            ? `Foreign Worker Statutory Payroll Summary (2% EPF & Cat 1 PERKESO) — ${rmText(sal)}${belowMinWage ? " [Below RM1,700 Min Wage]" : ""}`
+            : `Senarai Semak Caruman Pekerja Asing (KWSP 2% & PERKESO Kat 1) — Gaji ${rmText(sal)}${belowMinWage ? " [Bawah Gaji Min RM1,700]" : ""}`
+          : isEn
+            ? `Malaysian Staff Statutory Payroll Summary (EPF, PERKESO & EIS) — ${rmText(sal)}${belowMinWage ? " [Below RM1,700 Min Wage]" : ""}`
+            : `Senarai Semak Caruman Staf Tempatan (KWSP, PERKESO & SIP) — Gaji ${rmText(sal)}${belowMinWage ? " [Bawah Gaji Min RM1,700]" : ""}`;
+
+        let pNo = 1;
+        if (belowMinWage) {
+          detailsParagraphs.push(
+            isEn
+              ? `${pNo++}. ${minWageWarnEn} (Reference only — raw ${rmText(sal)} bracket before floor adjustment would be EPF ${rmText(rawEpf!.employeeRm)}/${rmText(rawEpf!.employerRm)} + PERKESO ${rmText(rawSocso!.socsoEmployeeRm)}/${rmText(rawSocso!.socsoEmployerRm)}, which is non-compliant.)`
+              : `${pNo++}. ${minWageWarnBm} (Rujukan sahaja — julat gaji belum patuh ${rmText(sal)} ialah KWSP ${rmText(rawEpf!.employeeRm)}/${rmText(rawEpf!.employerRm)} + PERKESO ${rmText(rawSocso!.socsoEmployeeRm)}/${rmText(rawSocso!.socsoEmployerRm)}, tetapi majikan wajib mematuhi paras RM1,700.00.)`
+          );
+        }
+        detailsParagraphs.push(
+          isEn
+            ? `${pNo++}. For ${party}: for an employee earning ${belowMinWage ? `${rmText(calcBase)} statutory floor (replacing ${rmText(sal)})` : `${rmText(sal)}/month`} (${isForeign ? "documented foreign worker" : "Malaysian citizen <60"}), total monthly statutory contributions come to ${rmText(confirmedTotalRm)} (Employee: ${rmText(eeTotal)}, Employer: ${rmText(erTotal)}).`
+            : `${pNo++}. Bagi ${party}: untuk pekerja pada paras ${belowMinWage ? `lantai wajib ${rmText(calcBase)} (menggantikan ${rmText(sal)})` : `gaji ${rmText(sal)} sebulan`} (${isForeign ? "pekerja asing sah" : "warganegara Malaysia <60 tahun"}), jumlah caruman bulanan ialah ${rmText(confirmedTotalRm)} (Pekerja: ${rmText(eeTotal)}, Majikan: ${rmText(erTotal)}).`,
+          isEn
+            ? `${pNo++}. Employee payslip deductions: EPF ${rmText(audit.expected.epfEmployeeRm)} + PERKESO ${rmText(audit.expected.socsoEmployeeRm)}${!isForeign ? ` + EIS ${rmText(audit.expected.eisEmployeeRm)}` : " (EIS RM0.00 exempt for foreign workers)"}.`
+            : `${pNo++}. Potongan pekerja ialah KWSP ${rmText(audit.expected.epfEmployeeRm)} + PERKESO ${rmText(audit.expected.socsoEmployeeRm)}${!isForeign ? ` + SIP ${rmText(audit.expected.eisEmployeeRm)}` : " (SIP/EIS RM0.00 dikecualikan bagi pekerja asing)"}.`
+        );
+        provisions.push(
+          isForeign
+            ? isEn ? "EPF Act 1991 (2025 Amendment, Part F): mandatory 2% employee + 2% employer EPF effective Oct 2025" : "Akta KWSP 1991 (Pindaan 2025, Bahagian F): caruman wajib 2% pekerja + 2% majikan berkuat kuasa Okt 2025"
+            : isEn ? "EPF Act 1991 Third Schedule" : "Akta KWSP 1991 Jadual Ketiga",
+          isEn
+            ? "Employees' Social Security Act 1969 (Act 4): mandatory Category 1 PERKESO contributions"
+            : "Akta Keselamatan Sosial Pekerja 1969 (Akta 4): caruman wajib PERKESO Kategori 1",
+          ...(!isForeign
+            ? [
+                isEn
+                  ? "Employment Insurance System Act 2017 (Act 800): mandatory monthly EIS / SIP contributions"
+                  : "Akta Sistem Insurans Pekerjaan 2017 (Akta 800): caruman wajib bulanan SIP / EIS",
+              ]
+            : []),
+          isEn ? "Minimum Wages Order (2025/2026) [P.U.(A) 376/2024]: basic monthly salary must be at least RM1,700.00" : "Perintah Gaji Minimum (2025/2026) [P.U.(A) 376/2024]: gaji asas mestilah sekurang-kurangnya RM1,700.00 sebulan"
+        );
+        lawText = isEn
+          ? `${belowMinWage ? `${minWageWarnEn} ` : ""}${isForeign ? "Since Oct 2025, documented foreign workers require 2% employee + 2% employer EPF plus Category 1 PERKESO." : "Malaysian staff <60 follow EPF Third Schedule + PERKESO Cat 1 + EIS contributions."}`
+          : `${belowMinWage ? `${minWageWarnBm} ` : ""}${isForeign ? "Mulai Okt 2025, pekerja asing sah wajib mencarum KWSP 2% + 2% serta PERKESO Kategori 1." : "Pekerja tempatan <60 mengikut caruman Jadual Ketiga KWSP + PERKESO Kat 1 + SIP."}`;
+        calcText = isEn
+          ? `Monthly statutory total for ${belowMinWage ? `${rmText(calcBase)} statutory floor` : `${rmText(sal)} wage`}: Employee ${rmText(eeTotal)} + Employer ${rmText(erTotal)} = ${rmText(confirmedTotalRm)}.`
+          : `Jumlah caruman bulanan ${belowMinWage ? `lantai wajib ${rmText(calcBase)}` : `gaji ${rmText(sal)}`}: Pekerja ${rmText(eeTotal)} + Majikan ${rmText(erTotal)} = ${rmText(confirmedTotalRm)}.`;
+        politeStep1Message = isEn
+          ? `Payroll memo${belowMinWage ? ` (ACTION REQUIRED: raise basic salary ${rmText(sal)} by ${rmText(minGap)} to RM1,700.00 minimum wage)` : ""}: For our ${isForeign ? "foreign" : "local"} staff on ${rmText(calcBase)}, ensure EPF (${rmText(audit.expected.epfEmployeeRm)} EE / ${rmText(audit.expected.epfEmployerRm)} ER)${!isForeign ? `, PERKESO (${rmText(audit.expected.socsoEmployeeRm)} EE / ${rmText(audit.expected.socsoEmployerRm)} ER), and EIS (${rmText(audit.expected.eisEmployeeRm)} EE / ${rmText(audit.expected.eisEmployerRm)} ER)` : ` and PERKESO (${rmText(audit.expected.socsoEmployeeRm)} EE / ${rmText(audit.expected.socsoEmployerRm)} ER)`} are submitted via i-Akaun & ASSIST before the 15th.`
+          : `Memo gaji${belowMinWage ? ` (TINDAKAN WAJIB: naikkan gaji pokok ${rmText(sal)} sebanyak ${rmText(minGap)} ke paras minimum RM1,700.00)` : ""}: Bagi staf ${isForeign ? "warga asing" : "tempatan"} pada paras ${rmText(calcBase)}, pastikan caruman KWSP (${rmText(audit.expected.epfEmployeeRm)} pekerja / ${rmText(audit.expected.epfEmployerRm)} majikan)${!isForeign ? `, PERKESO (${rmText(audit.expected.socsoEmployeeRm)} pekerja / ${rmText(audit.expected.socsoEmployerRm)} majikan), dan SIP (${rmText(audit.expected.eisEmployeeRm)} pekerja / ${rmText(audit.expected.eisEmployerRm)} majikan)` : ` dan PERKESO (${rmText(audit.expected.socsoEmployeeRm)} pekerja / ${rmText(audit.expected.socsoEmployerRm)} majikan)`} dihantar sebelum 15hb.`;
       }
-
-      subject = isForeign
-        ? isEn
-          ? `Foreign Worker Statutory Payroll Summary (2% EPF & Cat 1 PERKESO) — ${rmText(sal)}`
-          : `Senarai Semak Caruman Pekerja Asing (KWSP 2% & PERKESO Kat 1) — Gaji ${rmText(sal)}`
-        : isEn
-          ? `Malaysian Staff Statutory Payroll Summary (EPF, PERKESO & EIS) — ${rmText(sal)}`
-          : `Senarai Semak Caruman Staf Tempatan (KWSP, PERKESO & SIP) — Gaji ${rmText(sal)}`;
-      detailsParagraphs.push(
-        isEn
-          ? `1. For ${party}: for an employee earning ${rmText(sal)}/month (${isForeign ? "documented foreign worker" : "Malaysian citizen <60"}), total monthly statutory contributions come to ${rmText(confirmedTotalRm)} (Employee: ${rmText(eeTotal)}, Employer: ${rmText(erTotal)}).`
-          : `1. Bagi ${party}: untuk pekerja bergaji ${rmText(sal)} sebulan (${isForeign ? "pekerja asing sah" : "warganegara Malaysia <60 tahun"}), jumlah caruman bulanan ialah ${rmText(confirmedTotalRm)} (Pekerja: ${rmText(eeTotal)}, Majikan: ${rmText(erTotal)}).`,
-        isEn
-          ? `2. Employee payslip deductions: EPF ${rmText(audit.expected.epfEmployeeRm)} + PERKESO ${rmText(audit.expected.socsoEmployeeRm)}${!isForeign ? ` + EIS ${rmText(audit.expected.eisEmployeeRm)}` : ""}.`
-          : `2. Potongan pekerja ialah KWSP ${rmText(audit.expected.epfEmployeeRm)} + PERKESO ${rmText(audit.expected.socsoEmployeeRm)}${!isForeign ? ` + SIP ${rmText(audit.expected.eisEmployeeRm)}` : ""}.`
-      );
-      provisions.push(
-        isForeign
-          ? isEn ? "EPF Act 1991 (2025 Amendment, Part F): mandatory 2% employee + 2% employer EPF effective Oct 2025" : "Akta KWSP 1991 (Pindaan 2025, Bahagian F): caruman wajib 2% pekerja + 2% majikan berkuat kuasa Okt 2025"
-          : isEn ? "EPF Act 1991 Third Schedule" : "Akta KWSP 1991 Jadual Ketiga",
-        isEn
-          ? "Employees' Social Security Act 1969 (Act 4): mandatory Category 1 PERKESO contributions"
-          : "Akta Keselamatan Sosial Pekerja 1969 (Akta 4): caruman wajib PERKESO Kategori 1",
-        ...(!isForeign
-          ? [
-              isEn
-                ? "Employment Insurance System Act 2017 (Act 800): mandatory monthly EIS / SIP contributions"
-                : "Akta Sistem Insurans Pekerjaan 2017 (Akta 800): caruman wajib bulanan SIP / EIS",
-            ]
-          : []),
-        isEn ? "Minimum Wages Order 2024: basic monthly salary must be at least RM1,700.00" : "Perintah Gaji Minimum 2024: gaji asas mestilah sekurang-kurangnya RM1,700.00 sebulan"
-      );
       evidenceChecklist = isEn
         ? ["KWSP i-Akaun monthly submission receipt", "PERKESO ASSIST schedule confirmation", "Signed itemized payslip"]
         : ["Resit caruman bulanan i-Akaun KWSP", "Jadual caruman PERKESO ASSIST", "Slip gaji terperinci yang disahkan"];
-      lawText = isEn
-        ? (isForeign ? "Since Oct 2025, documented foreign workers require 2% employee + 2% employer EPF plus Category 1 PERKESO." : "Malaysian staff <60 follow EPF Third Schedule + PERKESO Cat 1 + EIS contributions.")
-        : (isForeign ? "Mulai Okt 2025, pekerja asing sah wajib mencarum KWSP 2% + 2% serta PERKESO Kategori 1." : "Pekerja tempatan <60 mengikut caruman Jadual Ketiga KWSP + PERKESO Kat 1 + SIP.");
-      calcText = isEn
-        ? `Monthly statutory total for ${rmText(sal)} wage: Employee ${rmText(eeTotal)} + Employer ${rmText(erTotal)} = ${rmText(confirmedTotalRm)}.`
-        : `Jumlah caruman bulanan gaji ${rmText(sal)}: Pekerja ${rmText(eeTotal)} + Majikan ${rmText(erTotal)} = ${rmText(confirmedTotalRm)}.`;
-      politeStep1Message = isEn
-        ? `Payroll memo: For our ${isForeign ? "foreign" : "local"} staff at ${rmText(sal)}, ensure EPF (${rmText(audit.expected.epfEmployeeRm)} EE / ${rmText(audit.expected.epfEmployerRm)} ER)${!isForeign ? `, PERKESO (${rmText(audit.expected.socsoEmployeeRm)} EE / ${rmText(audit.expected.socsoEmployerRm)} ER), and EIS (${rmText(audit.expected.eisEmployeeRm)} EE / ${rmText(audit.expected.eisEmployerRm)} ER)` : ` and PERKESO (${rmText(audit.expected.socsoEmployeeRm)} EE / ${rmText(audit.expected.socsoEmployerRm)} ER)`} are submitted via i-Akaun & ASSIST before the 15th.`
-        : `Memo gaji: Bagi staf ${isForeign ? "warga asing" : "tempatan"} bergaji ${rmText(sal)}, pastikan caruman KWSP (${rmText(audit.expected.epfEmployeeRm)} pekerja / ${rmText(audit.expected.epfEmployerRm)} majikan)${!isForeign ? `, PERKESO (${rmText(audit.expected.socsoEmployeeRm)} pekerja / ${rmText(audit.expected.socsoEmployerRm)} majikan), dan SIP (${rmText(audit.expected.eisEmployeeRm)} pekerja / ${rmText(audit.expected.eisEmployerRm)} majikan)` : ` dan PERKESO (${rmText(audit.expected.socsoEmployeeRm)} pekerja / ${rmText(audit.expected.socsoEmployerRm)} majikan)`} dihantar sebelum 15hb.`;
     } else {
       const isLease = f.smeFocus === "stamp_lease";
       const monthlyRm = f.stampMonthlyRm ?? (isLease ? 4500 : 3800);
@@ -2440,11 +2688,23 @@ function buildReportData(
     title = hidePortalButton
       ? (isEn ? "INVOICE PAYMENT SCHEDULE SUMMARY" : "RINGKASAN JADUAL BAYARAN INVOIS")
       : (isEn ? "INVOICE CLAIM SUMMARY" : "RINGKASAN TUNTUTAN INVOIS");
-  } else if (category === "gig_rider" && hidePortalButton) {
-    title = isEn ? "GIG PAYOUT SCHEDULE CHECK" : "SEMAKAN JADUAL BAYARAN GIG";
-  } else if (category === "worker" && hidePortalButton) {
-    title = isEn ? "HR / CONTRACT OT POLICY CHECK" : "SEMAKAN POLISI OT KONTRAK / HR";
+  } else if (category === "gig_rider") {
+    title = hidePortalButton
+      ? (isEn ? "GIG PAYOUT & SUSPENSION CHECK" : "SEMAKAN BAYARAN & PENGGANTUNGAN GIG")
+      : (isEn ? "GIG RIDER COMPLAINT REPORT" : "LAPORAN ADUAN RIDER GIG");
+  } else if (category === "worker" && !isFormalComplaint) {
+    title =
+      f.subIssue === "part_time_hourly"
+        ? (isEn ? "PART-TIME PAY & STATUTORY CHECK" : "SEMAKAN GAJI SAMBILAN & CARUMAN")
+        : f.subIssue === "unpaid_ot_minwage" && f.basicSalaryRm !== undefined && f.basicSalaryRm <= STATUTORY_CONSTANTS_2026.ea1955OtWageCeilingRm
+          ? (isEn ? "OVERTIME PAY VERIFICATION" : "SEMAKAN BAYARAN KERJA LEBIH MASA")
+          : (isEn ? "HR / CONTRACT OT POLICY CHECK" : "SEMAKAN POLISI OT KONTRAK / HR");
   }
+
+  const finalComplainantLabel =
+    category === "freelancer" && !isFormalComplaint
+      ? (isEn ? "Sender / Freelancer" : "Penghantar / Freelancer")
+      : complainantLabel;
 
   const report: StaffReportData = {
     lang,
@@ -2456,7 +2716,7 @@ function buildReportData(
     mirrorPath: meta.mirrorPath,
     emailTo: meta.emailTo,
     dateStr,
-    complainantLabel,
+    complainantLabel: finalComplainantLabel,
     complainantPlaceholder,
     counterpartyLabel,
     counterparty: party,
@@ -2566,6 +2826,17 @@ export function runStaffTurn(
   }
 
   const resolved = buildReportData(lang, category, facts, now);
+  const smeMinWageWarning =
+    category === "sme" &&
+    facts.smeFocus === "payroll" &&
+    facts.staffBasicSalaryRm !== undefined &&
+    facts.staffBasicSalaryRm < STATUTORY_CONSTANTS_2026.minimumWageRm
+      ? lang === "en"
+        ? `Warning: RM${fmtMoney(facts.staffBasicSalaryRm)} is below Malaysia's RM1,700.00 Minimum Wages Order floor — statutory figures below use the mandatory RM1,700.00 floor.`
+        : `Amaran: Gaji RM${fmtMoney(facts.staffBasicSalaryRm)} berada di bawah paras wajib Perintah Gaji Minimum RM1,700.00 — kiraan statutori di bawah menggunakan lantai wajib RM1,700.00.`
+      : undefined;
+  const finalWarning = inputWarning ?? smeMinWageWarning;
+
   return {
     executionMode: req.executionMode ?? "demo",
     modelUsed: req.modelUsed ?? "hakku-staff-rules (Deterministic Fallback)",
@@ -2577,7 +2848,7 @@ export function runStaffTurn(
     facts,
     collectedSummary,
     progress: { answered: progress.total, total: progress.total },
-    ...(inputWarning ? { inputWarning } : {}),
+    ...(finalWarning ? { inputWarning: finalWarning } : {}),
     replyText: resolved.replyText,
     quickChips: [],
     inputPlaceholder:

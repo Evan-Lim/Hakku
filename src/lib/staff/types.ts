@@ -25,6 +25,7 @@ export type StaffSubIssue =
   | "freelance_invoice"
   | "sme_payroll_foreign"
   | "sme_payroll_local"
+  | "sme_payroll_mixed"
   | "sme_stamp_duty"
   | "unknown";
 
