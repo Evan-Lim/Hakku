@@ -892,4 +892,53 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(oneTurnCombo.facts.hoursThisMonth).toBe(20);
     expect(oneTurnCombo.report!.confirmedTotalRm).toBeCloseTo(54.4, 2);
   });
+
+  it("adapts to distressed/frustrated/uncertain tones, shorthand 'k' amounts, Manglish, and mid-flow category switches", () => {
+    // 1) Distressed BM with 2.5k + setahun + JB
+    const distressed = walkTurns(
+      ["Tolong saya, baru kena buang kerja tanpa notis kat JB, gaji 2.5k, 1 bulan belum bayar, dah kerja setahun!"],
+      "ms"
+    );
+    expect(distressed.action).toBe("resolve");
+    expect(distressed.category).toBe("worker");
+    expect(distressed.facts.basicSalaryRm).toBe(2500);
+    expect(distressed.facts.yearsOfService).toBe(1);
+    expect(distressed.report!.confirmedTotalRm).toBe(5000);
+    expect(distressed.replyText).toContain("jangan risau");
+
+    // 2) Frustrated Gig Rider ("Wtf GrabFood banned...")
+    const frustrated = walkTurns(["Wtf GrabFood banned my account 10 days for no reason, avg RM90/day, paid RM0!!"]);
+    expect(frustrated.category).toBe("gig_rider");
+    expect(frustrated.action).toBe("resolve");
+    expect(frustrated.report!.conditionalTotalRm).toBe(450);
+    expect(frustrated.replyText).toContain("frustrating");
+
+    // 3) Uncertain Manglish event crew
+    const unsureAsk = walkTurns(["Not sure if this is legal, my boss pay me RM7/hr for event crew 8 hours"]);
+    expect(unsureAsk.category).toBe("worker");
+    expect(unsureAsk.subIssue).toBe("part_time_hourly");
+    expect(unsureAsk.facts.hoursThisMonth).toBe(8);
+    expect(unsureAsk.replyText).toContain("Good question");
+
+    // 4) Casual Freelancer "Client ghosted..." + RM3.5k
+    const casualFreelance = walkTurns(["Client ghosted me for RM3.5k design job, direct client, Net 14, 20 days ago"]);
+    expect(casualFreelance.category).toBe("freelancer");
+    expect(casualFreelance.action).toBe("resolve");
+    expect(casualFreelance.report!.confirmedTotalRm).toBe(3500);
+
+    // 5) Casual SME "Nak matikan setem kedai sewa RM3.5k..."
+    const casualSme = walkTurns(["Nak matikan setem kedai sewa RM3.5k 2 tahun, sign 45 hari lalu"], "ms");
+    expect(casualSme.category).toBe("sme");
+    expect(casualSme.subIssue).toBe("sme_stamp_duty");
+    expect(casualSme.action).toBe("resolve");
+    expect(casualSme.facts.stampMonthlyRm).toBe(3500);
+    expect(casualSme.facts.stampYears).toBe(2);
+    expect(casualSme.facts.signedDaysAgo).toBe(45);
+
+    // 6) Mid-flow category switch from Worker to SME boss
+    const switched = walkTurns(["my boss never pay me ot", "actually I'm the boss checking payroll"]);
+    expect(switched.category).toBe("sme");
+    expect(switched.facts.categoryConfirmed).toBe(true);
+    expect(switched.inputWarning).toBeUndefined();
+  });
 });
