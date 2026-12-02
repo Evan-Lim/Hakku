@@ -4,14 +4,27 @@
 
 > Deep dive on statutory math, YTL ILMU architecture, and the MyDigital ID pitch: see [EXPLAINER.md](./EXPLAINER.md).
 
+## ILMUcode: Jom Bina submission
+
+- **Who it's for:** Malaysian workers, part-timers, gig riders and freelancers who think they've been underpaid, and small employers checking payroll before payday. Submission line and proof of use: see [docs/SUBMISSION.md](./docs/SUBMISSION.md).
+- **Live link:** _add the Netlify URL here_
+- **What to try first:** the home page (`/`) walks through one case end to end (who are you → upload → check details → questions → results → send). `/tanya` takes one message in BM, English, 中文 or தமிழ் and does the same in one go.
+
+### How Hakku handles money (QA review, 28 Nov 2026)
+- **Owed now** (confirmed or likely) and **possible later** (depends on an outcome, e.g. a suspension inquiry or a Lindung opt-out) are always shown separately. Possible amounts are never added to the total.
+- The Act 872 7-day payment rule is only used when no payment date was agreed (e.g. Net 30 is respected).
+- Negative amounts or hours are rejected and asked again.
+- Drafts keep the IDs, branch, pay period and company/platform name the user typed, never claim files are attached, and can be edited before sending.
+- Every calculation is done by the rule engines in `src/lib/engines/` (not by AI). Regression tests for each QA case are in `src/tests/qa-28nov.test.ts`.
+
 ---
 
 ## Target Personas & Core Capabilities
 
 | Persona | Core Capabilities |
 | :--- | :--- |
-| **Freelance Business Owners & Gig Workers** | Gig Workers Act 2025 (Act 872) written SOW checklist, 7-day invoice/payout tracking, 14-day suspension cap & 50% back-pay calculation, 1.25% PERKESO *Lindung Kendiri* (SKSPS), KWSP *i-Saraan* 20% match tracking, and studio/workspace `e-Duti Setem`. |
-| **Full-Time Business Owners (SME Employers)** | Pre-payday shield across local & foreign workers: RM1,700 basic wage floor, EA 1955 overtime (`1.5x/2.0x/3.0x`), EPF Third Schedule + Oct 2025 mandatory 2% foreign-worker EPF, PERKESO + *Lindung 24 Jam* (`0.75%`), Item 4 employment contract stamping, and Item 49(a) shop-lot/staff-quarters leases + PKPS amnesty (until 31 Dec 2026). |
+| **Freelance Business Owners & Gig Workers** | Gig Workers Act 2025 (Act 872) written SOW checklist, invoice/payout tracking (agreed payment period, or 7 days if none was agreed), 14-day suspension inquiry & conditional 50% back-pay (only if no grounds are found), Small Claims routing for direct clients (≤RM5,000), 1.25% PERKESO *Lindung Kendiri* (SKSPS), KWSP *i-Saraan* 20% match tracking, and studio/workspace `e-Duti Setem`. |
+| **Full-Time Business Owners (SME Employers)** | Pre-payday shield across local & foreign workers: RM1,700 basic wage floor, EA 1955 overtime (`1.5x/2.0x/3.0x`), EPF Third Schedule + Oct 2025 mandatory 2% foreign-worker EPF, PERKESO + *Lindung 24 Jam* (`0.75%`), Item 4 employment contract stamping, and Item 49(a) shop-lot/staff-quarters leases, PKPS 2026 for instruments executed 2023–2025 (by 31 Dec 2026) and the s.47A late penalty for later ones. Foreign workers: PERKESO Category 1 + mandatory Lindung 24 Jam. |
 | **Full-Time & Contract Workers** | Plain-language payslip verification (`ORP`/`HRP` math, allowance vs basic check, *Lindung 24 Jam* opt-out validation), polite EN/BM HR clarification notes, and JTKSM *Working for Workers (WFW)* submission preparation. |
 
 ---
@@ -33,7 +46,7 @@
 - **Framework:** Next.js 15 (App Router, TypeScript) + React 19
 - **UI & Design System:** `@govtechmy/myds-react`, `@govtechmy/myds-style`, Tailwind CSS 3.4, `lucide-react`
 - **AI Integration:** OpenAI-compatible YTL ILMU client (`ilmu-v3.1`, `ilmu-vision-v1.3`, `ilmu-asr-v4.2`, `ilmu-tts-v2`, `bge-m3`) + `zod` schema validation + Sovereign Sandbox browser/server fallback
-- **Testing:** Vitest (`src/tests/engines.test.ts`)
+- **Testing:** Vitest (`src/tests/*.test.ts`: engines, agent, handoff, and the 28 Nov QA regression cases)
 
 ---
 
@@ -51,12 +64,12 @@ Open `http://localhost:3000`. Use the **ILMU: Demo / Live API** toggle in the na
 ```bash
 npx tsc --noEmit
 npm test
-npm run build
+npm run build   # works in PowerShell, cmd and bash (scripts/next-build.mjs)
 npm run start
 ```
 
 ### 3. Static Site Export for Netlify Drop (`netlify-static/`)
-To generate or refresh the self-contained static folder (`netlify-static/`) that retains all interactive calculators, demo cases, multimodal sandbox flows, bilingual EN/BM switching, Light/Dark themes, MyDigital ID modal, and all 5 official portal mirrors:
+To generate or refresh the self-contained static folder (`netlify-static/`) that retains all interactive calculators, demo cases, multimodal sandbox flows, bilingual EN/BM switching, Light/Dark themes, MyDigital ID modal, and all 4 official portal mirrors:
 
 ```bash
 npm run build:netlify
@@ -65,7 +78,8 @@ npm run build:netlify
 **Deploying to Netlify:**
 1. Open [app.netlify.com/drop](https://app.netlify.com/drop) (or your Netlify Sites dashboard).
 2. Drag and drop the **`netlify-static`** folder directly onto the page.
-3. All routes (`/`, `/workspace/`, `/portals/`, `/portals/perkeso/`, `/portals/kwsp/`, `/portals/kesuma/`, `/portals/mytax/`, `/vision/`) and `_redirects` rules are pre-bundled and ready to serve as a static site.
+3. All routes (`/`, `/tanya/`, `/lapor/`, `/classic/`, `/workspace/`, `/portals/`, `/portals/perkeso/`, `/portals/kwsp/`, `/portals/kesuma/`, `/portals/mytax/`, `/vision/`) and `_redirects` rules are pre-bundled and ready to serve as a static site.
+4. To update an existing site, drop the new folder on that site's **Deploys** page so the URL stays the same.
 
 ---
 

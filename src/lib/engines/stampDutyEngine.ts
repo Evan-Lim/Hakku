@@ -10,7 +10,8 @@ import {
  * - Item 4 Employment Contracts (effective 1 Jan 2026): <= RM3,000/month is Exempt (RM0); > RM3,000/month is RM10 flat duty.
  * - Item 49(a) Commercial/Studio/Staff-Quarters Leases (2026 rules): RM2,400 exemption abolished; duty on FULL annual rent per RM250 block (or part thereof):
  *   <= 1 yr: RM1 | >1-3 yrs: RM3 | >3-5 yrs: RM5 | >5 yrs/indefinite: RM7, plus RM10 per duplicate copy.
- * - Tracks 30-day stamping window & PKPS voluntary disclosure amnesty (expiring 31 Dec 2026).
+ * - Tracks the 30-day stamping window, PKPS 2026 (instruments executed 2023–2025 only, by 31 Dec 2026)
+ *   and the s.47A late penalty for everything else. Item 34 duplicates pay the original's duty, max RM10.
  */
 export function calculateStampDuty2026(input: StampDutyInput): StampDutyResult {
   const findings: AuditFinding[] = [];
@@ -20,7 +21,14 @@ export function calculateStampDuty2026(input: StampDutyInput): StampDutyResult {
   );
   const isPast30DayWindow =
     !input.alreadyStamped && input.signedDaysAgo > STATUTORY_CONSTANTS_2026.stampWindowDays;
-  const pkpsAmnestyEligible = isPast30DayWindow && !input.alreadyStamped;
+  const asOf = input.asOf ? new Date(input.asOf) : new Date();
+  const executed = new Date(asOf.getTime() - input.signedDaysAgo * 86400000);
+  const executedOn = executed.toISOString().slice(0, 10);
+  const withinPkpsPeriod =
+    executedOn >= STATUTORY_CONSTANTS_2026.pkpsInstrumentFrom &&
+    executedOn <= STATUTORY_CONSTANTS_2026.pkpsInstrumentTo &&
+    asOf.toISOString().slice(0, 10) <= STATUTORY_CONSTANTS_2026.pkpsAmnestyExpiryDate;
+  const pkpsAmnestyEligible = isPast30DayWindow && !input.alreadyStamped && withinPkpsPeriod;
 
   let principalDutyRm = 0;
   let duplicateDutyRm = 0;
@@ -36,7 +44,8 @@ export function calculateStampDuty2026(input: StampDutyInput): StampDutyResult {
       exemptionReasonBm =
         "Surat tambahan atau operasi yang berkait dengan kontrak induk yang telah disetemkan tidak memerlukan penyeteman berganda.";
     } else if (
-      input.monthlyWageOrRentRm <= STATUTORY_CONSTANTS_2026.stampItem4ExemptionSalaryRm
+      input.monthlyWageOrRentRm + (input.fixedAllowanceRm ?? 0) <=
+      STATUTORY_CONSTANTS_2026.stampItem4ExemptionSalaryRm
     ) {
       isExempt = true;
       exemptionReasonEn =
@@ -45,8 +54,10 @@ export function calculateStampDuty2026(input: StampDutyInput): StampDutyResult {
         "Imbuhan bulanan ialah RM3,000 ke bawah — dikecualikan daripada duti setem di bawah peraturan Butiran 4 (2026).";
     } else {
       principalDutyRm = STATUTORY_CONSTANTS_2026.stampItem4StandardDutyRm;
+      // Item 34: each duplicate pays the original's duty, capped at RM10.
       duplicateDutyRm =
-        Math.max(0, input.duplicateCopies) * STATUTORY_CONSTANTS_2026.stampDuplicateCopyDutyRm;
+        Math.max(0, input.duplicateCopies) *
+        Math.min(principalDutyRm, STATUTORY_CONSTANTS_2026.stampDuplicateCopyDutyRm);
     }
 
     findings.push({
@@ -82,8 +93,10 @@ export function calculateStampDuty2026(input: StampDutyInput): StampDutyResult {
     }
 
     principalDutyRm = blocksOf250 * ratePerBlock;
+    // Item 34: each duplicate pays the original's duty, capped at RM10.
     duplicateDutyRm =
-      Math.max(0, input.duplicateCopies) * STATUTORY_CONSTANTS_2026.stampDuplicateCopyDutyRm;
+      Math.max(0, input.duplicateCopies) *
+      Math.min(principalDutyRm, STATUTORY_CONSTANTS_2026.stampDuplicateCopyDutyRm);
 
     findings.push({
       code: "ITEM49A_ASSESSMENT",
@@ -97,15 +110,36 @@ export function calculateStampDuty2026(input: StampDutyInput): StampDutyResult {
     });
   }
 
+  // s.47A late-stamping penalty on the original: within 3 months after the 30-day window,
+  // the higher of RM50 or 10% of the duty; after that, the higher of RM100 or 20%.
+  const daysLate = Math.max(0, input.signedDaysAgo - STATUTORY_CONSTANTS_2026.stampWindowDays);
+  const latePenaltyRm =
+    !isExempt && isPast30DayWindow && !pkpsAmnestyEligible && principalDutyRm > 0
+      ? daysLate <= 90
+        ? Math.max(50, Math.round(principalDutyRm * 0.1 * 100) / 100)
+        : Math.max(100, Math.round(principalDutyRm * 0.2 * 100) / 100)
+      : 0;
+
   if (!isExempt && pkpsAmnestyEligible) {
     findings.push({
       code: "PKPS_AMNESTY_RECOMMENDED",
       severity: "warning",
       titleEn: "Eligible for PKPS Stamp Duty Voluntary Disclosure (Expires 31 Dec 2026)",
       titleBm: "Layak untuk Program Khas Pengakuan Sukarela (PKPS) Duti Setem (Tamat 31 Dis 2026)",
-      detailEn: `Signed ${input.signedDaysAgo} days ago (past the 30-day window). Submit via MyTax e-Duti Setem under PKPS before Dec 31, 2026 to regularize without late penalties.`,
-      detailBm: `Ditandatangani ${input.signedDaysAgo} hari lalu (melepasi tempoh 30 hari). Hantar melalui e-Duti Setem MyTax di bawah PKPS sebelum 31 Dis 2026 untuk pengelakan penalti lewat.`,
+      detailEn: `Executed on ${executedOn} (2023–2025 instrument), ${input.signedDaysAgo} days ago and past the 30-day window. Submit via MyTax e-Duti Setem under PKPS before 31 Dec 2026 to stamp it without late penalties.`,
+      detailBm: `Disempurnakan pada ${executedOn} (surat cara 2023–2025), ${input.signedDaysAgo} hari lalu dan melepasi tempoh 30 hari. Hantar melalui e-Duti Setem MyTax di bawah PKPS sebelum 31 Dis 2026 untuk menyetem tanpa penalti lewat.`,
       varianceRm: 0,
+      citation: CITATIONS.STAMP_ITEM_49A,
+    });
+  } else if (latePenaltyRm > 0) {
+    findings.push({
+      code: "STAMP_LATE_PENALTY",
+      severity: "action_needed",
+      titleEn: `Late stamping penalty estimate: RM${latePenaltyRm.toFixed(2)} (separate from the duty)`,
+      titleBm: `Anggaran penalti lewat setem: RM${latePenaltyRm.toFixed(2)} (berasingan daripada duti)`,
+      detailEn: `Executed on ${executedOn}, ${daysLate} days after the 30-day stamping window. PKPS 2026 does not cover instruments executed after 2025, so s.47A applies: ${daysLate <= 90 ? "the higher of RM50 or 10% of the duty" : "the higher of RM100 or 20% of the duty"}. LHDN confirms the final assessment.`,
+      detailBm: `Disempurnakan pada ${executedOn}, ${daysLate} hari selepas tempoh setem 30 hari. PKPS 2026 tidak meliputi surat cara selepas 2025, maka s.47A terpakai: ${daysLate <= 90 ? "RM50 atau 10% daripada duti, yang mana lebih tinggi" : "RM100 atau 20% daripada duti, yang mana lebih tinggi"}. LHDN mengesahkan taksiran akhir.`,
+      varianceRm: latePenaltyRm,
       citation: CITATIONS.STAMP_ITEM_49A,
     });
   }
@@ -122,6 +156,8 @@ export function calculateStampDuty2026(input: StampDutyInput): StampDutyResult {
     isPast30DayWindow,
     pkpsAmnestyEligible,
     pkpsDeadline: STATUTORY_CONSTANTS_2026.pkpsAmnestyExpiryDate,
+    executedOn,
+    latePenaltyRm,
     findings,
   };
 }

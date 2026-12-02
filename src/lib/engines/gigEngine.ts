@@ -39,10 +39,11 @@ export function auditGigCase(input: GigCaseInput): GigAuditResult {
   const missingClausesEn = checks.filter((c) => !c.ok).map((c) => c.en);
   const missingClausesBm = checks.filter((c) => !c.ok).map((c) => c.bm);
 
-  const daysOverdue = Math.max(
-    0,
-    input.daysSinceWorkCompleted - STATUTORY_CONSTANTS_2026.act872PayoutDeadlineDays
-  );
+  const paymentDeadlineDays =
+    input.statesPaymentTimeline && input.agreedPaymentDays !== undefined && input.agreedPaymentDays > 0
+      ? input.agreedPaymentDays
+      : STATUTORY_CONSTANTS_2026.act872PayoutDeadlineDays;
+  const daysOverdue = Math.max(0, input.daysSinceWorkCompleted - paymentDeadlineDays);
   const isPayoutOverdue = input.invoiceOrPayoutAmountRm > 0 && daysOverdue > 0;
 
   const isSuspensionCapBreached =
@@ -110,8 +111,8 @@ export function auditGigCase(input: GigCaseInput): GigAuditResult {
     findings.push({
       code: "ACT872_PAYOUT_OVERDUE",
       severity: "action_needed",
-      titleEn: `Earned payout/invoice (RM${input.invoiceOrPayoutAmountRm.toFixed(2)}) is ${daysOverdue} days past the 7-day benchmark`,
-      titleBm: `Bayaran/invois tertunggak (RM${input.invoiceOrPayoutAmountRm.toFixed(2)}) melebihi tempoh 7 hari sebanyak ${daysOverdue} hari`,
+      titleEn: `Earned payout/invoice (RM${input.invoiceOrPayoutAmountRm.toFixed(2)}) is ${daysOverdue} days past the ${paymentDeadlineDays}-day payment period`,
+      titleBm: `Bayaran/invois tertunggak (RM${input.invoiceOrPayoutAmountRm.toFixed(2)}) melebihi tempoh bayaran ${paymentDeadlineDays} hari sebanyak ${daysOverdue} hari`,
       detailEn: `Work completed ${input.daysSinceWorkCompleted} days ago. Start with a polite Act 872 reminder before filing at the Gig Workers Tribunal if unpaid.`,
       detailBm: `Kerja selesai ${input.daysSinceWorkCompleted} hari lalu. Mulakan dengan peringatan sopan Akta 872 sebelum memfailkan di Tribunal Pekerja Gig jika belum dibayar.`,
       varianceRm: input.invoiceOrPayoutAmountRm,

@@ -70,12 +70,15 @@ export function runDemoOcr(params: {
             },
           };
 
+  // Demo mode never reads the uploaded image: say so plainly instead of implying the file was parsed.
+  const sampleNotice = `Demo mode: these are sample fields for the ${persona} demo, not read from ${fileName ? `"${fileName}"` : "your file"}. Check every number against your own document. / Mod demo: ini medan contoh, bukan dibaca daripada fail anda. Semak setiap nombor dengan dokumen anda sendiri.`;
   return {
     executionMode: "demo" as const,
-    modelUsed: "ilmu-vision-v1.3 (Sovereign Sandbox)",
+    modelUsed: "Demo sample data (no OCR)",
+    sampleData: true,
     residency: "Malaysia Onshore (Local Sandbox)",
     piiMasked: maskPii,
-    fallbackNotice,
+    fallbackNotice: fallbackNotice ? `${fallbackNotice} ${sampleNotice}` : sampleNotice,
     ...demoExtraction,
     scenarioId: matchingScenario.id,
   };

@@ -7,7 +7,7 @@ const apiDir = path.join(rootDir, "src", "app", "api");
 const apiBackupDir = path.join(rootDir, ".tmp-api-backup");
 const outDir = path.join(rootDir, "out");
 const netlifyDir = path.join(rootDir, "netlify-static");
-const nextDir = path.join(rootDir, ".next");
+const nextDir = path.join(rootDir, ".next-static");
 
 function safeRemove(target) {
   if (fs.existsSync(target)) {
@@ -30,7 +30,7 @@ try {
   }
 
   console.log("Building Hakku static export for Netlify Drop...");
-  execSync("npx next build", {
+  execSync(`"${process.execPath}" scripts/next-build.mjs`, {
     cwd: rootDir,
     stdio: "inherit",
     env: {
@@ -42,11 +42,17 @@ try {
     },
   });
 
-  if (!fs.existsSync(outDir)) {
-    throw new Error("Next.js static export did not produce an out/ directory.");
+  // With a custom distDir, Next.js writes the static export into that folder instead of out/.
+  const exportDir = fs.existsSync(outDir)
+    ? outDir
+    : fs.existsSync(path.join(nextDir, "index.html"))
+      ? nextDir
+      : null;
+  if (!exportDir) {
+    throw new Error("Next.js static export did not produce out/ or .next-static/index.html.");
   }
 
-  fs.cpSync(outDir, netlifyDir, { recursive: true });
+  fs.cpSync(exportDir, netlifyDir, { recursive: true });
 
   // Netlify Drop redirects & clean fallback routing
   fs.writeFileSync(
@@ -59,6 +65,9 @@ try {
       "/portals/kesuma /portals/kesuma/index.html 200",
       "/portals/mytax /portals/mytax/index.html 200",
       "/vision /vision/index.html 200",
+      "/classic /classic/index.html 200",
+      "/tanya /tanya/index.html 200",
+      "/lapor /lapor/index.html 200",
     ].join("\n") + "\n",
     "utf8"
   );
