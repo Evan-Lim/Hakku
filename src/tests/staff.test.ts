@@ -708,4 +708,120 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(s3.report!.detailsParagraphs[1]).toContain("RM0.00");
     expect(s3.report!.evidenceChecklist.join(" ")).not.toContain("payment receipt");
   });
+
+  it("Round-4 QA catches: 'akauntan' non-manual (W1), still-employed vs tenure 6w notice (W2/W4), Labuan Third Schedule EPF (W3), 1-turn GoGet (G4), penalty-only Gig (G2/G5), BM 'klien langsung' (F4) & >RM5k pre-due (F2)", () => {
+    // R4-W1: "akauntan" above RM4,000 maps to non-manual office -> RM0 statutory OT
+    const w1 = walkTurns(
+      [
+        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "OT tak dibayar / Gaji Minimum / Potongan slip gaji",
+        "Kota Bharu",
+        "4800",
+        "akauntan",
+        "Kerja Cuti Umum (3.0x)",
+        "5 jam",
+      ],
+      "ms"
+    );
+    expect(w1.action).toBe("resolve");
+    expect(w1.facts.manualOrDriver).toBe(false);
+    expect(w1.report!.confirmedTotalRm).toBe(0);
+
+    // R4-W2: umbrella choice does not assume termination when worker answers "Masih bekerja"
+    const w2 = walkTurns(
+      [
+        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "Gaji belum dibayar / Dibuang kerja tanpa notis",
+        "Bintulu",
+        "2100",
+        "2 bulan",
+        "Masih bekerja",
+      ],
+      "ms"
+    );
+    expect(w2.action).toBe("resolve");
+    expect(w2.facts.terminatedWithoutNotice).toBe(false);
+    expect(w2.report!.confirmedTotalRm).toBe(4200);
+    expect(w2.report!.provisions.join(" ")).not.toContain("Seksyen 20");
+
+    // R4-W4: interactive "Fired without notice" asks tenure and computes 6 weeks for exact 2 years
+    const w4AskTenure = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Unpaid salary / Fired without notice",
+      "Taiping",
+      "3000",
+      "1 month",
+      "Fired without notice",
+    ]);
+    expect(w4AskTenure.action).toBe("ask");
+    expect(w4AskTenure.quickChips.some((c) => c.includes("6w notice"))).toBe(true);
+
+    const w4 = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Unpaid salary / Fired without notice",
+      "Taiping",
+      "3000",
+      "1 month",
+      "Fired without notice",
+      "2 years",
+    ]);
+    expect(w4.action).toBe("resolve");
+    expect(w4.facts.yearsOfService).toBe(2);
+    expect(w4.facts.noticeWeeks).toBe(6);
+    expect(w4.report!.confirmedTotalRm).toBe(7500);
+
+    // R4-W3: Labuan Cap. 67 + KWSP Third Schedule rounding (RM348.80 -> RM47.00 ER EPF)
+    const w3 = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Part-time hourly rate below RM8.72/hr",
+      "Labuan",
+      "RM8.72/hr",
+      "40",
+      "Yes, boss sets shifts",
+    ]);
+    expect(w3.action).toBe("resolve");
+    expect(w3.facts.location).toBe("sabah");
+    expect(w3.report!.confirmedTotalRm).toBe(0);
+    expect(w3.report!.conditionalTotalRm).toBe(47);
+
+    // R4-G4: dense 1-turn GoGet suspension cleared no fault resolves on Turn 1 at RM500
+    const g4 = walkTurns(["GoGet suspended me 10 days, average RM120/day, cleared no fault, paid RM100"]);
+    expect(g4.category).toBe("gig_rider");
+    expect(g4.action).toBe("resolve");
+    expect(g4.report!.confirmedTotalRm).toBe(500);
+    expect(g4.report!.conditionalTotalRm).toBe(0);
+
+    // R4-G2: Day 5 payout + RM65 penalty does not use Suspension subject or RM0.00 payout request
+    const g2 = walkTurns([
+      "2. Gig Rider — late payout or suspension",
+      "Late / missing payout",
+      "ShopeeFood payout RM240 unpaid and wrongful penalty RM65",
+      "5",
+    ]);
+    expect(g2.report!.confirmedTotalRm).toBe(65);
+    expect(g2.report!.subject).toContain("Penalty");
+    expect(g2.report!.subject).not.toContain("Suspension");
+    expect(g2.report!.politeStep1Message).not.toContain("RM0.00");
+    expect(g2.report!.politeStep1Message).toContain("RM65.00");
+
+    // R4-F2 & R4-F4: >RM5,000 pre-due avoids Order 93; BM "klien langsung" resolves in 1 turn
+    const f2 = walkTurns([
+      "3. Freelancer — unpaid client invoice",
+      "Directly by the client",
+      "Apex Builders Sdn Bhd RM9,500",
+      "Net 30",
+      "20",
+    ]);
+    expect(f2.report!.confirmedTotalRm).toBe(0);
+    expect(f2.report!.provisions.join(" ")).toContain("Letter of Demand");
+    expect(f2.report!.provisions.join(" ")).not.toContain("Form 198");
+
+    const f4 = walkTurns(
+      ["Invois saya INV-404 untuk klien langsung Surya Creative PLT sebanyak RM3,150 di bawah terma Net 14 telah siap 20 hari lalu dan belum dibayar"],
+      "ms"
+    );
+    expect(f4.action).toBe("resolve");
+    expect(f4.facts.hiredVia).toBe("direct_client");
+    expect(f4.report!.confirmedTotalRm).toBe(3150);
+  });
 });
