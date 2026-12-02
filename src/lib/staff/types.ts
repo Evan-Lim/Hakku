@@ -152,6 +152,7 @@ export interface StaffTurnResponse {
   inputWarning?: string;
   replyText: string;
   quickChips: string[];
+  inputPlaceholder?: string;
   narration?: StaffNarration;
   report?: StaffReportData;
   disclaimer: string;
