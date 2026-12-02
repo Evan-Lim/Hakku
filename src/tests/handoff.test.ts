@@ -48,7 +48,8 @@ describe("JTKSM report pack", () => {
     expect(pack!.officialUrl).toBe("https://www.workforworkers.com.my/");
     expect(pack!.fields.find((f) => f.key === "amount")?.value).toBe("RM97.60");
     expect(pack!.fields.find((f) => f.key === "description")?.value).toContain("RM97.60");
-    expect(missingUserFields(pack!.fields).map((f) => f.key)).toEqual(["complainantName", "icNumber", "phone", "workplaceAddress"]);
+    // The employer's name wasn't in the prompt, so it's left for the user instead of a "[nama majikan]" placeholder.
+    expect(missingUserFields(pack!.fields).map((f) => f.key)).toEqual(["complainantName", "icNumber", "phone", "employerName", "workplaceAddress"]);
   });
 
   it("is null when the agent still needs answers", () => {

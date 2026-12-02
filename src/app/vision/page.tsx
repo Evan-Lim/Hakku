@@ -113,7 +113,7 @@ export default function VisionPage() {
               </TableRow>
               <TableRow>
                 <TableCell className="font-medium">Government Portals</TableCell>
-                <TableCell>5 MYDS-Compliant Interactive Portal Mirrors with 1-Click Pre-Fill</TableCell>
+                <TableCell>4 MYDS-Compliant Interactive Portal Mirrors with 1-Click Pre-Fill</TableCell>
                 <TableCell>Direct Deep-Links & MyGDX Agency API Submissions</TableCell>
               </TableRow>
             </TableBody>

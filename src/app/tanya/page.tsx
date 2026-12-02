@@ -5,9 +5,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Landmark, Loader2, Mail, MessageCircle, Mic, Square, Volume2 } from "lucide-react";
+import { Check, Copy, Landmark, Loader2, Mail, MessageCircle, Mic, Paperclip, Pause, Play, Square, Volume2 } from "lucide-react";
 import { useHakku } from "@/lib/store/HakkuContext";
 import { callHakkuAgent } from "@/lib/agent/agentBridge";
+import { callIlmuTts } from "@/lib/ilmu/browserBridge";
 import { buildGmailComposeUrl, buildJtksmReportPack, buildMailtoUrl, isValidEmail, saveReportPack } from "@/lib/agent/handoff";
 import type { AgentFactKey, AgentRequest, AgentResponse, AgentStepId } from "@/lib/agent/types";
 import { createRecognizer, speak, stopSpeaking, type SpeakResult } from "@/components/agent/speech";
@@ -43,7 +44,22 @@ const TX = {
     engineNote: "Calculated by Hakku's engines from the law, not by AI.",
     verified: "Confirmed",
     potential: "Likely, needs your proof",
+    conditional: "Depends on the outcome, not counted",
     info: "Good to know",
+    possibleLater: "Possible later, not counted in the total:",
+    upTo: "up to",
+    attachNote: "Hakku does not attach files. Add your payslip, screenshots or invoice yourself in WhatsApp or Gmail before sending.",
+    editLabel: "Your message (you can edit it before sending)",
+    resetEdit: "Use Hakku's version again",
+    attachFiles: "Add payslip or screenshot",
+    attachSaved: "Kept here for you to attach yourself when sending (not read by Hakku in demo mode):",
+    checkTo: "Check this is the right person before sending.",
+    switchLang: "You wrote in Bahasa Melayu. Show the page in Bahasa Melayu?",
+    switchLangBtn: "Tukar ke BM",
+    listenIn: "Listen in",
+    pause: "Pause",
+    resume: "Resume",
+    ilmuVoice: "Playing ILMU voice.",
     nothing: "Good news: from what you told us, nothing looks underpaid.",
     report: "Your formal report in Bahasa Melayu",
     subject: "Subject",
@@ -103,7 +119,22 @@ const TX = {
     engineNote: "Dikira oleh enjin Hakku ikut undang-undang, bukan oleh AI.",
     verified: "Disahkan",
     potential: "Berkemungkinan, perlu bukti",
+    conditional: "Bergantung pada keputusan, tidak dikira",
     info: "Untuk makluman",
+    possibleLater: "Mungkin kemudian, tidak dikira dalam jumlah:",
+    upTo: "sehingga",
+    attachNote: "Hakku tidak melampirkan fail. Tambah slip gaji, tangkapan skrin atau invois anda sendiri dalam WhatsApp atau Gmail sebelum menghantar.",
+    editLabel: "Mesej anda (boleh diubah sebelum dihantar)",
+    resetEdit: "Guna semula versi Hakku",
+    attachFiles: "Tambah slip gaji atau tangkapan skrin",
+    attachSaved: "Disimpan di sini untuk anda lampirkan sendiri semasa menghantar (tidak dibaca oleh Hakku dalam mod demo):",
+    checkTo: "Pastikan ini orang yang betul sebelum menghantar.",
+    switchLang: "You wrote in English. Show the page in English?",
+    switchLangBtn: "Switch to English",
+    listenIn: "Dengar dalam",
+    pause: "Jeda",
+    resume: "Sambung",
+    ilmuVoice: "Memainkan suara ILMU.",
     nothing: "Berita baik: berdasarkan maklumat anda, tiada bayaran yang terkurang.",
     report: "Laporan rasmi anda dalam Bahasa Melayu",
     subject: "Perkara",
@@ -158,7 +189,7 @@ type Channel = "wa" | "email" | "jtk";
 
 export default function TanyaPage() {
   const router = useRouter();
-  const { locale, ilmuMode } = useHakku();
+  const { locale, setLocale, ilmuMode } = useHakku();
   const lc: Lc = locale === "bm" ? "bm" : "en";
   const tx = TX[lc];
 
@@ -177,15 +208,32 @@ export default function TanyaPage() {
   const [voiceNote, setVoiceNote] = useState<SpeakResult | null>(null);
   const [listening, setListening] = useState(false);
   const [micHint, setMicHint] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [listenLang, setListenLang] = useState<"ms" | "en">("ms");
+  const [ilmuPlaying, setIlmuPlaying] = useState(false);
+  // The user's own edits to the drafted message. null = Hakku's version.
+  const [editedBody, setEditedBody] = useState<string | null>(null);
+  const [files, setFiles] = useState<string[]>([]);
   const timers = useRef<number[]>([]);
+  const audio = useRef<HTMLAudioElement | null>(null);
 
   const clearTimers = () => {
     timers.current.forEach((id) => window.clearTimeout(id));
     timers.current = [];
   };
+  const stopAudio = () => {
+    stopSpeaking();
+    if (audio.current) {
+      audio.current.pause();
+      audio.current = null;
+    }
+    setSpeaking(false);
+    setPaused(false);
+    setIlmuPlaying(false);
+  };
   useEffect(() => () => {
     clearTimers();
-    stopSpeaking();
+    stopAudio();
   }, []);
 
   const run = useCallback(
@@ -200,6 +248,7 @@ export default function TanyaPage() {
       try {
         const r = await callHakkuAgent({ message: msg, answers: ans, mode: ilmuMode });
         setRes(r);
+        setEditedBody(null);
         // Reveal the steps one by one so the user can follow what Hakku is doing.
         const last = r.steps.findIndex((s) => s.status === "needs_input");
         const stop = last === -1 ? STEP_ORDER.length : last + 1;
@@ -262,8 +311,9 @@ export default function TanyaPage() {
 
   const done = !!res && res.questions.length === 0 && shown >= 3;
   const report = res?.report ?? null;
+  const body = editedBody ?? report?.body ?? "";
   const reportText = report
-    ? `Perkara: ${report.perkara}\n\n${report.body}\n\nLampiran:\n${report.lampiran.map((x, i) => `${i + 1}. ${x}`).join("\n")}`
+    ? `Perkara: ${report.perkara}\n\n${body}\n\nDokumen sokongan (dilampirkan sendiri):\n${report.lampiran.map((x, i) => `${i + 1}. ${x}`).join("\n")}`
     : "";
 
   const copyReport = async () => {
@@ -275,20 +325,47 @@ export default function TanyaPage() {
     setCopied(true);
   };
 
-  const toggleListen = async () => {
-    if (speaking) {
-      stopSpeaking();
-      setSpeaking(false);
+  // English listening reads the findings in English; BM reads the formal report.
+  const listenText = () =>
+    listenLang === "ms"
+      ? `${report?.perkara ?? ""}. ${body}`
+      : [`Estimated amount owed: ${rm(res?.totalRm ?? 0)}.`, ...(res?.findings ?? []).map((f) => `${f.titleEn}. ${f.workingEn}`)].join(" ");
+
+  const play = async () => {
+    if (!report) return;
+    if (paused) {
+      if (audio.current) void audio.current.play();
+      else window.speechSynthesis?.resume();
+      setPaused(false);
       return;
     }
-    if (!report) return;
+    stopAudio();
     setSpeaking(true);
-    const result = await speak(`${report.perkara}. ${report.body}`, "ms-MY", () => setSpeaking(false));
+    // ILMU text-to-speech when connected; the device voice otherwise.
+    const tts = await callIlmuTts({ mode: ilmuMode, locale: listenLang === "ms" ? "bm" : "en", text: listenText() }).catch(() => null);
+    if (tts?.audioDataUrl) {
+      const a = new Audio(tts.audioDataUrl);
+      audio.current = a;
+      a.onended = () => stopAudio();
+      setIlmuPlaying(true);
+      setVoiceNote(null);
+      void a.play();
+      return;
+    }
+    const result = await speak(listenText(), listenLang === "ms" ? "ms-MY" : "en-MY", () => {
+      setSpeaking(false);
+      setPaused(false);
+    });
     setVoiceNote(result === "ok" ? null : result);
     if (result === "none") setSpeaking(false);
   };
+  const pause = () => {
+    if (audio.current) audio.current.pause();
+    else window.speechSynthesis?.pause();
+    setPaused(true);
+  };
 
-  const emailDraft = { to: emailTo, subject: report?.perkara ?? "", body: report?.body ?? "" };
+  const emailDraft = { to: emailTo, subject: report?.perkara ?? "", body };
   const gmail = buildGmailComposeUrl(emailDraft);
   const mailto = buildMailtoUrl(emailDraft);
   const pack = res ? buildJtksmReportPack(res) : null;
@@ -299,18 +376,31 @@ export default function TanyaPage() {
     router.push("/lapor");
   };
 
+  // Everything that belongs to the previous case is cleared, so nothing leaks into the next one
+  // (recipient email, send channel, voice warning, edits, attached file names).
   const reset = () => {
     clearTimers();
-    stopSpeaking();
+    stopAudio();
     setRes(null);
     setShown(0);
     setDraft("");
     setMessage("");
     setAnswers({});
+    setAnswerDraft("");
+    setChannel("wa");
+    setEmailTo("");
+    setVoiceNote(null);
+    setCopied(false);
+    setEditedBody(null);
+    setFiles([]);
+    setError(false);
   };
 
+  // The prompt's language differs from the page's: offer a one-click switch.
+  const langMismatch = res && ((res.language === "ms" && lc === "en") || (res.language === "en" && lc === "bm"));
+
   return (
-    <main className="mx-auto max-w-2xl space-y-5 px-5 py-8">
+    <div className="mx-auto max-w-2xl space-y-5 px-5 py-8">
       {!res && (
         <section className="space-y-4">
           <h1 className="hk-in font-body text-[32px] font-bold leading-tight tracking-tight">{tx.title}</h1>
@@ -359,6 +449,22 @@ export default function TanyaPage() {
               </button>
             </div>
           </form>
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-otl-gray-200 bg-bg-white px-4 text-body-sm font-semibold">
+            <Paperclip className="h-4 w-4 text-txt-primary" />
+            {tx.attachFiles}
+            <input
+              type="file"
+              accept="image/*,application/pdf"
+              multiple
+              className="sr-only"
+              onChange={(e) => setFiles(Array.from(e.target.files ?? []).map((f) => f.name))}
+            />
+          </label>
+          {files.length > 0 && (
+            <p className="text-body-xs text-txt-black-700">
+              {tx.attachSaved} {files.join(", ")}
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2 text-body-sm text-txt-black-700">
             <span>{tx.tryLabel}</span>
             {SAMPLES.map((s) => (
@@ -395,6 +501,19 @@ export default function TanyaPage() {
             )}
           </div>
           {res.fallbackNotice && <p className="text-body-xs text-txt-black-500">{tx.demo}</p>}
+          {langMismatch && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-bg-primary-50 px-4 py-3 text-body-sm">
+              <span>{tx.switchLang}</span>
+              <button type="button" onClick={() => setLocale(lc === "en" ? "bm" : "en")} className="min-h-10 rounded-lg bg-bg-primary-600 px-3 font-semibold text-white">
+                {tx.switchLangBtn}
+              </button>
+            </div>
+          )}
+          {res.inputWarnings?.map((w) => (
+            <p key={w} role="alert" className="rounded-xl bg-bg-warning-50 px-4 py-3 text-body-sm font-semibold text-txt-warning">
+              {w}
+            </p>
+          ))}
 
           <ol className="hk-in hk-d2 rounded-xl border border-otl-gray-200 bg-bg-white px-4 py-2" aria-live="polite">
             {STEP_ORDER.map((id, i) => {
@@ -432,7 +551,8 @@ export default function TanyaPage() {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    answer(question.key, answerDraft.replace(/[^0-9.]/g, ""));
+                    // Keep a leading minus so the agent can reject it and ask again.
+                    answer(question.key, answerDraft.replace(/[^0-9.-]/g, ""));
                   }}
                   className="flex gap-2"
                 >
@@ -442,7 +562,7 @@ export default function TanyaPage() {
                     value={answerDraft}
                     onChange={(e) => setAnswerDraft(e.target.value)}
                     placeholder={tx.typeNumber}
-                    className="h-12 min-w-0 flex-1 rounded-lg border border-otl-gray-200 px-3 text-body-lg"
+                    className="h-12 min-w-0 flex-1 rounded-lg border border-otl-gray-200 bg-bg-white px-3 text-body-lg text-txt-black-900"
                   />
                   <button type="submit" disabled={loading} className="min-h-12 rounded-lg bg-bg-primary-600 px-5 font-semibold text-white">
                     {tx.answer}
@@ -479,14 +599,23 @@ export default function TanyaPage() {
             <section className="space-y-3">
               <div className="text-center">
                 <p className="text-body-sm font-semibold text-txt-black-700">{tx.owed}</p>
-                <p className="hk-pop font-body text-[44px] font-bold tracking-tight text-txt-danger">{rm(res.totalRm)}</p>
+                <p className={"hk-pop font-body text-[44px] font-bold tracking-tight " + (res.totalRm > 0 ? "text-txt-danger" : "text-txt-black-900")}>{rm(res.totalRm)}</p>
+                {res.conditionalRm > 0 && (
+                  <p className="mx-auto max-w-md rounded-lg bg-bg-warning-50 px-3 py-2 text-body-sm text-txt-warning">
+                    {tx.possibleLater} {tx.upTo} {rm(res.conditionalRm)}
+                  </p>
+                )}
                 <p className="text-body-xs text-txt-black-500">{tx.engineNote}</p>
               </div>
               {res.findings.map((f, i) => (
                 <article key={i} className="hk-in space-y-2 rounded-xl border border-otl-gray-200 bg-bg-white p-4">
                   <div className="flex items-start justify-between gap-3">
                     <h2 className="text-body-lg font-semibold">{lc === "bm" ? f.titleMs : f.titleEn}</h2>
-                    {f.amountRm > 0 && <span className="whitespace-nowrap text-body-lg font-semibold">+{rm(f.amountRm)}</span>}
+                    {f.amountRm > 0 && (
+                      <span className={"whitespace-nowrap text-body-lg font-semibold " + (f.level === "conditional" ? "text-txt-black-500" : "")}>
+                        {f.level === "conditional" ? `${tx.upTo} ${rm(f.amountRm)}` : `+${rm(f.amountRm)}`}
+                      </span>
+                    )}
                   </div>
                   <p className="text-body-md leading-relaxed text-txt-black-700">{lc === "bm" ? f.workingMs : f.workingEn}</p>
                   <div className="flex flex-wrap items-center gap-2 text-body-xs">
@@ -494,7 +623,7 @@ export default function TanyaPage() {
                       className={
                         f.level === "verified"
                           ? "rounded-full bg-bg-danger-50 px-2.5 py-0.5 font-semibold text-txt-danger"
-                          : f.level === "potential"
+                          : f.level === "potential" || f.level === "conditional"
                             ? "rounded-full bg-bg-warning-50 px-2.5 py-0.5 font-semibold text-txt-warning"
                             : "rounded-full bg-bg-primary-50 px-2.5 py-0.5 font-semibold text-txt-primary"
                       }
@@ -515,9 +644,23 @@ export default function TanyaPage() {
                 <p className="text-body-md">
                   <strong>{tx.subject}:</strong> <strong className="underline">{report.perkara}</strong>
                 </p>
-                <p className="max-h-72 overflow-auto whitespace-pre-wrap border-t border-otl-gray-200 pt-3 text-body-sm leading-relaxed text-txt-black-700">
-                  {report.body}
-                </p>
+                <label className="block border-t border-otl-gray-200 pt-3">
+                  <span className="mb-1 block text-body-xs font-semibold text-txt-black-700">{tx.editLabel}</span>
+                  <textarea
+                    rows={12}
+                    value={body}
+                    onChange={(e) => {
+                      setEditedBody(e.target.value);
+                      setCopied(false);
+                    }}
+                    className="hk-scroll w-full resize-y rounded-lg border border-otl-gray-200 bg-bg-white p-3 text-body-sm leading-relaxed text-txt-black-900"
+                  />
+                </label>
+                {editedBody !== null && (
+                  <button type="button" onClick={() => setEditedBody(null)} className="min-h-10 rounded-lg border border-otl-gray-200 px-3 text-body-sm font-semibold">
+                    {tx.resetEdit}
+                  </button>
+                )}
                 <div className="text-body-sm">
                   <strong>{tx.attachments}:</strong>
                   <ol className="list-decimal pl-5">
@@ -525,17 +668,50 @@ export default function TanyaPage() {
                       <li key={l}>{l}</li>
                     ))}
                   </ol>
+                  <p className="mt-2 text-body-xs text-txt-black-700">{tx.attachNote}</p>
+                  {files.length > 0 && <p className="mt-1 text-body-xs text-txt-black-700">{tx.attachSaved} {files.join(", ")}</p>}
                 </div>
-                <div className="flex gap-2">
-                  <button type="button" onClick={copyReport} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-otl-gray-200 font-semibold">
-                    <Copy className="h-4 w-4" />
-                    {copied ? tx.copied : tx.copy}
-                  </button>
-                  <button type="button" onClick={toggleListen} aria-pressed={speaking} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-otl-gray-200 font-semibold">
-                    {speaking ? <Square className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                    {speaking ? tx.stop : tx.listen}
-                  </button>
+                <button type="button" onClick={copyReport} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-otl-gray-200 font-semibold">
+                  <Copy className="h-4 w-4" />
+                  {copied ? tx.copied : tx.copy}
+                </button>
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-label={tx.listen}>
+                  <span className="text-body-xs font-semibold text-txt-black-700">{tx.listenIn}</span>
+                  {(["ms", "en"] as const).map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      aria-pressed={listenLang === l}
+                      onClick={() => {
+                        stopAudio();
+                        setListenLang(l);
+                      }}
+                      className={"min-h-10 rounded-full px-3 text-body-sm font-semibold " + (listenLang === l ? "bg-bg-primary-600 text-white" : "border border-otl-gray-200")}
+                    >
+                      {l === "ms" ? "BM" : "EN"}
+                    </button>
+                  ))}
+                  <span className="ml-auto flex gap-2">
+                    {speaking && !paused ? (
+                      <button type="button" onClick={pause} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-otl-gray-200 px-3 font-semibold">
+                        <Pause className="h-4 w-4" />
+                        {tx.pause}
+                      </button>
+                    ) : (
+                      <button type="button" onClick={play} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-otl-gray-200 px-3 font-semibold">
+                        {paused ? <Play className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                        {paused ? tx.resume : tx.listen}
+                      </button>
+                    )}
+                    {speaking && (
+                      <button type="button" onClick={stopAudio} className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-otl-gray-200 px-3 font-semibold">
+                        <Square className="h-4 w-4" />
+                        {tx.stop}
+                      </button>
+                    )}
+                  </span>
                 </div>
+                {ilmuPlaying && <p className="text-body-xs text-txt-black-500">{tx.ilmuVoice}</p>}
                 {voiceNote && (
                   <p role="status" className="rounded-lg bg-bg-warning-50 px-3 py-2 text-body-xs text-txt-warning">
                     {voiceNote === "none" ? tx.voiceNone : tx.voiceNear}
@@ -579,7 +755,8 @@ export default function TanyaPage() {
               {channel === "wa" && (
                 <div className="space-y-3">
                   <p className="text-body-md text-txt-black-700">{tx.waStep}</p>
-                  <button type="button" onClick={copyReport} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-bg-success-600 text-body-lg font-semibold text-white">
+                  <p className="text-body-xs text-txt-black-700">{tx.attachNote}</p>
+                  <button type="button" onClick={copyReport} className="inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#15803D] text-body-lg font-semibold text-white hover:bg-[#166534]">
                     <Copy className="h-5 w-5" />
                     {copied ? tx.copied : tx.copy}
                   </button>
@@ -600,7 +777,8 @@ export default function TanyaPage() {
                       className="h-11 min-w-0 flex-1 bg-transparent text-body-lg outline-none"
                     />
                   </label>
-                  {!isValidEmail(emailTo) && <p className="text-body-sm text-txt-warning">{tx.emailNeed}</p>}
+                  {!isValidEmail(emailTo) ? <p className="text-body-sm text-txt-warning">{tx.emailNeed}</p> : <p className="text-body-sm text-txt-black-700">{tx.checkTo}</p>}
+                  <p className="text-body-xs text-txt-black-700">{tx.attachNote}</p>
                   <a
                     href={gmail ?? undefined}
                     target="_blank"
@@ -641,6 +819,6 @@ export default function TanyaPage() {
           </button>
         </>
       )}
-    </main>
+    </div>
   );
 }

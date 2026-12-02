@@ -33,6 +33,7 @@ const TEXT = {
     doneNote: "Demo reference number, not an official JTKSM number.",
     failed: "We could not submit the report. Please try again.",
     attachments: "Documents to attach",
+    attachNote: "Upload these yourself on the official portal. Hakku does not attach files for you.",
   },
   bm: {
     title: "Aduan kepada Jabatan Tenaga Kerja (JTKSM)",
@@ -54,6 +55,7 @@ const TEXT = {
     doneNote: "Nombor rujukan demo, bukan nombor rasmi JTKSM.",
     failed: "Laporan tidak dapat dihantar. Sila cuba lagi.",
     attachments: "Dokumen untuk dilampirkan",
+    attachNote: "Muat naik dokumen ini sendiri di portal rasmi. Hakku tidak melampirkan fail untuk anda.",
   },
 } as const;
 
@@ -66,18 +68,41 @@ export default function LaporPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "sending" | "error">("idle");
   const [reference, setReference] = useState<string | null>(null);
+  // The letter as Hakku wrote it, with [placeholders]. Until the user edits the letter themselves,
+  // their name, phone and the employer/platform name are filled into it as they type.
+  const [template, setTemplate] = useState("");
+  const [letterEdited, setLetterEdited] = useState(false);
 
   useEffect(() => {
     const loaded = loadReportPack();
     setPack(loaded);
     setFields(loaded ? loaded.fields.filter((f) => f.key !== "declaration") : []);
+    setTemplate(loaded?.fields.find((f) => f.key === "description")?.value ?? "");
   }, []);
 
   const missing = useMemo(() => missingUserFields(fields).length > 0, [fields]);
   const canSubmit = consent && !missing && status !== "sending";
 
-  const update = (key: string, value: string) =>
-    setFields((prev) => prev.map((f) => (f.key === key ? { ...f, value } : f)));
+  const fillLetter = (letter: string, fs: PortalField[]) => {
+    const v = (k: string) => fs.find((f) => f.key === k)?.value.trim() ?? "";
+    const name = v("complainantName");
+    const phone = v("phone");
+    const party = v("employerName") || v("counterparty");
+    let out = letter;
+    if (name) out = out.replace(/\[nama penuh seperti dalam MyKad\]|\[nama penuh\]/g, name);
+    if (phone) out = out.replace(/\[no\. telefon\]/g, phone);
+    if (party) out = out.replace(/\[nama (?:majikan|platform|klien)\]/g, party);
+    return out;
+  };
+
+  const update = (key: string, value: string) => {
+    if (key === "description") setLetterEdited(true);
+    setFields((prev) => {
+      const next = prev.map((f) => (f.key === key ? { ...f, value } : f));
+      if (key === "description" || letterEdited || !template) return next;
+      return next.map((f) => (f.key === "description" ? { ...f, value: fillLetter(template, next) } : f));
+    });
+  };
 
   const copy = async (key: string, value: string) => {
     try {
@@ -107,18 +132,18 @@ export default function LaporPage() {
 
   if (!pack) {
     return (
-      <main className="mx-auto max-w-2xl px-5 py-10">
+      <div className="mx-auto max-w-2xl px-5 py-10">
         <h1 className="text-heading-xs font-semibold">{tx.title}</h1>
         <p className="mt-3 text-body-md text-txt-black-700">{tx.empty}</p>
-        <Link href="/" className="mt-6 inline-block font-semibold text-txt-primary underline">
+        <Link href="/tanya" className="mt-6 inline-block font-semibold text-txt-primary underline">
           {tx.start}
         </Link>
-      </main>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto max-w-2xl space-y-5 px-5 py-8">
+    <div className="mx-auto max-w-2xl space-y-5 px-5 py-8">
       <header className="space-y-2">
         <p className="text-body-sm font-semibold text-txt-primary">{pack.agencyMs}</p>
         <h1 className="text-heading-xs font-semibold">{tx.title}</h1>
@@ -143,16 +168,16 @@ export default function LaporPage() {
           const long = f.key === "description";
           return (
             <div key={f.key} className="space-y-2 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor={`f-${f.key}`} className="text-body-sm font-semibold">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={`f-${f.key}`} className="min-w-0 text-body-sm font-semibold">
                   {f.labelMs}
                 </label>
-                <span className="flex items-center gap-2">
+                <span className="flex shrink-0 items-center gap-2">
                   <span
                     className={
                       f.filledBy === "user"
-                        ? "rounded-full bg-bg-warning-50 px-2 py-0.5 text-body-2xs font-semibold text-txt-warning"
-                        : "rounded-full bg-bg-primary-50 px-2 py-0.5 text-body-2xs font-semibold text-txt-primary"
+                        ? "shrink-0 whitespace-nowrap rounded-full bg-bg-warning-50 px-2 py-0.5 text-body-2xs font-semibold text-txt-warning"
+                        : "shrink-0 whitespace-nowrap rounded-full bg-bg-primary-50 px-2 py-0.5 text-body-2xs font-semibold text-txt-primary"
                     }
                   >
                     {f.filledBy === "user" ? tx.you : tx.hakku}
@@ -172,14 +197,14 @@ export default function LaporPage() {
                   rows={10}
                   value={f.value}
                   onChange={(e) => update(f.key, e.target.value)}
-                  className="w-full rounded-lg border border-otl-gray-200 p-3 text-body-sm leading-relaxed"
+                  className="hk-scroll w-full rounded-lg border border-otl-gray-200 bg-bg-white p-3 text-body-sm leading-relaxed text-txt-black-900"
                 />
               ) : (
                 <input
                   id={`f-${f.key}`}
                   value={f.value}
                   onChange={(e) => update(f.key, e.target.value)}
-                  className="h-11 w-full rounded-lg border border-otl-gray-200 px-3 text-body-md"
+                  className="h-11 w-full rounded-lg border border-otl-gray-200 bg-bg-white px-3 text-body-md text-txt-black-900"
                 />
               )}
             </div>
@@ -188,6 +213,7 @@ export default function LaporPage() {
         {pack.attachments.length > 0 && (
           <div className="py-3">
             <p className="text-body-sm font-semibold">{tx.attachments}</p>
+            <p className="mt-1 text-body-xs text-txt-black-700">{tx.attachNote}</p>
             <ol className="mt-1 list-decimal pl-5 text-body-sm">
               {pack.attachments.map((a) => (
                 <li key={a}>{a}</li>
@@ -220,6 +246,6 @@ export default function LaporPage() {
         {tx.official}
       </a>
       <p className="text-center text-body-sm text-txt-black-700">{tx.officialNote}</p>
-    </main>
+    </div>
   );
 }

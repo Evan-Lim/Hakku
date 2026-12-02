@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --port 3000",
-    "build": "NODE_OPTIONS=\"--dns-result-order=ipv4first\" next build",
+    "build": "node scripts/next-build.mjs",
     "build:netlify": "node scripts/build-netlify-static.mjs",
     "start": "next start",
     "lint": "next lint",

@@ -43,6 +43,7 @@ import {
   StampDutyInput,
   UserPersona,
 } from "@/lib/engines/types";
+import type { PortalSyncPayload } from "@/lib/engines/types";
 import { MultimodalIntakePanel } from "@/components/workspace/MultimodalIntakePanel";
 import { StampDutyPanel } from "@/components/workspace/StampDutyPanel";
 import { DraftingAndRagStudio } from "@/components/workspace/DraftingAndRagStudio";
@@ -56,6 +57,7 @@ function WorkspaceInner() {
     setPersona,
     activeScenarioId,
     setActiveScenarioId,
+    setPortalPayload,
   } = useHakku();
 
   const initialScenario =
@@ -172,6 +174,80 @@ function WorkspaceInner() {
     if (persona === "freelancer") return gigResult.totalClaimableRm;
     return payrollAudits.reduce((s, a) => s + a.totalShortfallOrVarianceRm, 0);
   }, [persona, gigResult, payrollAudits]);
+
+  // Portal mirrors (/portals/*) always show the figures currently on screen, without needing a manual sync.
+  const buildSyncPayload = (drafted?: { title: string; body: string }): PortalSyncPayload => ({
+          sourcePersona: persona,
+          generatedAt: new Date().toISOString(),
+          entityOrWorkerName: entityName,
+          employerName: persona === "sme" ? entityName : counterpartyName,
+          platformOrClientName: counterpartyName,
+          payrollSummary: {
+            totalEmployees: payrollAudits.length,
+            citizenCount: payrollAudits.filter((a) => a.citizenship === "citizen")
+              .length,
+            foreignCount: payrollAudits.filter((a) => a.citizenship === "foreign")
+              .length,
+            totalEpfEmployeeRm: payrollAudits.reduce(
+              (s, a) => s + a.expected.epfEmployeeRm,
+              0
+            ),
+            totalEpfEmployerRm: payrollAudits.reduce(
+              (s, a) => s + a.expected.epfEmployerRm,
+              0
+            ),
+            totalSocsoEmployeeRm: payrollAudits.reduce(
+              (s, a) => s + a.expected.socsoEmployeeRm,
+              0
+            ),
+            totalSocsoEmployerRm: payrollAudits.reduce(
+              (s, a) => s + a.expected.socsoEmployerRm,
+              0
+            ),
+            totalEisEmployeeRm: payrollAudits.reduce(
+              (s, a) => s + a.expected.eisEmployeeRm,
+              0
+            ),
+            totalEisEmployerRm: payrollAudits.reduce(
+              (s, a) => s + a.expected.eisEmployerRm,
+              0
+            ),
+            totalLindung24JamRm: payrollAudits.reduce(
+              (s, a) => s + a.expected.lindung24JamEmployeeRm,
+              0
+            ),
+            underpaymentVarianceRm: payrollAudits.reduce(
+              (s, a) => s + a.totalShortfallOrVarianceRm,
+              0
+            ),
+            employees: payrollAudits,
+          },
+          gigSummary: {
+            caseTitle: `${gigCase.workerName} vs ${gigCase.platformOrClientName}`,
+            totalClaimableRm: gigResult.totalClaimableRm,
+            daysOverdue: gigResult.daysOverdue,
+            suspensionDays: gigCase.suspensionDaysElapsed,
+            expectedSksps125Rm: gigResult.expectedSksps125Rm,
+            iSaraanMatchRm: gigResult.estimatedISaraanMatchRm,
+            findingsCount: gigResult.findings.length,
+          },
+          stampDutySummary: {
+            ...stampResult,
+            partyName: entityName,
+            monthlyAmountRm: stampDuty.monthlyWageOrRentRm,
+          },
+          draftedNotice: drafted
+            ? {
+                title: drafted.title,
+                bodyEn: drafted.body,
+                bodyBm: drafted.body,
+              }
+            : undefined,
+        });
+  useEffect(() => {
+    setPortalPayload(buildSyncPayload());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [persona, entityName, counterpartyName, payrollAudits, gigResult, stampResult]);
 
   return (
     <div className="mx-auto max-w-screen-xl space-y-6 px-4 py-8 md:px-6">
@@ -543,8 +619,9 @@ function WorkspaceInner() {
               </Button>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
-              <Table>
+            {/* On phones the table scrolls sideways instead of squeezing every column. */}
+            <div className="hk-scroll -mx-2 mt-4 overflow-x-auto px-2">
+              <Table className="min-w-[760px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{locale === "bm" ? "Pekerja" : "Employee"}</TableHead>
@@ -912,74 +989,8 @@ function WorkspaceInner() {
         counterpartyName={counterpartyName}
         findingsSummary={allFindingsText}
         totalAmountRm={totalActionRm}
-        buildSyncPayload={(drafted) => ({
-          sourcePersona: persona,
-          generatedAt: new Date().toISOString(),
-          entityOrWorkerName: entityName,
-          employerName: persona === "sme" ? entityName : counterpartyName,
-          platformOrClientName: counterpartyName,
-          payrollSummary: {
-            totalEmployees: payrollAudits.length,
-            citizenCount: payrollAudits.filter((a) => a.citizenship === "citizen")
-              .length,
-            foreignCount: payrollAudits.filter((a) => a.citizenship === "foreign")
-              .length,
-            totalEpfEmployeeRm: payrollAudits.reduce(
-              (s, a) => s + a.expected.epfEmployeeRm,
-              0
-            ),
-            totalEpfEmployerRm: payrollAudits.reduce(
-              (s, a) => s + a.expected.epfEmployerRm,
-              0
-            ),
-            totalSocsoEmployeeRm: payrollAudits.reduce(
-              (s, a) => s + a.expected.socsoEmployeeRm,
-              0
-            ),
-            totalSocsoEmployerRm: payrollAudits.reduce(
-              (s, a) => s + a.expected.socsoEmployerRm,
-              0
-            ),
-            totalEisEmployeeRm: payrollAudits.reduce(
-              (s, a) => s + a.expected.eisEmployeeRm,
-              0
-            ),
-            totalEisEmployerRm: payrollAudits.reduce(
-              (s, a) => s + a.expected.eisEmployerRm,
-              0
-            ),
-            totalLindung24JamRm: payrollAudits.reduce(
-              (s, a) => s + a.expected.lindung24JamEmployeeRm,
-              0
-            ),
-            underpaymentVarianceRm: payrollAudits.reduce(
-              (s, a) => s + a.totalShortfallOrVarianceRm,
-              0
-            ),
-            employees: payrollAudits,
-          },
-          gigSummary: {
-            caseTitle: `${gigCase.workerName} vs ${gigCase.platformOrClientName}`,
-            totalClaimableRm: gigResult.totalClaimableRm,
-            daysOverdue: gigResult.daysOverdue,
-            suspensionDays: gigCase.suspensionDaysElapsed,
-            expectedSksps125Rm: gigResult.expectedSksps125Rm,
-            iSaraanMatchRm: gigResult.estimatedISaraanMatchRm,
-            findingsCount: gigResult.findings.length,
-          },
-          stampDutySummary: {
-            ...stampResult,
-            partyName: entityName,
-            monthlyAmountRm: stampDuty.monthlyWageOrRentRm,
-          },
-          draftedNotice: drafted
-            ? {
-                title: drafted.title,
-                bodyEn: drafted.body,
-                bodyBm: drafted.body,
-              }
-            : undefined,
-        })}
+        stampDutyRm={stampResult.totalStampDutyRm}
+        buildSyncPayload={buildSyncPayload}
       />
     </div>
   );

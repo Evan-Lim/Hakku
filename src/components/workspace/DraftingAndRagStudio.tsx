@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@govtechmy/myds-react/button";
 import { Tag } from "@govtechmy/myds-react/tag";
@@ -33,6 +33,8 @@ interface DraftingAndRagStudioProps {
   counterpartyName: string;
   findingsSummary: string[];
   totalAmountRm: number;
+  /** Stamp duty from the stamp duty engine; used for the MyTax cover instead of the payroll gap. */
+  stampDutyRm?: number;
   buildSyncPayload: (drafted?: { title: string; body: string }) => PortalSyncPayload;
 }
 
@@ -41,6 +43,7 @@ export function DraftingAndRagStudio({
   counterpartyName,
   findingsSummary,
   totalAmountRm,
+  stampDutyRm,
   buildSyncPayload,
 }: DraftingAndRagStudioProps) {
   const router = useRouter();
@@ -56,6 +59,13 @@ export function DraftingAndRagStudio({
   const [draftKind, setDraftKind] = useState<DraftKind>(defaultKind);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
+  // Switching persona/preset picks the matching letter and clears the previous persona's draft,
+  // so a worker never gets an Act 872 client reminder and an SME never gets "Hafiz Studio Creative".
+  useEffect(() => {
+    setDraftKind(defaultKind);
+    setDraftTitle("");
+    setDraftBody("");
+  }, [defaultKind, partyName]);
   const [draftModel, setDraftModel] = useState("");
   const [draftLoading, setDraftLoading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -76,7 +86,7 @@ export function DraftingAndRagStudio({
         partyName,
         counterpartyName,
         findingsSummary,
-        totalAmountRm,
+        totalAmountRm: draftKind === "pkps_stamp_cover" && stampDutyRm !== undefined ? stampDutyRm : totalAmountRm,
       });
       setDraftTitle(data.title || "");
       setDraftBody(data.body || "");

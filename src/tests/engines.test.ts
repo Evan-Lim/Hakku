@@ -36,8 +36,9 @@ describe("Malaysian 2026 Payroll Statutory Engine", () => {
 
   it("enforces mandatory Lindung 24 Jam (0.75%) for foreign workers and allows citizen opt-out", () => {
     expect(calculateLindung24Jam(2000, "citizen", true)).toBe(0);
-    expect(calculateLindung24Jam(2000, "foreign", true)).toBe(15);
-    expect(calculateLindung24Jam(8000, "foreign", false)).toBe(45);
+    // PERKESO wage band RM1,900.01–2,000 (midpoint RM1,950) × 0.75% = RM14.65, same row as the June 2026 table.
+    expect(calculateLindung24Jam(2000, "foreign", true)).toBe(14.65);
+    expect(calculateLindung24Jam(8000, "foreign", false)).toBe(44.65);
   });
 
   it("flags RM1,650 basic + allowance shortfall, OT variance, and improper Lindung 24 Jam deduction", () => {
@@ -134,18 +135,20 @@ describe("2026 MyTax e-Duti Setem Engine", () => {
     expect(taxable.totalStampDutyRm).toBe(20);
   });
 
-  it("calculates Item 49(a) on full annual rent without RM2,400 exemption and flags PKPS", () => {
+  it("calculates Item 49(a) on full annual rent without RM2,400 exemption; PKPS only for 2023–2025 instruments", () => {
     // RM4,500/mo = RM54,000/yr -> 216 blocks of RM250; 2-year lease = RM3/block = RM648 + RM10 copy
-    const lease = calculateStampDuty2026({
+    const lease2025 = calculateStampDuty2026({
       instrumentType: "tenancy_workspace",
       monthlyWageOrRentRm: 4500,
       tenancyYears: 2,
       duplicateCopies: 1,
-      signedDaysAgo: 45,
+      signedDaysAgo: 381, // executed 12 Nov 2025
       alreadyStamped: false,
+      asOf: "2026-11-28T00:00:00Z",
     });
-    expect(lease.principalDutyRm).toBe(648);
-    expect(lease.totalStampDutyRm).toBe(658);
-    expect(lease.pkpsAmnestyEligible).toBe(true);
+    expect(lease2025.principalDutyRm).toBe(648);
+    expect(lease2025.totalStampDutyRm).toBe(658);
+    expect(lease2025.pkpsAmnestyEligible).toBe(true);
+    expect(lease2025.latePenaltyRm).toBe(0);
   });
 });
