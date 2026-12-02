@@ -1,0 +1,1267 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { callStaffHealth, callStaffTurn, getStaffGreeting } from "@/lib/staff/staffBridge";
+import type {
+  StaffCaseFacts,
+  StaffHistoryItem,
+  StaffLang,
+  StaffReportData,
+  StaffScenario,
+  StaffSceneState,
+} from "@/lib/staff/types";
+import "./virtual-staff.css";
+
+interface CaptionEntry {
+  who: "h" | "u";
+  text: string;
+}
+
+const STEP_KEYS: StaffSceneState[] = [
+  "greet",
+  "listen",
+  "ask",
+  "law",
+  "calc",
+  "write",
+  "confirm",
+];
+
+const UI_TEXT = {
+  en: {
+    steps: "Steps",
+    tag: "Your workplace rights helper",
+    voice: "Voice reply",
+    report: "Report",
+    sign: "not a government agency",
+    b3: "Please check",
+    sideH: "Case steps",
+    sideHint: "Watch or tap each step.",
+    newc: "New case",
+    send: "Send",
+    ph: "Tell Hakku what happened (EN / BM / Manglish)…",
+    repH: "Prepared Output",
+    tabOfficial: "Official Report",
+    tabPolite: "Step 1: Polite Message",
+    editHint: "Tap any text above to edit before sending.",
+    politeHint: "Safe Step-1 option: message HR, your boss, or support politely first before escalating.",
+    sample: "Add your name, IC, and employer name before sending.",
+    gmail: "Send by Gmail",
+    wa: "Send Step-1 via WhatsApp",
+    portal: "Copy & Open Official Portal",
+    mTitle: "Check before sending",
+    mCheck: "I have checked that my details and amounts are correct",
+    cancel: "Cancel",
+    go: "Continue",
+    you: "You",
+    drafting: "Drafting",
+    ready: "Ready to check",
+    liveAi: "Live YTL ILMU",
+    demoAi: "Hakku Rules (Demo)",
+    micNo: "Microphone isn't supported or allowed here — please type your message below.",
+    mGmail: "This copies your edited draft and opens a pre-filled Gmail compose window. You send it yourself.",
+    mPortal: "This copies your edited report and opens the matching official agency portal in a new tab. You log in and submit it yourself.",
+    mWa: "This opens WhatsApp with your polite Step-1 message ready to send.",
+    sentGmail: "Opened Gmail compose and copied your draft to the clipboard.",
+    sentPortal: "Copied your report and opened the agency portal.",
+    sentWa: "Opened WhatsApp with your Step-1 message.",
+    st: {
+      greet: "Greeting",
+      listen: "Listen",
+      ask: "Clarify case",
+      law: "Check law",
+      calc: "Calculate",
+      write: "Write draft",
+      confirm: "Your check",
+    },
+    pill: {
+      greet: "Ready to help",
+      listen: "Understanding your case",
+      ask: "Need one quick detail",
+      law: "Checking Malaysian law",
+      calc: "Calculating exact RM",
+      write: "Drafting your report",
+      confirm: "Waiting for your check",
+    },
+  },
+  ms: {
+    steps: "Langkah",
+    tag: "Pembantu hak pekerja anda",
+    voice: "Balasan suara",
+    report: "Laporan",
+    sign: "bukan agensi kerajaan",
+    b3: "Sila semak",
+    sideH: "Langkah kes",
+    sideHint: "Lihat atau tekan langkah.",
+    newc: "Kes baharu",
+    send: "Hantar",
+    ph: "Ceritakan kepada Hakku apa yang berlaku…",
+    repH: "Dokumen Disediakan",
+    tabOfficial: "Laporan Rasmi",
+    tabPolite: "Langkah 1: Mesej Sopan",
+    editHint: "Tekan mana-mana teks di atas untuk sunting sebelum hantar.",
+    politeHint: "Langkah selamat pertama: tanya HR, majikan, atau sokongan dengan sopan dahulu sebelum aduan rasmi.",
+    sample: "Masukkan nama penuh, no. IC, dan nama majikan sebelum menghantar.",
+    gmail: "Hantar melalui Gmail",
+    wa: "Hantar Langkah 1 via WhatsApp",
+    portal: "Salin & Buka Portal Rasmi",
+    mTitle: "Semak sebelum hantar",
+    mCheck: "Saya telah menyemak bahawa semua butiran dan jumlah adalah betul",
+    cancel: "Batal",
+    go: "Teruskan",
+    you: "Anda",
+    drafting: "Sedang ditulis",
+    ready: "Sedia untuk disemak",
+    liveAi: "YTL ILMU Langsung",
+    demoAi: "Peraturan Hakku (Demo)",
+    micNo: "Mikrofon tidak disokong atau tidak dibenarkan di sini — sila taip di bawah.",
+    mGmail: "Ini akan menyalin draf anda dan membuka Gmail dengan draf sedia ada. Anda sendiri yang tekan hantar.",
+    mPortal: "Ini akan menyalin laporan anda dan membuka portal rasmi agensi berkaitan di tab baharu. Anda log masuk dan hantar sendiri.",
+    mWa: "Ini akan membuka WhatsApp dengan mesej sopan Langkah 1 anda.",
+    sentGmail: "Gmail dibuka dan draf telah disalin ke papan klip.",
+    sentPortal: "Laporan disalin dan portal agensi dibuka.",
+    sentWa: "WhatsApp dibuka dengan mesej Langkah 1 anda.",
+    st: {
+      greet: "Alu-aluan",
+      listen: "Dengar",
+      ask: "Sahkan kes",
+      law: "Semak akta",
+      calc: "Kira RM",
+      write: "Tulis draf",
+      confirm: "Semakan anda",
+    },
+    pill: {
+      greet: "Sedia membantu",
+      listen: "Memahami kes anda",
+      ask: "Perlukan satu butiran",
+      law: "Menyemak undang-undang",
+      calc: "Mengira jumlah RM",
+      write: "Menulis laporan anda",
+      confirm: "Menunggu semakan anda",
+    },
+  },
+} as const;
+
+const fmtRm = (n: number) =>
+  `RM${n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export default function VirtualStaffApp() {
+  const [lang, setLang] = useState<StaffLang>("en");
+  const [sceneState, setSceneState] = useState<StaffSceneState>("greet");
+  const [reachedIdx, setReachedIdx] = useState(0);
+  const [working, setWorking] = useState(false);
+  const [talking, setTalking] = useState(false);
+  const [sideOpen, setSideOpen] = useState(true);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [repOpen, setRepOpen] = useState(false);
+  const [repTab, setRepTab] = useState<"official" | "polite">("official");
+  const [repReady, setRepReady] = useState(false);
+  const [revealedBlocks, setRevealedBlocks] = useState(0);
+
+  const [liveConfigured, setLiveConfigured] = useState(false);
+  const [activeExecMode, setActiveExecMode] = useState<"live" | "demo">("demo");
+  const [scenario, setScenario] = useState<StaffScenario | null>(null);
+  const [scenarioLabel, setScenarioLabel] = useState<string>("");
+  const [facts, setFacts] = useState<StaffCaseFacts>({});
+  const [history, setHistory] = useState<StaffHistoryItem[]>([]);
+  const [captions, setCaptions] = useState<CaptionEntry[]>(() => [
+    { who: "h", text: getStaffGreeting("en").greetingText },
+  ]);
+  const [chips, setChips] = useState<string[]>(() => getStaffGreeting("en").chips);
+  const [inputVal, setInputVal] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [report, setReport] = useState<StaffReportData | null>(null);
+  const [politeDraft, setPoliteDraft] = useState("");
+  const [calcDisplay, setCalcDisplay] = useState("RM 0.00");
+  const [toastMsg, setToastMsg] = useState("");
+  const [actionResult, setActionResult] = useState("");
+  const [modalAction, setModalAction] = useState<"gmail" | "portal" | "wa" | null>(null);
+  const [modalChecked, setModalChecked] = useState(false);
+  const [recording, setRecording] = useState(false);
+
+  const runIdRef = useRef(0);
+  const paperRef = useRef<HTMLDivElement | null>(null);
+  const recRef = useRef<{ stop: () => void } | null>(null);
+
+  const t = UI_TEXT[lang];
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth <= 900) {
+      setSideOpen(false);
+    }
+    callStaffHealth()
+      .then((h) => {
+        setLiveConfigured(Boolean(h.liveIlmuConfigured));
+        setActiveExecMode(h.liveIlmuConfigured ? "live" : "demo");
+      })
+      .catch(() => {
+        setLiveConfigured(false);
+      });
+  }, []);
+
+  function showToast(msg: string) {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg(""), 3600);
+  }
+
+  function advanceScene(next: StaffSceneState, isWorking: boolean) {
+    setSceneState(next);
+    setWorking(isWorking);
+    const idx = STEP_KEYS.indexOf(next);
+    setReachedIdx((prev) => (idx > prev ? idx : prev));
+  }
+
+  function speakText(text: string, targetLang: StaffLang) {
+    setTalking(true);
+    let finished = false;
+    const stopTalk = () => {
+      finished = true;
+      setTalking(false);
+    };
+    if (voiceOn && typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = targetLang === "ms" ? "ms-MY" : "en-GB";
+        u.onend = stopTalk;
+        window.speechSynthesis.speak(u);
+      } catch {
+        // Ignore browser autoplay restrictions silently
+      }
+    }
+    window.setTimeout(() => {
+      if (!finished) setTalking(false);
+    }, Math.min(6500, Math.max(1200, text.length * 50)));
+  }
+
+  function resetCase(targetLang: StaffLang = lang) {
+    runIdRef.current += 1;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    const g = getStaffGreeting(targetLang);
+    setBusy(false);
+    setSceneState("greet");
+    setWorking(false);
+    setReachedIdx(0);
+    setScenario(null);
+    setScenarioLabel("");
+    setFacts({});
+    setHistory([]);
+    setCaptions([{ who: "h", text: g.greetingText }]);
+    setChips(g.chips);
+    setReport(null);
+    setPoliteDraft("");
+    setRepOpen(false);
+    setRepReady(false);
+    setRevealedBlocks(0);
+    setCalcDisplay("RM 0.00");
+    setActionResult("");
+    setActiveExecMode(liveConfigured ? "live" : "demo");
+  }
+
+  function switchLanguage(nextLang: StaffLang) {
+    setLang(nextLang);
+    if (history.length === 0 && !report) {
+      resetCase(nextLang);
+    }
+  }
+
+  async function submitUserMessage(rawText: string) {
+    const clean = rawText.trim();
+    if (!clean || busy) return;
+
+    const myRun = ++runIdRef.current;
+    const ok = () => myRun === runIdRef.current;
+
+    setBusy(true);
+    setInputVal("");
+    setChips([]);
+    setActionResult("");
+
+    const nextHistory: StaffHistoryItem[] = [...history, { role: "user", text: clean }];
+    setHistory(nextHistory);
+    setCaptions((prev) => [...prev, { who: "u", text: clean }]);
+    advanceScene("listen", true);
+
+    const res = await callStaffTurn({
+      lang,
+      userInput: clean,
+      scenario,
+      facts,
+      history,
+    });
+    if (!ok()) return;
+
+    setActiveExecMode(res.executionMode);
+    if (res.fallbackNotice) {
+      showToast(res.fallbackNotice);
+    }
+    if (res.inputWarning) {
+      showToast(res.inputWarning);
+    }
+
+    setScenario(res.scenario);
+    setScenarioLabel(res.scenarioLabel);
+    setFacts(res.facts);
+
+    if (res.action === "ask") {
+      advanceScene("ask", false);
+      setCaptions((prev) => [...prev, { who: "h", text: res.replyText }]);
+      setHistory([...nextHistory, { role: "assistant", text: res.replyText }]);
+      setChips(res.quickChips);
+      speakText(res.replyText, lang);
+      setBusy(false);
+      return;
+    }
+
+    // action === "resolve"
+    if (res.report && res.narration) {
+      setCalcDisplay(res.narration.calcDisplay);
+      setReport(res.report);
+      setPoliteDraft(res.report.politeStep1Message);
+
+      advanceScene("law", true);
+      setCaptions((prev) => [...prev, { who: "h", text: res.narration!.checkingText }]);
+      speakText(res.narration.checkingText, lang);
+      await sleep(1300);
+      if (!ok()) return;
+
+      setCaptions((prev) => [...prev, { who: "h", text: res.narration!.lawText }]);
+      speakText(res.narration.lawText, lang);
+      await sleep(2200);
+      if (!ok()) return;
+
+      advanceScene("calc", true);
+      setCaptions((prev) => [...prev, { who: "h", text: res.narration!.calcText }]);
+      speakText(res.narration.calcText, lang);
+      await sleep(2000);
+      if (!ok()) return;
+
+      advanceScene("write", true);
+      setRepReady(false);
+      setRevealedBlocks(0);
+      setRepOpen(true);
+      setCaptions((prev) => [...prev, { who: "h", text: res.narration!.writingText }]);
+      speakText(res.narration.writingText, lang);
+
+      for (let b = 1; b <= 6; b++) {
+        await sleep(420);
+        if (!ok()) return;
+        setRevealedBlocks(b);
+      }
+
+      setRepReady(true);
+      advanceScene("confirm", false);
+      setCaptions((prev) => [...prev, { who: "h", text: res.narration!.doneText }]);
+      speakText(res.narration.doneText, lang);
+      setHistory([...nextHistory, { role: "assistant", text: res.narration.doneText }]);
+    }
+
+    setBusy(false);
+  }
+
+  function handleMicClick() {
+    if (typeof window === "undefined") return;
+    if (recRef.current) {
+      try {
+        recRef.current.stop();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SR) {
+      showToast(t.micNo);
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.lang = lang === "ms" ? "ms-MY" : "en-MY";
+      rec.interimResults = true;
+      let latest = "";
+      rec.onresult = (ev) => {
+        let s = "";
+        for (let i = 0; i < ev.results.length; i++) {
+          s += ev.results[i][0].transcript;
+        }
+        latest = s;
+        setInputVal(s);
+      };
+      rec.onerror = () => {
+        showToast(t.micNo);
+      };
+      rec.onend = () => {
+        setRecording(false);
+        recRef.current = null;
+        if (latest.trim()) {
+          submitUserMessage(latest.trim());
+        }
+      };
+      recRef.current = rec;
+      setRecording(true);
+      advanceScene("listen", true);
+      rec.start();
+    } catch {
+      recRef.current = null;
+      setRecording(false);
+      showToast(t.micNo);
+    }
+  }
+
+  function extractEditableReportText(): string {
+    if (repTab === "polite") return politeDraft;
+    if (paperRef.current) {
+      return paperRef.current.innerText.replace(/\n{3,}/g, "\n\n").trim();
+    }
+    if (!report) return "";
+    return `${report.subject}\n\n${report.detailsParagraphs.join("\n\n")}`;
+  }
+
+  async function executeModalSend() {
+    if (!report || !modalAction) return;
+    const textBody = extractEditableReportText();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(textBody);
+      }
+    } catch {
+      // Clipboard may require HTTPS/focus; open target link anyway
+    }
+
+    if (modalAction === "gmail") {
+      const to = encodeURIComponent(report.emailTo || "");
+      const su = encodeURIComponent(report.subject);
+      const body = encodeURIComponent(textBody);
+      window.open(
+        `https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${su}&body=${body}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      setActionResult(t.sentGmail);
+    } else if (modalAction === "wa") {
+      window.open(
+        `https://wa.me/?text=${encodeURIComponent(politeDraft)}`,
+        "_blank",
+        "noopener,noreferrer"
+      );
+      setActionResult(t.sentWa);
+    } else if (modalAction === "portal") {
+      window.open(report.officialUrl, "_blank", "noopener,noreferrer");
+      setActionResult(t.sentPortal);
+    }
+    setModalAction(null);
+  }
+
+  const lawBookText = report?.lawBookLabel ?? "Akta Kerja 1955";
+
+  return (
+    <div
+      className={`vs-app${sideOpen ? "" : " noside"}${repOpen ? " rep-on" : ""}`}
+    >
+      <header className="vs-top">
+        <button
+          type="button"
+          className="vs-tbtn"
+          aria-pressed={sideOpen}
+          onClick={() => setSideOpen((v) => !v)}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          >
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          <span>{t.steps}</span>
+        </button>
+
+        <div className="vs-brand">
+          <i>H</i>
+          Hakku <small>{t.tag}</small>
+        </div>
+
+        <span
+          className={`vs-ai-badge${activeExecMode === "live" ? " live" : ""}`}
+          title="AI & statutory mode"
+        >
+          <span className="vs-ai-dot" aria-hidden="true" />
+          <span>{activeExecMode === "live" ? t.liveAi : t.demoAi}</span>
+        </span>
+
+        <button
+          type="button"
+          className="vs-tbtn"
+          aria-pressed={voiceOn}
+          onClick={() => {
+            const next = !voiceOn;
+            setVoiceOn(next);
+            if (!next && typeof window !== "undefined" && "speechSynthesis" in window) {
+              try {
+                window.speechSynthesis.cancel();
+              } catch {
+                // ignore
+              }
+            }
+          }}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M4 9v6h4l5 4V5L8 9z" />
+            <path d="M16 9a4 4 0 0 1 0 6" />
+          </svg>
+          <span>{t.voice}</span>
+        </button>
+
+        <button
+          type="button"
+          className="vs-tbtn"
+          aria-pressed={repOpen}
+          onClick={() => setRepOpen((v) => !v)}
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+          >
+            <path d="M6 3h9l4 4v14H6z" />
+            <path d="M9 12h7M9 16h7" />
+          </svg>
+          <span>{t.report}</span>
+        </button>
+
+        <div className="vs-lang" role="group" aria-label="Language">
+          <button
+            type="button"
+            aria-pressed={lang === "en"}
+            onClick={() => switchLanguage("en")}
+          >
+            EN
+          </button>
+          <button
+            type="button"
+            aria-pressed={lang === "ms"}
+            onClick={() => switchLanguage("ms")}
+          >
+            BM
+          </button>
+        </div>
+      </header>
+
+      <div className="vs-main">
+        <nav className="vs-side" aria-label={t.sideH}>
+          <h2>{t.sideH}</h2>
+          <p className="vs-hint">{t.sideHint}</p>
+          <div>
+            {STEP_KEYS.map((k, i) => (
+              <button
+                key={k}
+                type="button"
+                className={`vs-step${k === sceneState ? " cur" : ""}${
+                  i < reachedIdx && k !== sceneState ? " done" : ""
+                }`}
+                onClick={() => {
+                  setSceneState(k);
+                  if (typeof window !== "undefined" && window.innerWidth <= 900) {
+                    setSideOpen(false);
+                  }
+                }}
+              >
+                <span className="vs-dot">
+                  {i < reachedIdx && k !== sceneState ? "✓" : i + 1}
+                </span>
+                {t.st[k]}
+              </button>
+            ))}
+          </div>
+
+          <div className="vs-side-links">
+            <button
+              type="button"
+              className="vs-newc"
+              onClick={() => resetCase(lang)}
+            >
+              {t.newc}
+            </button>
+            <div className="vs-quicklinks">
+              <Link href="/tanya">/tanya</Link>
+              <Link href="/lapor">/lapor</Link>
+              <Link href="/classic">/classic</Link>
+            </div>
+          </div>
+        </nav>
+
+        <section className="vs-stage">
+          <div
+            className={`vs-scene${talking ? " talk" : ""}`}
+            data-s={sceneState}
+          >
+            <svg
+              viewBox="0 0 900 340"
+              preserveAspectRatio="xMidYMax slice"
+              role="img"
+              aria-label="The Hakku virtual staff helper at a desk"
+            >
+              <defs>
+                <linearGradient id="vsWall" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor="#f3f7ff" />
+                  <stop offset="1" stopColor="#dbe7ff" />
+                </linearGradient>
+              </defs>
+              <rect width="900" height="340" fill="url(#vsWall)" />
+              <rect
+                x="680"
+                y="34"
+                width="150"
+                height="96"
+                rx="12"
+                fill="#fff"
+                stroke="#bcd0f7"
+                strokeWidth="3"
+              />
+              <line
+                x1="755"
+                y1="34"
+                x2="755"
+                y2="130"
+                stroke="#bcd0f7"
+                strokeWidth="3"
+              />
+              <line
+                x1="680"
+                y1="82"
+                x2="830"
+                y2="82"
+                stroke="#bcd0f7"
+                strokeWidth="3"
+              />
+              <rect
+                x="70"
+                y="44"
+                width="160"
+                height="72"
+                rx="12"
+                fill="#fff"
+                stroke="#bcd0f7"
+                strokeWidth="3"
+              />
+              <text
+                x="150"
+                y="74"
+                textAnchor="middle"
+                fontSize="16"
+                fontWeight="800"
+                fill="#1f4fd8"
+              >
+                Hakku
+              </text>
+              <text
+                x="150"
+                y="96"
+                textAnchor="middle"
+                fontSize="11"
+                fill="#4f5f85"
+              >
+                {t.sign}
+              </text>
+              <path
+                d="M386 300 Q386 196 450 192 Q514 196 514 300 Z"
+                fill="#1f4fd8"
+              />
+              <path d="M430 196 L450 226 L470 196" fill="#fff" />
+              <rect x="466" y="236" width="36" height="22" rx="5" fill="#fff" />
+              <text
+                x="484"
+                y="251"
+                textAnchor="middle"
+                fontSize="9"
+                fontWeight="800"
+                fill="#1f4fd8"
+              >
+                Hakku
+              </text>
+              <g id="vs-head">
+                <rect x="440" y="168" width="20" height="26" fill="#c98b5f" />
+                <circle cx="450" cy="134" r="42" fill="#e0a678" />
+                <path
+                  d="M408 128 Q412 86 452 90 Q490 90 492 128 Q480 108 452 110 Q428 110 408 128Z"
+                  fill="#0a1b45"
+                />
+                <g id="vs-blink">
+                  <circle cx="435" cy="136" r="4.5" fill="#0a1b45" />
+                  <circle cx="465" cy="136" r="4.5" fill="#0a1b45" />
+                </g>
+                <path
+                  id="vs-smile"
+                  d="M438 154 Q450 162 462 154"
+                  fill="none"
+                  stroke="#0a1b45"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+                <ellipse id="vs-mo" cx="450" cy="156" rx="8" ry="6" fill="#0a1b45" />
+              </g>
+              <rect x="0" y="262" width="900" height="78" fill="#1f4fd8" />
+              <rect x="0" y="256" width="900" height="10" fill="#143aa8" />
+              <g className="pp p-listen">
+                <path
+                  className="wave"
+                  d="M502 122 q10 13 0 26 M514 114 q16 21 0 42"
+                  fill="none"
+                  stroke="#1f4fd8"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+              </g>
+              <g className="pp p-ask">
+                <circle cx="512" cy="88" r="18" fill="#1f4fd8" />
+                <text
+                  x="512"
+                  y="95"
+                  textAnchor="middle"
+                  fontSize="20"
+                  fontWeight="800"
+                  fill="#fff"
+                >
+                  ?
+                </text>
+              </g>
+              <g className="pp p-law">
+                <path
+                  d="M340 258 L386 250 L432 258 L432 234 L386 226 L340 234Z"
+                  fill="#fff"
+                  stroke="#0a1b45"
+                  strokeWidth="2.5"
+                />
+                <line
+                  x1="386"
+                  y1="226"
+                  x2="386"
+                  y2="250"
+                  stroke="#0a1b45"
+                  strokeWidth="2.5"
+                />
+                <path
+                  id="vs-page"
+                  d="M386 226 L428 234 L428 254 L386 248Z"
+                  fill="#dbe7ff"
+                  stroke="#0a1b45"
+                  strokeWidth="2"
+                />
+                <rect x="316" y="198" width="140" height="20" rx="10" fill="#fff" />
+                <text
+                  x="386"
+                  y="212"
+                  textAnchor="middle"
+                  fontSize="10.5"
+                  fontWeight="700"
+                  fill="#1f4fd8"
+                >
+                  {lawBookText}
+                </text>
+              </g>
+              <g className="pp p-calc">
+                <rect x="344" y="210" width="76" height="48" rx="7" fill="#0a1b45" />
+                <rect x="350" y="216" width="64" height="14" rx="3" fill="#dbe7ff" />
+                <text
+                  x="410"
+                  y="227"
+                  textAnchor="end"
+                  fontSize="8.5"
+                  fontWeight="800"
+                  fill="#0a1b45"
+                >
+                  {calcDisplay}
+                </text>
+                <g fill="#6d93ff">
+                  <rect x="354" y="236" width="9" height="6" rx="1" />
+                  <rect x="368" y="236" width="9" height="6" rx="1" />
+                  <rect x="382" y="236" width="9" height="6" rx="1" />
+                  <rect x="396" y="236" width="9" height="6" rx="1" />
+                  <rect x="354" y="246" width="9" height="6" rx="1" />
+                  <rect x="368" y="246" width="9" height="6" rx="1" />
+                  <rect x="382" y="246" width="9" height="6" rx="1" />
+                  <rect x="396" y="246" width="9" height="6" rx="1" />
+                </g>
+              </g>
+              <g className="pp p-write">
+                <path
+                  d="M352 258 L444 258 L454 232 L362 232Z"
+                  fill="#fff"
+                  stroke="#0a1b45"
+                  strokeWidth="2"
+                />
+                <line
+                  className="ink"
+                  x1="370"
+                  y1="242"
+                  x2="430"
+                  y2="242"
+                  stroke="#1f4fd8"
+                  strokeWidth="2.5"
+                />
+                <line
+                  className="ink"
+                  x1="366"
+                  y1="250"
+                  x2="420"
+                  y2="250"
+                  stroke="#1f4fd8"
+                  strokeWidth="2.5"
+                />
+                <g id="vs-pen">
+                  <line
+                    x1="440"
+                    y1="252"
+                    x2="458"
+                    y2="218"
+                    stroke="#0a1b45"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                  />
+                </g>
+              </g>
+              <g className="pp p-confirm">
+                <rect
+                  x="522"
+                  y="94"
+                  width="128"
+                  height="146"
+                  rx="10"
+                  fill="#fff"
+                  stroke="#bcd0f7"
+                  strokeWidth="2.5"
+                />
+                <text
+                  x="586"
+                  y="118"
+                  textAnchor="middle"
+                  fontSize="12"
+                  fontWeight="800"
+                  fill="#0a1b45"
+                >
+                  Laporan Aduan
+                </text>
+                <line
+                  x1="538"
+                  y1="132"
+                  x2="634"
+                  y2="132"
+                  stroke="#dbe7ff"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="538"
+                  y1="146"
+                  x2="620"
+                  y2="146"
+                  stroke="#dbe7ff"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="538"
+                  y1="160"
+                  x2="628"
+                  y2="160"
+                  stroke="#dbe7ff"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                />
+                <rect x="538" y="178" width="96" height="40" rx="10" fill="#1f4fd8" />
+                <text
+                  x="586"
+                  y="203"
+                  textAnchor="middle"
+                  fontSize="12"
+                  fontWeight="700"
+                  fill="#fff"
+                >
+                  {t.b3}
+                </text>
+              </g>
+              <g id="vs-arm">
+                <path
+                  d="M490 205 Q520 232 490 262"
+                  fill="none"
+                  stroke="#1f4fd8"
+                  strokeWidth="20"
+                  strokeLinecap="round"
+                />
+                <circle cx="490" cy="264" r="10" fill="#e0a678" />
+              </g>
+            </svg>
+
+            <div className={`vs-pill${working ? "" : " idle"}`}>
+              <span className="vs-dots">
+                <b />
+                <b />
+                <b />
+              </span>
+              <span>{t.pill[sceneState]}</span>
+            </div>
+
+            {scenarioLabel ? (
+              <div className="vs-scenario-tag">{scenarioLabel}</div>
+            ) : null}
+
+            <div className="vs-caps" aria-live="polite">
+              {captions.slice(-3).map((c, idx) => (
+                <div key={idx} className={`vs-cap ${c.who}`}>
+                  <b>{c.who === "h" ? "Hakku" : t.you}</b>
+                  {c.text}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {chips.length > 0 ? (
+            <div className="vs-chips">
+              {chips.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className="vs-chip"
+                  disabled={busy}
+                  onClick={() => submitUserMessage(c)}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
+          <form
+            className="vs-comp"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitUserMessage(inputVal);
+            }}
+          >
+            <div className="vs-box">
+              <input
+                type="text"
+                value={inputVal}
+                onChange={(e) => setInputVal(e.target.value)}
+                placeholder={t.ph}
+                aria-label="Message"
+                disabled={busy}
+              />
+              <button className="vs-send" type="submit" disabled={busy}>
+                {t.send}
+              </button>
+            </div>
+            <button
+              type="button"
+              className={`vs-mic${recording ? " on" : ""}`}
+              aria-pressed={recording}
+              aria-label="Speak"
+              onClick={handleMicClick}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              >
+                <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+                <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+              </svg>
+            </button>
+          </form>
+        </section>
+
+        <aside className="vs-rep" aria-label={t.repH}>
+          <div className="vs-rhead">
+            <h2>{t.repH}</h2>
+            <span className={`vs-badge${repReady ? " ok" : ""}`}>
+              {repReady ? t.ready : t.drafting}
+            </span>
+            <button
+              type="button"
+              className="vs-x"
+              aria-label="Close"
+              onClick={() => setRepOpen(false)}
+            >
+              ×
+            </button>
+          </div>
+
+          <div className="vs-rtabs">
+            <button
+              type="button"
+              className={`vs-rtab${repTab === "official" ? " active" : ""}`}
+              onClick={() => setRepTab("official")}
+            >
+              {t.tabOfficial}
+            </button>
+            <button
+              type="button"
+              className={`vs-rtab${repTab === "polite" ? " active" : ""}`}
+              onClick={() => setRepTab("polite")}
+            >
+              {t.tabPolite}
+            </button>
+          </div>
+
+          <div className="vs-rbody">
+            {report ? (
+              repTab === "official" ? (
+                <>
+                  <div className="vs-paper" ref={paperRef}>
+                    <h3>{report.title}</h3>
+                    <div className={`vs-blk${revealedBlocks >= 1 ? " in" : ""}`}>
+                      <dl className="vs-kv">
+                        <dt>Kepada</dt>
+                        <dd contentEditable suppressContentEditableWarning>
+                          {report.agency}
+                        </dd>
+                        <dt>Tarikh</dt>
+                        <dd contentEditable suppressContentEditableWarning>
+                          {report.dateStr}
+                        </dd>
+                        <dt>Pengadu</dt>
+                        <dd contentEditable suppressContentEditableWarning>
+                          {report.complainantPlaceholder}
+                        </dd>
+                        <dt>Pihak Berkaitan</dt>
+                        <dd contentEditable suppressContentEditableWarning>
+                          {report.counterparty}
+                        </dd>
+                      </dl>
+                    </div>
+
+                    <div className={`vs-blk${revealedBlocks >= 2 ? " in" : ""}`}>
+                      <h4>Perkara</h4>
+                      <div contentEditable suppressContentEditableWarning>
+                        {report.subject}
+                      </div>
+                    </div>
+
+                    <div className={`vs-blk${revealedBlocks >= 3 ? " in" : ""}`}>
+                      <h4>Butiran</h4>
+                      {report.detailsParagraphs.map((p, i) => (
+                        <p
+                          key={i}
+                          style={{ margin: "0 0 6px" }}
+                          contentEditable
+                          suppressContentEditableWarning
+                        >
+                          {p}
+                        </p>
+                      ))}
+                    </div>
+
+                    <div className={`vs-blk${revealedBlocks >= 4 ? " in" : ""}`}>
+                      <h4>Peruntukan Undang-Undang</h4>
+                      <ul>
+                        {report.provisions.map((pv, i) => (
+                          <li key={i} contentEditable suppressContentEditableWarning>
+                            {pv}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className={`vs-blk${revealedBlocks >= 5 ? " in" : ""}`}>
+                      <h4>Tuntutan / Anggaran</h4>
+                      <table className="vs-amt">
+                        <tbody>
+                          {report.lineItems.map((it, i) => (
+                            <tr key={i} className={it.conditional ? "cond" : ""}>
+                              <td contentEditable suppressContentEditableWarning>
+                                {it.label}
+                              </td>
+                              <td>{fmtRm(it.amountRm)}</td>
+                            </tr>
+                          ))}
+                          <tr className="total">
+                            <td>Disahkan Terhutang Sekarang</td>
+                            <td>{fmtRm(report.confirmedTotalRm)}</td>
+                          </tr>
+                          {report.conditionalTotalRm > 0 ? (
+                            <tr className="cond">
+                              <td>Mungkin Kemudian (diasingkan)</td>
+                              <td>{fmtRm(report.conditionalTotalRm)}</td>
+                            </tr>
+                          ) : null}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className={`vs-blk${revealedBlocks >= 6 ? " in" : ""}`}>
+                      <h4>Bukti Sokongan</h4>
+                      <ul>
+                        {report.evidenceChecklist.map((ev, i) => (
+                          <li key={i} contentEditable suppressContentEditableWarning>
+                            {ev}
+                          </li>
+                        ))}
+                      </ul>
+                      <h4 style={{ marginTop: 10 }}>Pengakuan</h4>
+                      <div contentEditable suppressContentEditableWarning>
+                        {report.declaration}
+                      </div>
+                    </div>
+                  </div>
+                  <p className="vs-rnote">{t.editHint}</p>
+                  <p className="vs-rnote">{t.sample}</p>
+                </>
+              ) : (
+                <div className="vs-paper">
+                  <h3>{t.tabPolite}</h3>
+                  <textarea
+                    className="vs-polite-box"
+                    value={politeDraft}
+                    onChange={(e) => setPoliteDraft(e.target.value)}
+                  />
+                  <p className="vs-rnote">{t.politeHint}</p>
+                </div>
+              )
+            ) : (
+              <p className="vs-rnote">
+                {lang === "en"
+                  ? "Describe your issue in the counter on the left — your report will appear here automatically."
+                  : "Ceritakan kes anda di kaunter sebelah kiri — laporan anda akan terpapar di sini."}
+              </p>
+            )}
+          </div>
+
+          <div className="vs-ract">
+            {repTab === "polite" ? (
+              <button
+                type="button"
+                className="wa"
+                disabled={!repReady}
+                onClick={() => {
+                  setModalChecked(false);
+                  setModalAction("wa");
+                }}
+              >
+                {t.wa}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="g"
+              disabled={!repReady}
+              onClick={() => {
+                setModalChecked(false);
+                setModalAction("gmail");
+              }}
+            >
+              {t.gmail}
+            </button>
+            <button
+              type="button"
+              className="p"
+              disabled={!repReady}
+              onClick={() => {
+                setModalChecked(false);
+                setModalAction("portal");
+              }}
+            >
+              {t.portal}
+            </button>
+            {actionResult ? <div className="vs-result">{actionResult}</div> : null}
+          </div>
+        </aside>
+      </div>
+
+      {modalAction ? (
+        <div
+          className="vs-modal"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalAction(null);
+          }}
+        >
+          <div className="vs-dlg">
+            <h3>{t.mTitle}</h3>
+            <p>
+              {modalAction === "gmail"
+                ? t.mGmail
+                : modalAction === "wa"
+                  ? t.mWa
+                  : t.mPortal}
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                checked={modalChecked}
+                onChange={(e) => setModalChecked(e.target.checked)}
+              />
+              <span>{t.mCheck}</span>
+            </label>
+            <div className="vs-row">
+              <button
+                type="button"
+                className="c"
+                onClick={() => setModalAction(null)}
+              >
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                className="ok"
+                disabled={!modalChecked}
+                onClick={executeModalSend}
+              >
+                {t.go}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      <div className={`vs-toast${toastMsg ? " show" : ""}`}>{toastMsg}</div>
+    </div>
+  );
+}
