@@ -155,7 +155,7 @@ export default function VirtualStaffApp() {
   const [working, setWorking] = useState(false);
   const [talking, setTalking] = useState(false);
   const [sideOpen, setSideOpen] = useState(true);
-  const [voiceOn, setVoiceOn] = useState(true);
+  const [voiceOn, setVoiceOn] = useState(false);
   const [repOpen, setRepOpen] = useState(false);
   const [repTab, setRepTab] = useState<"official" | "polite">("official");
   const [repReady, setRepReady] = useState(false);
