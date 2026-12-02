@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   ...(isStaticExport
     ? {
         output: "export",
+        // separate build folder so `npm run dev` (.next) can keep running
+        distDir: ".next-static",
         trailingSlash: true,
         images: {
           unoptimized: true,

@@ -7,7 +7,7 @@ const apiDir = path.join(rootDir, "src", "app", "api");
 const apiBackupDir = path.join(rootDir, ".tmp-api-backup");
 const outDir = path.join(rootDir, "out");
 const netlifyDir = path.join(rootDir, "netlify-static");
-const nextDir = path.join(rootDir, ".next");
+const nextDir = path.join(rootDir, ".next-static");
 
 function safeRemove(target) {
   if (fs.existsSync(target)) {
@@ -59,6 +59,9 @@ try {
       "/portals/kesuma /portals/kesuma/index.html 200",
       "/portals/mytax /portals/mytax/index.html 200",
       "/vision /vision/index.html 200",
+      "/classic /classic/index.html 200",
+      "/tanya /tanya/index.html 200",
+      "/lapor /lapor/index.html 200",
     ].join("\n") + "\n",
     "utf8"
   );
