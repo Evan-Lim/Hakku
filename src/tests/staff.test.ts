@@ -330,4 +330,127 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(scrubbed).toContain("[IC_REDACTED]");
     expect(scrubbed).toContain("[PHONE_REDACTED]");
   });
+
+  it("fixes all 7 bugs from the 20-scenario stress test across all 4 roles", () => {
+    // 1) W4: Worker umbrella BM chip + "KWSP tidak dicarum majikan" never hijacks Worker -> SME
+    const w4 = walkTurns(
+      [
+        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "OT tak dibayar / Gaji Minimum / Potongan slip gaji",
+        "Miri, Sarawak",
+        "4600",
+        "Pekerja manual / Pemandu lori / Kilang",
+        "Kerja Cuti Umum (3.0x)",
+        "8",
+        "0",
+        "KWSP tidak dicarum majikan",
+      ],
+      "ms"
+    );
+    expect(w4.category).toBe("worker");
+    expect(w4.subIssue).toBe("unpaid_ot_minwage");
+    expect(w4.action).toBe("resolve");
+    expect(w4.report!.confirmedTotalRm).toBeCloseTo(530.77, 2);
+    expect(w4.report!.provisions.join(" ")).toContain("Sarawak");
+
+    // 2) W5: Worker umbrella EN chip + RM7.20/hr no Role leak + "sunday" warning
+    const w5Warn = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Unpaid OT / Minimum Wage / Payslip deductions",
+      "Penang",
+      "5200",
+      "Office / Executive work",
+      "Rest Day Work (2.0x)",
+      "sunday",
+    ]);
+    expect(w5Warn.category).toBe("worker");
+    expect(w5Warn.subIssue).toBe("unpaid_ot_minwage");
+    expect(w5Warn.inputWarning).toBeTruthy();
+
+    const w3 = walkTurns([
+      "1. Part-time / hourly Worker",
+      "KL",
+      "RM7.20/hr",
+      "55",
+      "No, I choose my own hours",
+    ]);
+    expect(w3.facts.manualOrDriver).toBeUndefined();
+    expect(w3.report!.evidenceChecklist.join(" ")).not.toContain("manager");
+
+    // 3) G2 & G3: Foodpanda 5d in-window non-complaint + Lalamove "Platform found no fault" -> confirmed RM640
+    const g2 = walkTurns(
+      ["2. Rider Gig — bayaran lewat / gantung akaun", "Bayaran pendapatan lewat / hilang", "Foodpanda bayaran RM410", "5"],
+      "ms"
+    );
+    expect(g2.report!.hidePortalButton).toBe(true);
+    expect(g2.report!.isFormalComplaint).toBe(false);
+    expect(g2.report!.confirmedTotalRm).toBe(0);
+    expect(g2.report!.politeStep1Message).toContain("RM410.00");
+    expect(g2.report!.provisions.join(" ")).not.toContain("Seksyen 14");
+
+    const g3 = walkTurns([
+      "2. Gig Rider — late payout or suspension",
+      "Account suspended",
+      "Lalamove suspended 14 days",
+      "120",
+      "Platform found no fault",
+      "Paid RM200",
+    ]);
+    expect(g3.facts.inquiryOutcome).toBe("no_fault");
+    expect(g3.report!.confirmedTotalRm).toBe(640);
+    expect(g3.report!.conditionalTotalRm).toBe(0);
+    expect(g3.report!.politeStep1Message).toContain("RM640.00");
+    expect(g3.report!.provisions.join(" ")).not.toContain("Section 11");
+
+    // 4) F2 (>RM5k Civil Letter of Demand) & F4 (Upwork platform stays in freelancer)
+    const f2 = walkTurns([
+      "3. Freelancer — unpaid client invoice",
+      "Directly by the client",
+      "8500",
+      "Net 14",
+      "40",
+    ]);
+    expect(f2.report!.agency).toContain(">RM5,000");
+    expect(f2.report!.subject).not.toContain("Small Claims Order 93");
+    expect(f2.report!.detailsParagraphs[0]).toContain("Because I was hired");
+
+    const f4 = walkTurns([
+      "3. Freelancer — unpaid client invoice",
+      "Through a gig platform (Grab/Fiverr/Upwork)",
+      "Upwork RM1,250",
+      "none",
+      "19",
+    ]);
+    expect(f4.category).toBe("freelancer");
+    expect(f4.subIssue).toBe("freelance_invoice");
+    expect(f4.report!.confirmedTotalRm).toBe(1250);
+    expect(f4.report!.counterpartyLabel).toBe("Platform");
+
+    // 5) S5 (>RM3,000 check doesn't poison salary) & S2 (local payroll asks citizenship cleanly without false RM warning)
+    const s5Prompt = walkTurns([
+      "4. SME Owner — EPF/PERKESO or stamp duty",
+      "Employment Contract Stamp Duty (>RM3,000 check)",
+    ]);
+    expect(s5Prompt.facts.stampMonthlyRm).toBeUndefined();
+    const s5Done = walkTurns([
+      "4. SME Owner — EPF/PERKESO or stamp duty",
+      "Employment Contract Stamp Duty (>RM3,000 check)",
+      "2600",
+      "10",
+    ]);
+    expect(s5Done.facts.stampMonthlyRm).toBe(2600);
+    expect(s5Done.facts.signedDaysAgo).toBe(10);
+    expect(s5Done.report!.confirmedTotalRm).toBe(0);
+
+    const s2Loc = walkTurns(
+      [
+        "4. Majikan PKS — KWSP/PERKESO atau duti setem",
+        "Gaji Staf — KWSP, PERKESO & SIP (tempatan atau asing)",
+        "Warganegara Malaysia (<60)",
+      ],
+      "ms"
+    );
+    expect(s2Loc.inputWarning).toBeUndefined();
+    expect(s2Loc.subIssue).toBe("sme_payroll_local");
+  });
 });
