@@ -851,4 +851,45 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(evtDone.action).toBe("resolve");
     expect(evtDone.report!.confirmedTotalRm).toBeCloseTo(21.76, 2);
   });
+
+  it("asks how many days were worked when a part-time user replies '10 hours per day' and notes >8h/day OT", () => {
+    const askDays = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Part-time hourly rate below RM8.72/hr",
+      "Peninsular Malaysia (Act 265)",
+      "RM6/hr",
+      "10 hours per day",
+    ]);
+    expect(askDays.action).toBe("ask");
+    expect(askDays.facts.hoursPerDay).toBe(10);
+    expect(askDays.facts.hoursThisMonth).toBeUndefined();
+    expect(askDays.quickChips).toContain("3 days");
+
+    const done3Days = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Part-time hourly rate below RM8.72/hr",
+      "Peninsular Malaysia (Act 265)",
+      "RM6/hr",
+      "10 hours per day",
+      "3 days",
+      "Yes, boss sets shifts",
+    ]);
+    expect(done3Days.action).toBe("resolve");
+    expect(done3Days.facts.hoursThisMonth).toBe(30);
+    // (8.72 - 6.00) * 30 = 81.60
+    expect(done3Days.report!.confirmedTotalRm).toBeCloseTo(81.6, 2);
+    expect(done3Days.report!.detailsParagraphs.join(" ")).toContain("beyond 8 hours/day");
+
+    const oneTurnCombo = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Part-time hourly rate below RM8.72/hr",
+      "Peninsular Malaysia (Act 265)",
+      "RM6/hr",
+      "10 hours per day for 2 days",
+      "Yes, boss sets shifts",
+    ]);
+    expect(oneTurnCombo.action).toBe("resolve");
+    expect(oneTurnCombo.facts.hoursThisMonth).toBe(20);
+    expect(oneTurnCombo.report!.confirmedTotalRm).toBeCloseTo(54.4, 2);
+  });
 });

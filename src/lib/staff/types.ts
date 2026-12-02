@@ -57,6 +57,8 @@ export interface StaffCaseFacts {
   extraChecked?: boolean;
   hourlyRateRm?: number;
   hoursThisMonth?: number;
+  hoursPerDay?: number;
+  daysWorked?: number;
   partTimeScope?: "event" | "monthly";
   bossSetsShifts?: boolean;
 

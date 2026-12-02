@@ -229,6 +229,7 @@ type MissingFieldKey =
   | "location"
   | "hourlyRateRm"
   | "hoursThisMonth"
+  | "daysWorked"
   | "bossSetsShifts"
   | "basicSalaryRm"
   | "unpaidMonths"
@@ -267,6 +268,7 @@ function getMissingField(category: StaffCategory, f: StaffCaseFacts): MissingFie
 
     if (f.subIssue === "part_time_hourly") {
       if (f.hourlyRateRm === undefined) return "hourlyRateRm";
+      if (f.hoursPerDay !== undefined && f.hoursThisMonth === undefined) return "daysWorked";
       if (f.hoursThisMonth === undefined) return "hoursThisMonth";
       if (f.bossSetsShifts === undefined) return "bossSetsShifts";
       return null;
@@ -610,12 +612,41 @@ export function extractStaffFacts(
 
     // Strip "LINDUNG 24 Jam" before matching OT hours so "24 Jam" never overwrites user's OT hours!
     const tWithoutLindung = t.replace(/lindung\s*24\s*jam/gi, "");
-    const hrMatch = /(\d+(?:\.\d+)?)\s*(?:h\b|hrs?\b|hours?\b|jam\b)/i.exec(tWithoutLindung);
-    if (hrMatch) {
-      const hrs = Number(hrMatch[1]);
-      if (hrs > 0 && hrs <= 400) {
-        if (f.subIssue === "part_time_hourly") f.hoursThisMonth = hrs;
-        else f.otHours = hrs;
+    const perDayHrRe = /(\d+(?:\.\d+)?)\s*(?:h\b|hrs?\b|hours?\b|jam\b)\s*(?:\/\s*(?:day|d|hari)|(?:per|a)\s*day|sehari|daily)/i;
+    const perDayHrM = perDayHrRe.exec(tWithoutLindung);
+    const tWithoutPerDay = tWithoutLindung.replace(new RegExp(perDayHrRe.source, "gi"), "");
+
+    if (f.subIssue === "part_time_hourly") {
+      const daysM = /(\d+(?:\.\d+)?)\s*(?:days?|hari)\b/i.exec(tWithoutPerDay);
+      if (perDayHrM) {
+        const hpd = Number(perDayHrM[1]);
+        if (hpd > 0 && hpd <= 24) {
+          f.hoursPerDay = hpd;
+          if (daysM) {
+            const days = Number(daysM[1]);
+            if (days > 0 && days <= 31) {
+              f.daysWorked = days;
+              f.hoursThisMonth = round2(hpd * days);
+            }
+          }
+        }
+      } else if (currentlyMissing === "daysWorked" && daysM) {
+        const days = Number(daysM[1]);
+        if (days > 0 && days <= 31) {
+          f.daysWorked = days;
+          f.hoursThisMonth = round2((f.hoursPerDay ?? 8) * days);
+        }
+      }
+    }
+
+    if (!perDayHrM) {
+      const hrMatch = /(\d+(?:\.\d+)?)\s*(?:h\b|hrs?\b|hours?\b|jam\b)/i.exec(tWithoutLindung);
+      if (hrMatch) {
+        const hrs = Number(hrMatch[1]);
+        if (hrs > 0 && hrs <= 400) {
+          if (f.subIssue === "part_time_hourly") f.hoursThisMonth = hrs;
+          else f.otHours = hrs;
+        }
       }
     }
 
@@ -841,6 +872,15 @@ export function extractStaffFacts(
   if (countFallback !== undefined) {
     if (currentlyMissing === "hoursThisMonth" && f.hoursThisMonth === undefined && countFallback > 0 && countFallback <= 400) {
       f.hoursThisMonth = countFallback;
+    } else if (
+      currentlyMissing === "daysWorked" &&
+      f.subIssue === "part_time_hourly" &&
+      f.daysWorked === undefined &&
+      countFallback > 0 &&
+      countFallback <= 31
+    ) {
+      f.daysWorked = countFallback;
+      f.hoursThisMonth = round2((f.hoursPerDay ?? 8) * countFallback);
     } else if (currentlyMissing === "unpaidMonths" && f.unpaidMonths === undefined && countFallback >= 1 && countFallback <= 24) {
       f.unpaidMonths = countFallback;
     } else if (currentlyMissing === "otHours" && f.otHours === undefined && countFallback > 0 && countFallback <= 400) {
@@ -895,6 +935,8 @@ export function guardStaffFactsAgainstText(
     "lindungDeductedRm",
     "hourlyRateRm",
     "hoursThisMonth",
+    "hoursPerDay",
+    "daysWorked",
     "pendingPayoutRm",
     "daysSinceWorkCompleted",
     "contractPaymentDays",
@@ -1022,6 +1064,16 @@ function buildQuestionForMissing(
             : isEn
               ? ["8 hours", "16 hours", "40 hours", "80 hours"]
               : ["8 jam", "16 jam", "40 jam", "80 jam"],
+      };
+
+    case "daysWorked":
+      return {
+        replyText: isEn
+          ? `Got it — ${f.hoursPerDay} hours per day. How many days did you work in total? (I'll multiply ${f.hoursPerDay}h × days for your exact total hours.)`
+          : `Faham — ${f.hoursPerDay} jam sehari. Berapa hari kesemuanya anda bekerja? (Saya akan darabkan ${f.hoursPerDay} jam × hari untuk jumlah jam tepat.)`,
+        quickChips: isEn
+          ? ["1 day", "2 days", "3 days", "5 days", "20 days"]
+          : ["1 hari", "2 hari", "3 hari", "5 hari", "20 hari"],
       };
 
     case "bossSetsShifts":
@@ -1336,6 +1388,8 @@ function buildPlaceholderForMissing(lang: StaffLang, missing: MissingFieldKey): 
     case "hoursThisMonth":
     case "otHours":
       return isEn ? "Type exact hours (e.g. 14 hours)..." : "Taip bilangan jam tepat (cth: 14 jam)...";
+    case "daysWorked":
+      return isEn ? "Type number of days worked (e.g. 3 days)..." : "Taip bilangan hari bekerja (cth: 3 hari)...";
     case "otPaidRm":
     case "suspensionAlreadyPaidRm":
       return isEn ? "Type exact RM received (e.g. 0 or 125)..." : "Taip jumlah RM diterima (cth: 0 atau 125)...";
@@ -1396,6 +1450,10 @@ function buildInvalidInputWarning(lang: StaffLang, missing: MissingFieldKey): st
       return isEn
         ? "Please enter the total hours worked as a number (for example: 8, 12, or 40 hours) — even for a single event or shift."
         : "Sila masukkan jumlah jam bekerja dalam bentuk nombor (contoh: 8, 12, atau 40 jam) — termasuk untuk satu acara atau syif sahaja.";
+    case "daysWorked":
+      return isEn
+        ? "Please enter how many days you worked (for example: 1, 3, or 20 days)."
+        : "Sila masukkan bilangan hari anda bekerja (contoh: 1, 3, atau 20 hari).";
     case "otHours":
       return isEn
         ? "Please enter the exact number of OT hours (for example: 8 or 16 hours)."
@@ -1467,7 +1525,15 @@ export function buildCollectedSummary(
     });
   }
   if (f.hourlyRateRm !== undefined) out.push({ label: isEn ? "Hourly Rate" : "Kadar Sejam", value: `${rmText(f.hourlyRateRm)}/${isEn ? "hr" : "jam"}` });
-  if (f.hoursThisMonth !== undefined) out.push({ label: isEn ? "Hours" : "Jam", value: `${f.hoursThisMonth}${hrUnit}` });
+  if (f.hoursThisMonth !== undefined) {
+    out.push({
+      label: isEn ? "Hours" : "Jam",
+      value:
+        f.hoursPerDay !== undefined && f.daysWorked !== undefined
+          ? `${f.hoursThisMonth}${hrUnit} (${f.hoursPerDay}${hrUnit}×${f.daysWorked}${dayUnit})`
+          : `${f.hoursThisMonth}${hrUnit}`,
+    });
+  }
   if (f.bossSetsShifts !== undefined) {
     out.push({
       label: isEn ? "Shifts" : "Jadual Syif",
@@ -1815,14 +1881,22 @@ function buildReportData(
       isFormalComplaint = false;
       hidePortalButton = !pt.likelyEmployee;
     }
+    const hrsSpecEn =
+      f.hoursPerDay !== undefined && f.daysWorked !== undefined
+        ? `${hrs} hours (${f.hoursPerDay}h/day × ${f.daysWorked} ${f.daysWorked === 1 ? "day" : "days"})`
+        : `${hrs} hours`;
+    const hrsSpecBm =
+      f.hoursPerDay !== undefined && f.daysWorked !== undefined
+        ? `${hrs} jam (${f.hoursPerDay} jam/hari × ${f.daysWorked} hari)`
+        : `${hrs} jam`;
     detailsParagraphs.push(
       pt.shortfallRm === 0
         ? isEn
-          ? `1. I work for ${party} and was paid ${rmText(rate)}/hour for ${hrs} hours (${rmText(pt.paidRm)}), which meets Malaysia's statutory minimum hourly rate of ${rmText(pt.minimumHourlyRm)}/hour.`
-          : `1. Saya bekerja dengan ${party} dan dibayar ${rmText(rate)} sejam bagi ${hrs} jam (${rmText(pt.paidRm)}), yang menepati kadar minimum ${rmText(pt.minimumHourlyRm)} sejam.`
+          ? `1. I work for ${party} and was paid ${rmText(rate)}/hour for ${hrsSpecEn} (${rmText(pt.paidRm)}), which meets Malaysia's statutory minimum hourly rate of ${rmText(pt.minimumHourlyRm)}/hour.`
+          : `1. Saya bekerja dengan ${party} dan dibayar ${rmText(rate)} sejam bagi ${hrsSpecBm} (${rmText(pt.paidRm)}), yang menepati kadar minimum ${rmText(pt.minimumHourlyRm)} sejam.`
         : isEn
-          ? `1. I work for ${party} and was paid ${rmText(rate)}/hour for ${hrs} hours (${rmText(pt.paidRm)}), below Malaysia's statutory minimum hourly rate of ${rmText(pt.minimumHourlyRm)}/hour (${rmText(pt.minimumDueRm)} minimum due)${refLine}.`
-          : `1. Saya bekerja dengan ${party} dan dibayar ${rmText(rate)} sejam bagi ${hrs} jam (${rmText(pt.paidRm)}), sedangkan kadar minimum ialah ${rmText(pt.minimumHourlyRm)} sejam (${rmText(pt.minimumDueRm)} patut dibayar)${refLine}.`,
+          ? `1. I work for ${party} and was paid ${rmText(rate)}/hour for ${hrsSpecEn} (${rmText(pt.paidRm)}), below Malaysia's statutory minimum hourly rate of ${rmText(pt.minimumHourlyRm)}/hour (${rmText(pt.minimumDueRm)} minimum due)${refLine}.`
+          : `1. Saya bekerja dengan ${party} dan dibayar ${rmText(rate)} sejam bagi ${hrsSpecBm} (${rmText(pt.paidRm)}), sedangkan kadar minimum ialah ${rmText(pt.minimumHourlyRm)} sejam (${rmText(pt.minimumDueRm)} patut dibayar)${refLine}.`,
       pt.shortfallRm === 0
         ? isEn
           ? "2. Confirmed hourly wage shortfall owed today is RM0.00."
@@ -1835,6 +1909,13 @@ function buildReportData(
             isEn
               ? `3. Because the employer controls shifts and work methods, statutory EPF (~${rmText(epfFloor13)} employer share at 13% of ${rmText(epfWageBase)}) and PERKESO contributions are also required.`
               : `3. Oleh sebab majikan menetapkan syif dan cara kerja, caruman KWSP (~${rmText(epfFloor13)} syer majikan iaitu 13% daripada ${rmText(epfWageBase)}) dan PERKESO perlu dibuat.`,
+          ]
+        : []),
+      ...(f.hoursPerDay !== undefined && f.hoursPerDay > 8
+        ? [
+            isEn
+              ? `Note: Because you worked ${f.hoursPerDay} hours per day, any net working time beyond 8 hours/day (excluding unpaid meal breaks) may also qualify for 1.5× daily overtime under Malaysian labour law.`
+              : `Nota: Memandangkan anda bekerja ${f.hoursPerDay} jam sehari, masa kerja bersih melebihi 8 jam sehari (tidak termasuk rehat makan tanpa gaji) mungkin turut layak tuntutan OT harian 1.5× di bawah undang-undang buruh Malaysia.`,
           ]
         : [])
     );
