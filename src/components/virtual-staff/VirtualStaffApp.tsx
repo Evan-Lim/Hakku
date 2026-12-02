@@ -925,6 +925,47 @@ export default function VirtualStaffApp() {
                   {t.b3}
                 </text>
               </g>
+              <g className="pp p-greet">
+                <path
+                  d="M492 204 L530 212"
+                  fill="none"
+                  stroke="#1f4fd8"
+                  strokeWidth="20"
+                  strokeLinecap="round"
+                />
+                <g id="vs-wave-forearm">
+                  <path
+                    d="M530 212 L534 156"
+                    fill="none"
+                    stroke="#1f4fd8"
+                    strokeWidth="18"
+                    strokeLinecap="round"
+                  />
+                  <ellipse cx="534" cy="153" rx="7" ry="4" fill="#c98b5f" />
+                  <rect x="524" y="135" width="20" height="19" rx="8" fill="#e0a678" />
+                  <rect x="525" y="121" width="4.2" height="17" rx="2.1" fill="#e0a678" />
+                  <rect x="530.2" y="118" width="4.2" height="19" rx="2.1" fill="#e0a678" />
+                  <rect x="535.4" y="120" width="4.2" height="18" rx="2.1" fill="#e0a678" />
+                  <rect x="540.4" y="124" width="3.8" height="15" rx="1.9" fill="#e0a678" />
+                  <rect
+                    x="517"
+                    y="137"
+                    width="10"
+                    height="4.5"
+                    rx="2.2"
+                    transform="rotate(-32 522 140)"
+                    fill="#e0a678"
+                  />
+                  <path
+                    d="M551 128 Q559 138 551 148 M558 124 Q568 138 558 152"
+                    fill="none"
+                    stroke="#1f4fd8"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    opacity="0.55"
+                  />
+                </g>
+              </g>
               <g id="vs-arm">
                 <path
                   d="M490 205 Q520 232 490 262"
