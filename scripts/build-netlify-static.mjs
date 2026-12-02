@@ -42,11 +42,17 @@ try {
     },
   });
 
-  if (!fs.existsSync(outDir)) {
-    throw new Error("Next.js static export did not produce an out/ directory.");
+  // With a custom distDir, Next.js writes the static export into that folder instead of out/.
+  const exportDir = fs.existsSync(outDir)
+    ? outDir
+    : fs.existsSync(path.join(nextDir, "index.html"))
+      ? nextDir
+      : null;
+  if (!exportDir) {
+    throw new Error("Next.js static export did not produce out/ or .next-static/index.html.");
   }
 
-  fs.cpSync(outDir, netlifyDir, { recursive: true });
+  fs.cpSync(exportDir, netlifyDir, { recursive: true });
 
   // Netlify Drop redirects & clean fallback routing
   fs.writeFileSync(
