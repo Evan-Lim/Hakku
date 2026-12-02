@@ -941,4 +941,63 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(switched.facts.categoryConfirmed).toBe(true);
     expect(switched.inputWarning).toBeUndefined();
   });
+
+  it("handles 5 Chinese and 5 Manglish multi-role scenarios including '我老板' worker vs '我是老板' SME disambiguation", () => {
+    // CN-1: Worker says "我老板..." -> must classify as worker OT, NOT sme!
+    const cn1 = walkTurns(["我老板在吉隆坡没给加班费，底薪RM1800，平时加班10小时，一分没给，没有其他问题"]);
+    expect(cn1.category).toBe("worker");
+    expect(cn1.subIssue).toBe("unpaid_ot_minwage");
+    expect(cn1.action).toBe("resolve");
+    expect(cn1.report!.confirmedTotalRm).toBeCloseTo(129.81, 2);
+
+    // CN-2: Distressed Chinese worker in Kuching (Cap. 76, zero 60A)
+    const cn2 = walkTurns(["救命！我在古晋打工三年，底薪RM2500，老板拖欠两个月工资还突然炒鱿鱼没给通知"]);
+    expect(cn2.category).toBe("worker");
+    expect(cn2.subIssue).toBe("unpaid_wages_termination");
+    expect(cn2.facts.location).toBe("sarawak");
+    expect(cn2.report!.confirmedTotalRm).toBe(8750);
+    expect(cn2.report!.provisions.join(" ")).not.toContain("60A");
+
+    // CN-3 & CN-4 & CN-5: Chinese Gig, Freelancer, SME
+    const cn3 = walkTurns(["Grab外卖封号15天，日均RM100，没给原因，一分没给"]);
+    expect(cn3.category).toBe("gig_rider");
+    expect(cn3.report!.conditionalTotalRm).toBe(750);
+
+    const cn4 = walkTurns(["我接私活给直接客户做设计，发票RM4200，账期14天，交稿20天了还没付钱"]);
+    expect(cn4.category).toBe("freelancer");
+    expect(cn4.report!.confirmedTotalRm).toBe(4200);
+
+    const cn5 = walkTurns(["我是老板，店租一个月RM3000，租约2年，签了45天怎么算印花税？"]);
+    expect(cn5.category).toBe("sme");
+    expect(cn5.subIssue).toBe("sme_stamp_duty");
+    expect(cn5.report!.confirmedTotalRm).toBe(492);
+
+    // MG-2: Manglish uncertain event crew in KK Sabah (Cap. 67)
+    const mg2 = walkTurns([
+      "Legal anot bos kat KK bayar RM6/hr je for event crew, 10 hours per day",
+      "3 days",
+      "boss sets shifts lah",
+    ]);
+    expect(mg2.category).toBe("worker");
+    expect(mg2.subIssue).toBe("part_time_hourly");
+    expect(mg2.facts.location).toBe("sabah");
+    expect(mg2.action).toBe("resolve");
+    expect(mg2.report!.confirmedTotalRm).toBeCloseTo(81.6, 2);
+    expect(mg2.report!.conditionalTotalRm).toBe(37);
+    expect(mg2.report!.provisions.join(" ")).not.toContain("60A");
+
+    // MG-3 & MG-4 & MG-5: Manglish Gig, Freelancer, SME
+    const mg3 = walkTurns(["Walao ShopeeFood cashout sangkut RM320 + denda salah RM50 sudah 10 hari liao"], "ms");
+    expect(mg3.category).toBe("gig_rider");
+    expect(mg3.report!.confirmedTotalRm).toBe(370);
+
+    const mg4 = walkTurns(["Client mia for my freelance job RM3.5k, direct client Net 30, already 40 days liao"]);
+    expect(mg4.category).toBe("freelancer");
+    expect(mg4.report!.confirmedTotalRm).toBe(3500);
+
+    const mg5 = walkTurns(["Bos sini, nak kira KWSP dan PERKESO untuk staf tempatan & asing gaji RM1,800"], "ms");
+    expect(mg5.category).toBe("sme");
+    expect(mg5.subIssue).toBe("sme_payroll_mixed");
+    expect(mg5.report!.confirmedTotalRm).toBeCloseTo(589.8, 2);
+  });
 });

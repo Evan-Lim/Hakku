@@ -89,14 +89,30 @@ function dropNegatives(text: string): string {
 }
 
 function expandShorthandAmounts(text: string): string {
-  return text.replace(
-    /(?<![A-Za-z0-9-])(?:(rm\s*)|(?<![A-Za-z]))(\d+(?:\.\d{1,2})?)k\b/gi,
-    (full, _rmPrefix, numStr) => {
-      const n = Number(numStr);
-      if (!Number.isFinite(n) || n < 0.5 || n > 500) return full;
-      return `RM${Math.round(n * 1000)}`;
-    }
-  );
+  const cjkUnitNums: Record<string, string> = {
+    一: "1",
+    二: "2",
+    两: "2",
+    三: "3",
+    四: "4",
+    五: "5",
+    六: "6",
+    七: "7",
+    八: "8",
+    九: "9",
+    十: "10",
+  };
+  return text
+    .replace(/马币\s*/g, "RM")
+    .replace(/(一|二|两|三|四|五|六|七|八|九|十)\s*(?=(?:个月|年|天|个?小时|钟头|倍))/g, (_, ch) => cjkUnitNums[ch] ?? ch)
+    .replace(
+      /(?<![A-Za-z0-9-])(?:(rm\s*)|(?<![A-Za-z]))(\d+(?:\.\d{1,2})?)k\b/gi,
+      (full, _rmPrefix, numStr) => {
+        const n = Number(numStr);
+        if (!Number.isFinite(n) || n < 0.5 || n > 500) return full;
+        return `RM${Math.round(n * 1000)}`;
+      }
+    );
 }
 
 type UserTone = "distressed" | "frustrated" | "uncertain" | "neutral";
@@ -104,21 +120,21 @@ type UserTone = "distressed" | "frustrated" | "uncertain" | "neutral";
 function detectUserTone(rawText: string): UserTone {
   const t = rawText.toLowerCase();
   if (
-    /(panic|panicking|desperate|scared|worried|crying|stressed|rent to pay|bills|urgent|emergency|tolong saya|stres|risau|bimbang|terdesak|tak tahu nak buat apa|baru kena buang|kena pecat)/i.test(
+    /(panic|panicking|desperate|scared|worried|crying|stressed|rent to pay|bills|urgent|emergency|tolong saya|stres|risau|bimbang|terdesak|tak tahu nak buat apa|baru kena buang|kena pecat|救命|帮帮我|很焦虑|压力很大|房租|急用钱|突然被炒|walao|mati lah|takut|pening kepala)/i.test(
       t
     )
   ) {
     return "distressed";
   }
   if (
-    /(\bwtf\b|stupid|ridiculous|unfair|scam|cheat(?:ing)?|nonsense|fed up|pissed|angry|furious|geram|bengang|melampau|kurang ajar|tipu|bodoh|sakit hati|gila|!!!)/i.test(
+    /(\bwtf\b|stupid|ridiculous|unfair|scam|cheat(?:ing)?|nonsense|fed up|pissed|angry|furious|geram|bengang|melampau|kurang ajar|tipu|bodoh|sakit hati|gila|!!!|太过分|骗子|无良|欺负人|气死|垃圾|坑人|\bsial\b|geram gila|melampau gila)/i.test(
       t
     )
   ) {
     return "frustrated";
   }
   if (
-    /(not sure|is this legal|is it legal|allowed to|can they|am i entitled|tak pasti|boleh ke|sah ke|betul ke|legal ke|patut ke|macam mana)/i.test(
+    /(not sure|is this legal|is it legal|allowed to|can they|am i entitled|tak pasti|boleh ke|sah ke|betul ke|legal ke|patut ke|macam mana|合不合法|合法吗|这样对吗|可以吗|不确定|请问这样|legal anot|can or not|ok anot|valid anot|boleh tak)/i.test(
       t
     )
   ) {
@@ -186,7 +202,7 @@ function toNum(s: string | undefined): number | undefined {
 }
 
 const UNPAID_WAGES_CUE_RE =
-  /(stop coming|jangan datang|fired|terminated|diberhentikan|dibuang kerja|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|without notice|tanpa notis|unpaid monthly|monthly salary|gaji tertunggak|ganti notis|months?\s+(?:of\s+)?(?:unpaid|not paid|never pay|owe[ds]?)|(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s+(?:bulan|months?).{0,30}(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar|belum dibayar)|(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar).{0,30}(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s*(?:bulan|months?))/i;
+  /(stop coming|jangan datang|fired|terminated|diberhentikan|dibuang kerja|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|without notice|tanpa notis|unpaid monthly|monthly salary|gaji tertunggak|ganti notis|拖欠工资|欠薪|没发工资|被炒|炒鱿鱼|被辞退|被解雇|没给通知|无通知|叫我不用来|months?\s+(?:of\s+)?(?:unpaid|not paid|never pay|owe[ds]?)|(?:一|二|两|三|四|\d+)\s*个月.{0,12}(?:没发|没给|拖欠)|(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s+(?:bulan|months?).{0,30}(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar|belum dibayar)|(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar).{0,30}(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s*(?:bulan|months?))/i;
 
 /** Classify into the 4 Hakku categories + whether category was unambiguously confirmed. */
 export function classifyStaffCategory(
@@ -216,30 +232,30 @@ export function classifyStaffCategory(
     const isUmbrellaWorkerChip = /(?:or|atau)\s*(?:part[- ]?time|kerja sambilan)/i.test(t);
     const sub: StaffSubIssue | undefined = isUmbrellaWorkerChip
       ? prevFacts?.subIssue
-      : /part[- ]?time|sambilan/i.test(t)
+      : /part[- ]?time|sambilan|兼职|临时工|钟点工|时薪/i.test(t)
         ? "part_time_hourly"
-        : /ot|overtime|lebih masa|payslip|slip/i.test(t)
+        : /ot|overtime|lebih masa|payslip|slip|加班/i.test(t)
           ? "unpaid_ot_minwage"
-          : /salary|gaji|fired|notis|notice/i.test(t)
+          : /salary|gaji|fired|notis|notice|欠薪|被炒|没发工资/i.test(t)
             ? "unpaid_wages_termination"
             : prevFacts?.subIssue;
     return { category: "worker", confirmed: true, subIssue: sub };
   }
 
   if (
-    /^2\.(?!\d)|gig rider|rider gig|grab(?:food|car|express|mart)?|food ?panda|lala ?move|shopee ?food|airasia ride|maxim|p-hailing|penghantar|\brider\b/i.test(
+    /^2\.(?!\d)|gig rider|rider gig|grab(?:food|car|express|mart)?|food ?panda|lala ?move|shopee ?food|airasia ride|maxim|p-hailing|penghantar|\brider\b|外卖|骑手|送餐|跑腿|外送/i.test(
       t
     ) ||
-    (!/\b(?:invoice|invois)\b/i.test(t) &&
+    (!/\b(?:invoice|invois)\b|发票|账单/i.test(t) &&
       (/\b(?:in ?drive|goget)\b/i.test(t) ||
-        /(?:kena ban|banned|account blocked|account locked|akaun disekat|wallet frozen|cashout sangkut|duit sangkut)/i.test(t) ||
+        /(?:kena ban|banned|account blocked|account locked|akaun disekat|wallet frozen|cashout sangkut|duit sangkut|封号|停权|提现失败|没到账)/i.test(t) ||
         /(?:suspend\w*|gantung|digantung).{0,32}(?:day|hari|per day|sehari|average|purata)/i.test(t)))
   ) {
     return { category: "gig_rider", confirmed: true, subIssue: "gig_payout_suspension" };
   }
 
   if (
-    /^3\.(?!\d)|freelancer|pekerja bebas|client invoice|invois klien|invois pelanggan|\binvoice\b|\binvois\b|\bklien\b|\bclient\b|client ghosted|client mia|klien senyap|klien lari|klien tak bayar|customer didn't pay|customer never pay|freelance job|buat projek|design job|video edit|website project/i.test(
+    /^3\.(?!\d)|freelancer|pekerja bebas|client invoice|invois klien|invois pelanggan|\binvoice\b|\binvois\b|\bklien\b|\bclient\b|client ghosted|client mia|klien senyap|klien lari|klien tak bayar|customer didn't pay|customer never pay|freelance job|buat projek|design job|video edit|website project|自由职业|自由工作者|接私活|接案|外包|设计费|尾款|发票|账单|甲方|客户拖欠|客户跑路|客户没付|客户不给钱/i.test(
       t
     )
   ) {
@@ -247,7 +263,7 @@ export function classifyStaffCategory(
   }
 
   if (
-    /^4\.(?!\d)|sme|business owner|pemilik pks|majikan|i'?m the boss|i am the boss|saya majikan|saya bos|my staff|staf saya|pekerja saya|hire staff|new staff|baru ambik staf|ambik pekerja|calculate epf|kira kwsp|kira perkeso|foreign worker|pekerja asing|stamp duty|duti setem|stamping fee|matikan setem|setem hasil|tenancy|sewa kedai|kedai sewa|shop lot|office rental|sewa ofis|employer|我是老板|老板|雇主|我的.*员工|外劳|外籍员工/i.test(
+    /^4\.(?!\d)|sme|business owner|pemilik pks|majikan|i'?m the boss|i am the boss|saya majikan|saya bos|my staff|staf saya|pekerja saya|hire staff|new staff|baru ambik staf|ambik pekerja|calculate epf|kira kwsp|kira perkeso|foreign worker|pekerja asing|stamp duty|duti setem|stamping fee|matikan setem|setem hasil|tenancy|sewa kedai|kedai sewa|shop lot|office rental|sewa ofis|employer|boss here|bos sini|我是老板|做老板|当老板|我开店|雇主|我的.*员工|我请的.*员工|给员工|员工公积金|发工资给|公司租约|店铺租金|店租|办公室租金|印花税|雇佣合同|雇佣合约|外劳|外籍员工/i.test(
       t
     )
   ) {
@@ -255,13 +271,13 @@ export function classifyStaffCategory(
     const hasPayrollChoicePrompt = /(?:local or foreign|tempatan atau asing)/i.test(t);
     const sub: StaffSubIssue | undefined = isUmbrellaSmeChip
       ? prevFacts?.subIssue
-      : /(stamp|setem|lease|tenancy|sewa|contract|kontrak)/i.test(t)
+      : /(stamp|setem|lease|tenancy|sewa|contract|kontrak|租约|店租|租金|办公室|印花税|雇佣合同|雇佣合约)/i.test(t)
         ? "sme_stamp_duty"
-        : /(both local & foreign|mixed|kedua-dua|tempatan & asing)/i.test(t) && !hasPayrollChoicePrompt
+        : /(both local & foreign|mixed|kedua-dua|tempatan & asing|本地和外劳|本地和外籍|都有)/i.test(t) && !hasPayrollChoicePrompt
           ? "sme_payroll_mixed"
           : /(foreign worker|pekerja asing|外劳|外籍)/i.test(t) && !hasPayrollChoicePrompt
             ? "sme_payroll_foreign"
-            : /(malaysian citizen|local staff|warganegara)/i.test(t) && !hasPayrollChoicePrompt
+            : /(malaysian citizen|local staff|warganegara|本地员工|本地人)/i.test(t) && !hasPayrollChoicePrompt
               ? "sme_payroll_local"
               : prevFacts?.subIssue;
     return { category: "sme", confirmed: true, subIssue: sub };
@@ -277,13 +293,13 @@ export function classifyStaffCategory(
     return { category: "worker", confirmed: false, subIssue: "unpaid_ot_minwage" };
   }
 
-  // Rich worker descriptions clearly written from a worker perspective
+  // Rich worker descriptions clearly written from a worker perspective (including Chinese "我老板..."/"加班费"/"欠薪"!)
   if (
-    /(my boss|bos saya|i haven't been paid|i worked|i work at|kerja kat|my basic|saya (?:bekerja|kerja)|gaji saya|gaji pokok|gaji asas|slip gaji|part[- ]?time|sambilan|sejam|per hour|boss sets shifts|bos tetap syif|diberhentikan|dibuang kerja|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|bos suruh berhenti|tak payah datang|tahan gaji|hold my salary|delay gaji|gaji lambat|belum masuk gaji|never pay ot|no ot pay|takde ot|underpaid|gaji bawah 1700|potong gaji|cut my pay|stop coming|jangan datang|tanpa notis|without notice)/i.test(
+    /(my boss|bos saya|i haven't been paid|i worked|i work at|kerja kat|my basic|saya (?:bekerja|kerja)|gaji saya|gaji pokok|gaji asas|slip gaji|part[- ]?time|sambilan|sejam|per hour|rm\s?\d+(?:\.\d{1,2})?\s*\/\s*(?:hr|hour|jam)|event crew|boss sets shifts|bos tetap syif|diberhentikan|dibuang kerja|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|bos suruh berhenti|tak payah datang|tahan gaji|hold my salary|delay gaji|gaji lambat|belum masuk gaji|never pay ot|no ot pay|takde ot|underpaid|gaji bawah 1700|potong gaji|cut my pay|stop coming|jangan datang|tanpa notis|without notice|我老板|老板欠|老板没给|老板不给|老板炒|老板拖欠|被炒|炒鱿鱼|被辞退|被解雇|没给通知|加班费|加班|超时工作|拖欠工资|欠薪|没发工资|最低薪金|最低工资|兼职|临时工|钟点工|时薪|每小时|底薪|月薪|没交公积金)/i.test(
       t
     )
   ) {
-    const sub: StaffSubIssue = /(part[- ]?time|sambilan|sejam|per hour|\/\s?(hr|hour|jam))/i.test(t)
+    const sub: StaffSubIssue = /(part[- ]?time|sambilan|sejam|per hour|\/\s?(hr|hour|jam)|event crew|兼职|临时工|钟点工|时薪|每小时|一小时)/i.test(t)
       ? "part_time_hourly"
       : UNPAID_WAGES_CUE_RE.test(t)
         ? "unpaid_wages_termination"
@@ -511,15 +527,22 @@ export function extractStaffFacts(
   // Which field are we currently expecting if user gives a short reply?
   const currentlyMissing = getMissingField(category, f);
 
-  // Location detection (all major Peninsular + East Malaysia cities & states)
-  if (/\b(sabah|kota kinabalu|sandakan|tawau|lahad datu|labuan|kudat|semporna|keningau|beaufort|ranau|papar|\bkk\b)\b/i.test(lower)) {
+  // Location detection (all major Peninsular + East Malaysia cities & states, including Chinese city names)
+  if (
+    /\b(sabah|kota kinabalu|sandakan|tawau|lahad datu|labuan|kudat|semporna|keningau|beaufort|ranau|papar|\bkk\b)\b/i.test(lower) ||
+    /(沙巴|亚庇|山打根|斗湖|纳闽)/.test(lower)
+  ) {
     f.location = "sabah";
-  } else if (/\b(sarawak|kuching|miri|sibu|bintulu|limbang|kapit|sarikei|sri aman|kota samarahan|serian|mukah)\b/i.test(lower)) {
+  } else if (
+    /\b(sarawak|kuching|miri|sibu|bintulu|limbang|kapit|sarikei|sri aman|kota samarahan|serian|mukah)\b/i.test(lower) ||
+    /(砂拉越|沙捞越|古晋|美里|诗巫|民都鲁)/.test(lower)
+  ) {
     f.location = "sarawak";
   } else if (
     /\b(peninsular|semenanjung|west malaysia|kl|kuala lumpur|selangor|penang|pulau pinang|butterworth|georgetown|johor|johor bahru|\bjb\b|pasir gudang|batu pahat|muar|kluang|kulai|shah alam|subang|petaling jaya|\bpj\b|klang|rawang|kajang|puchong|cheras|ampang|damansara|bangi|nilai|ipoh|perak|taiping|teluk intan|melaka|seremban|negeri sembilan|port dickson|kuantan|pahang|temerloh|bentong|kedah|alor setar|sungai petani|kulim|langkawi|perlis|kangar|kelantan|kota bharu|terengganu|kuala terengganu|kemaman|putrajaya|cyberjaya|act 265|akta 265)\b/i.test(
       lower
-    )
+    ) ||
+    /(西马|半岛|吉隆坡|雪兰莪|雪州|槟城|柔佛|新山|马六甲|怡保|霹雳|芙蓉|森美兰|关丹|彭亨|吉打|亚罗士打|吉兰丹|登嘉楼|布城|巴生|八打灵|梳邦|蒲种|甲洞|蕉赖)/.test(lower)
   ) {
     f.location = "peninsular";
   }
@@ -544,41 +567,41 @@ export function extractStaffFacts(
   if (category === "worker") {
     const isUmbrellaWorkerChip = /(?:^1\.(?!\d)|worker|pekerja).*(?:or|atau)\s*(?:part[- ]?time|kerja sambilan)/i.test(lower);
     if (!isUmbrellaWorkerChip) {
-      if (/(part[- ]?time|sambilan|hourly|sejam)/i.test(lower)) {
+      if (/(part[- ]?time|sambilan|hourly|sejam|\/\s?(?:hr|hour|jam)|event crew|兼职|临时工|钟点工|时薪|每小时|一小时)/i.test(lower)) {
         f.subIssue = "part_time_hourly";
         f.employmentType = "part_time";
       } else if (UNPAID_WAGES_CUE_RE.test(lower)) {
         f.subIssue = "unpaid_wages_termination";
         f.employmentType = "full_time";
-      } else if (/(unpaid ot|payslip|slip gaji|full[- ]?time|kerj[ae] lebih masa|\bot\b)/i.test(lower)) {
+      } else if (/(unpaid ot|payslip|slip gaji|full[- ]?time|kerj[ae] lebih masa|\bot\b|加班|超时|最低薪金|最低工资)/i.test(lower)) {
         f.subIssue = "unpaid_ot_minwage";
         f.employmentType = "full_time";
       }
     }
 
     // Termination without notice (supports custom yes/no replies & tenure years)
-    const yesRe = /^(?:yes|ya|yep|yeah|betul|correct|true|fired)$/i;
-    const noRe = /^(?:0|no|tidak|tak|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|none|nothing|zero|that'?s all|done|ok|okay)$/i;
+    const yesRe = /^(?:yes|ya|yep|yeah|betul|correct|true|fired|是|对|被炒|没通知)$/i;
+    const noRe = /^(?:0|no|tidak|tak|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|none|nothing|zero|that'?s all|done|ok|okay|没有|不是|还在做)$/i;
     const isUmbrellaUnpaidOrTerm =
       /(unpaid.*salary|monthly salary|gaji.*tertunggak|gaji belum dibayar).*(?:\/|\bor\b|\batau\b).*(?:fired|terminat\w*|diberhentikan|dibuang kerja|without notice|tanpa notis)/i.test(
         lower
       );
 
     if (f.subIssue === "unpaid_wages_termination") {
-      if (/(?:under|less than|kurang|<)\s*2\s*(?:years?|yrs?|tahun)/i.test(lower)) {
+      if (/(?:under|less than|kurang|<)\s*2\s*(?:years?|yrs?|tahun)/i.test(lower) || /(?:不到|少于)\s*2\s*年/.test(lower)) {
         f.yearsOfService = 1;
         f.noticeWeeks = 4;
-      } else if (/(?:2\s*(?:to|until|hingga|-|–)\s*(?:under\s*)?5|2\s*hingga\s*(?:bawah\s*)?5)/i.test(lower)) {
+      } else if (/(?:2\s*(?:to|until|hingga|-|–)\s*(?:under\s*)?5|2\s*hingga\s*(?:bawah\s*)?5)/i.test(lower) || /2\s*(?:到|至)\s*5\s*年/.test(lower)) {
         f.yearsOfService = 2;
         f.noticeWeeks = 6;
-      } else if (/(?:5\+|5\s*(?:years?|yrs?|tahun)\s*(?:or more|and above|\+|atau lebih)|>=\s*5)/i.test(lower)) {
+      } else if (/(?:5\+|5\s*(?:years?|yrs?|tahun)\s*(?:or more|and above|\+|atau lebih)|>=\s*5)/i.test(lower) || /5\s*年(?:以上|或更多)/.test(lower)) {
         f.yearsOfService = 5;
         f.noticeWeeks = 8;
       } else {
-        const yrSrvM = /(\d+(?:\.\d+)?)\s*(?:years?|yrs?|tahun|thn)\b/i.exec(lower);
+        const yrSrvM = /(\d+(?:\.\d+)?)\s*(?:years?|yrs?|tahun|thn|年)/i.exec(lower);
         const moSrvM =
           currentlyMissing === "yearsOfService"
-            ? /(\d+(?:\.\d+)?)\s*(?:months?|mos?|bulan|bln)\b/i.exec(lower)
+            ? /(\d+(?:\.\d+)?)\s*(?:months?|mos?|bulan|bln|个月)/i.exec(lower)
             : null;
         if (yrSrvM) {
           const yrs = Number(yrSrvM[1]);
@@ -601,13 +624,13 @@ export function extractStaffFacts(
     }
 
     if (
-      /(still employed|still working|not fired|masih bekerja|belum diberhentikan|no, still)/i.test(lower) ||
+      /(still employed|still working|not fired|masih bekerja|belum diberhentikan|no, still|还在做|没被炒|还在上班|仍在职)/i.test(lower) ||
       (currentlyMissing === "terminatedWithoutNotice" && noRe.test(lower))
     ) {
       f.terminatedWithoutNotice = false;
     } else if (
       !isUmbrellaUnpaidOrTerm &&
-      (/(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|suruh berhenti|tak payah datang|halau|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(
+      (/(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|suruh berhenti|tak payah datang|halau|tanpa notis|without notice|yes, fired|ya, diberhentikan|被炒|炒鱿鱼|被辞退|被解雇|叫我不用来|无通知|没给通知)/i.test(
         lower
       ) ||
         (currentlyMissing === "terminatedWithoutNotice" && yesRe.test(lower)))
@@ -620,10 +643,10 @@ export function extractStaffFacts(
 
     // Manual / driver vs office role (>RM4,000 gate — only for full-time OT, never part-time /hr rate!)
     if (f.subIssue !== "part_time_hourly") {
-      if (/(driver|pemandu|lorry|lori|truck|manual|operator|kilang|factory|warehouse|gudang|cleaner|security guard|technician|mechanic|mekanik|chef|cook|courier|packer|construction)/i.test(lower)) {
+      if (/(driver|pemandu|lorry|lori|truck|manual|operator|kilang|factory|warehouse|gudang|cleaner|security guard|technician|mechanic|mekanik|chef|cook|courier|packer|construction|司机|罗里|工厂|技工|保安|厨师|搬运|仓管|电工|维修|送货)/i.test(lower)) {
         f.manualOrDriver = true;
       } else if (
-        /(office|pejabat|executive|eksekutif|manager|pengurus|admin|pentadbir|pembantu tadbir|accountant|akauntan|akaun|auditor|juruaudit|finance|kewangan|engineer|jurutera|designer|pereka|clerk|kerani|sales|jualan|marketing|pemasaran|teacher|guru|cikgu|pensyarah|lecturer|pegawai|officer|supervisor|penyelia|coordinator|penyelaras|analyst|penganalisis|consultant|perunding|secretary|setiausaha|programmer|developer|cashier|juruwang|(?<!\/)\bhr\b|\bit\b|non-manual|bukan manual)/i.test(
+        /(office|pejabat|executive|eksekutif|manager|pengurus|admin|pentadbir|pembantu tadbir|accountant|akauntan|akaun|auditor|juruaudit|finance|kewangan|engineer|jurutera|designer|pereka|clerk|kerani|sales|jualan|marketing|pemasaran|teacher|guru|cikgu|pensyarah|lecturer|pegawai|officer|supervisor|penyelia|coordinator|penyelaras|analyst|penganalisis|consultant|perunding|secretary|setiausaha|programmer|developer|cashier|juruwang|(?<!\/)\bhr\b|\bit\b|non-manual|bukan manual|会计|文员|行政|经理|主管|工程师|设计|销售|老师|人事|办公室|白领)/i.test(
           lower
         )
       ) {
@@ -631,24 +654,24 @@ export function extractStaffFacts(
       }
 
       // OT Type (supports free-text like "weekday", "sunday", "cuti", etc.)
-      if (/(public holiday|cuti umum|\bph\b|\bholiday\b|\bcuti\b|3\.0x|3x)/i.test(lower)) {
+      if (/(public holiday|cuti umum|\bph\b|\bholiday\b|\bcuti\b|3\.0x|3x|公共假期|公假|红日子|3\.?0?倍)/i.test(lower)) {
         f.otType = "ph";
-      } else if (/(rest day|hari rehat|off day|sunday|ahad|\brest\b|2\.0x|2x)/i.test(lower)) {
+      } else if (/(rest day|hari rehat|off day|sunday|ahad|\brest\b|2\.0x|2x|休息日|周日|礼拜天|2\.?0?倍)/i.test(lower)) {
         f.otType = "rest";
-      } else if (/(normal\s*(?:work)?day|hari biasa|weekday|\bnormal\b|\bbiasa\b|1\.5x)/i.test(lower)) {
+      } else if (/(normal\s*(?:work)?day|hari biasa|weekday|\bnormal\b|\bbiasa\b|1\.5x|平时|工作日|正常加班|1\.5倍)/i.test(lower)) {
         f.otType = "normal";
       }
     }
 
     // Boss sets shifts (part-time)
-    if (/(boss sets shifts|bos tetap syif|bos atur syif|yes, boss sets|ya, bos)/i.test(lower) || (currentlyMissing === "bossSetsShifts" && yesRe.test(lower))) {
+    if (/(boss sets shifts|bos tetap syif|bos atur syif|yes, boss sets|ya, bos|老板排班|老板安排|固定班|规定时间)/i.test(lower) || (currentlyMissing === "bossSetsShifts" && yesRe.test(lower))) {
       f.bossSetsShifts = true;
-    } else if (/(choose my own|pilih masa sendiri|no, i choose|tidak, sendiri)/i.test(lower) || (currentlyMissing === "bossSetsShifts" && noRe.test(lower))) {
+    } else if (/(choose my own|pilih masa sendiri|no, i choose|tidak, sendiri|自己选时间|自由排班)/i.test(lower) || (currentlyMissing === "bossSetsShifts" && noRe.test(lower))) {
       f.bossSetsShifts = false;
     }
 
     // Extra payslip checks (LINDUNG 24 Jam opt-out, missing EPF, & unpaid allowance)
-    if (/(no,\s*just (?:the )?ot|just (?:the )?ot check|tiada,\s*ot sahaja|none|tiada isu lain)/i.test(lower) || (currentlyMissing === "extraChecked" && noRe.test(lower))) {
+    if (/(no,\s*just (?:the )?ot|just (?:the )?ot check|tiada,\s*ot sahaja|none|tiada isu lain|takde isu lain|没有其他|只有加班|没别的)/i.test(lower) || (currentlyMissing === "extraChecked" && noRe.test(lower))) {
       f.extraChecked = true;
     }
     if (/(lindung|opt-?out|tarik diri)/i.test(lower)) {
@@ -657,7 +680,7 @@ export function extractStaffFacts(
       const lm = /rm\s?(\d+(?:\.\d{1,2})?)/i.exec(lower);
       f.lindungDeductedRm = lm ? Number(lm[1]) : 15.4;
     }
-    if (/(epf|kwsp|missing epf|tiada kwsp|caruman)/i.test(lower)) {
+    if (/(epf|kwsp|missing epf|tiada kwsp|caruman|公积金没交|没交公积金)/i.test(lower)) {
       f.epfNotDeducted = true;
       f.extraChecked = true;
     }
@@ -677,12 +700,14 @@ export function extractStaffFacts(
       /(?:below|under|bawah|di bawah|minimum(?:\s+rate)?(?:\s+of)?|<|<=)\s*rm\s?8\.72(?:\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam))?/gi,
       ""
     );
-    const rateM = /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam)/i.exec(tNoMinWageRef);
+    const rateM =
+      /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:hr|hour|jam|小时)|per hour|an hour|sejam|每小时|一小时)/i.exec(tNoMinWageRef) ??
+      /(?:时薪|每小时)\s*(?:rm\s?)?(\d+(?:\.\d{1,2})?)/i.exec(tNoMinWageRef);
     if (rateM) f.hourlyRateRm = Number(rateM[1]);
 
     if (
       f.subIssue === "part_time_hourly" &&
-      /(event|majlis|konsert|booth|promoter|crew|banquet|roadshow|expo|fair|1 day|one day|seharian|sehari|weekend|hujung minggu|single shift|one[- ]?off|ad[- ]?hoc)/i.test(
+      /(event|majlis|konsert|booth|promoter|crew|banquet|roadshow|expo|fair|1 day|one day|seharian|sehari|weekend|hujung minggu|single shift|one[- ]?off|ad[- ]?hoc|活动|展会|兼职活动|一天)/i.test(
         lower
       )
     ) {
@@ -691,14 +716,15 @@ export function extractStaffFacts(
 
     // Strip "LINDUNG 24 Jam" before matching OT hours so "24 Jam" never overwrites user's OT hours!
     const tWithoutLindung = t.replace(/lindung\s*24\s*jam/gi, "");
-    const perDayHrRe = /(\d+(?:\.\d+)?)\s*(?:h\b|hrs?\b|hours?\b|jam\b)\s*(?:\/\s*(?:day|d|hari)|(?:per|a)\s*day|sehari|daily)/i;
+    const perDayHrRe =
+      /(?:每天\s*(\d+(?:\.\d+)?)\s*(?:个?小时|钟头)|(\d+(?:\.\d+)?)\s*(?:h\b|hrs?\b|hours?\b|jam\b|个?小时|钟头)\s*(?:\/\s*(?:day|d|hari|天)|(?:per|a)\s*day|sehari|daily|每天))/i;
     const perDayHrM = perDayHrRe.exec(tWithoutLindung);
     const tWithoutPerDay = tWithoutLindung.replace(new RegExp(perDayHrRe.source, "gi"), "");
 
     if (f.subIssue === "part_time_hourly") {
-      const daysM = /(\d+(?:\.\d+)?)\s*(?:days?|hari)\b/i.exec(tWithoutPerDay);
+      const daysM = /(\d+(?:\.\d+)?)\s*(?:days?|hari|天)/i.exec(tWithoutPerDay);
       if (perDayHrM) {
-        const hpd = Number(perDayHrM[1]);
+        const hpd = Number(perDayHrM[1] ?? perDayHrM[2]);
         if (hpd > 0 && hpd <= 24) {
           f.hoursPerDay = hpd;
           if (daysM) {
@@ -719,7 +745,7 @@ export function extractStaffFacts(
     }
 
     if (!perDayHrM) {
-      const hrMatch = /(\d+(?:\.\d+)?)\s*(?:h\b|hrs?\b|hours?\b|jam\b)/i.exec(tWithoutLindung);
+      const hrMatch = /(\d+(?:\.\d+)?)\s*(?:h\b|hrs?\b|hours?\b|jam\b|个?小时|钟头)/i.exec(tWithoutLindung);
       if (hrMatch) {
         const hrs = Number(hrMatch[1]);
         if (hrs > 0 && hrs <= 400) {
@@ -730,18 +756,19 @@ export function extractStaffFacts(
     }
 
     // Explicit OT already paid ("paid RM140", "received RM0", "nothing paid", "none", "no")
-    const otPaidM = /(?:paid|received|dapat|dibayar|terima)\s*(?:rm\s?)?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
+    const otPaidM = /(?:paid|received|dapat|dibayar|terima|给了)\s*(?:rm\s?)?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
     if (otPaidM && !/last paid/i.test(lower)) {
       f.otPaidRm = toNum(otPaidM[1]);
     } else if (
-      currentlyMissing === "otPaidRm" &&
-      /(nothing paid|rm0|tiada bayaran|belum dibayar|none|nothing|zero|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|^no$|^tidak$)/i.test(lower)
+      /(一分没给|完全没给|没有给|bayar\s*rm\s?0\b|paid\s*rm\s?0\b|rm\s?0\s*paid|bayar kosong|never pay anything)/i.test(lower) ||
+      (currentlyMissing === "otPaidRm" &&
+        /(nothing paid|rm0|tiada bayaran|belum dibayar|没给|没发|0元|none|nothing|zero|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|^no$|^tidak$)/i.test(lower))
     ) {
       f.otPaidRm = 0;
     }
 
     // Unpaid months
-    const moDigits = /(\d+)\s*(?:months?|bulan)\b/i.exec(lower);
+    const moDigits = /(\d+)\s*(?:months?|bulan|个月)/i.exec(lower);
     if (moDigits) {
       const m = Number(moDigits[1]);
       if (m >= 1 && m <= 24) f.unpaidMonths = m;
@@ -758,8 +785,8 @@ export function extractStaffFacts(
     // Basic salary (never parse hourly rates or sub-RM400 figures as monthly basic salary)
     const lowerNoMinWageRef = tNoMinWageRef.toLowerCase();
     const salExplicit =
-      /(?:basic|gaji pokok|gaji asas|salary|gaji|wage|a month|per month|sebulan)[^0-9\n]{0,18}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lowerNoMinWageRef) ??
-      /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/\s*(?:mo|month|bulan)|a month|per month|sebulan|basic|salary|gaji)/i.exec(lowerNoMinWageRef);
+      /(?:basic|gaji pokok|gaji asas|salary|gaji|wage|a month|per month|sebulan|底薪|月薪|基本工资|工资|薪水)[^0-9\n]{0,18}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lowerNoMinWageRef) ??
+      /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:\/\s*(?:mo|month|bulan|月)|a month|per month|sebulan|basic|salary|gaji|底薪|月薪|工资|薪水)/i.exec(lowerNoMinWageRef);
     if (salExplicit && f.subIssue !== "part_time_hourly") {
       const salAmt = toNum(salExplicit[1]);
       if (salAmt !== undefined && salAmt >= 400) {
@@ -772,9 +799,9 @@ export function extractStaffFacts(
   if (category === "gig_rider") {
     const isUmbrellaRiderChip = /(?:^2\.(?!\d)|gig rider|rider gig).*(?:or|\/|atau)/i.test(lower);
     if (!isUmbrellaRiderChip && (!f.riderIssue || currentlyMissing === "riderIssue")) {
-      const hasPayoutCue = /(payout|earnings|owes?|stuck|sangkut|cashout|duit sangkut|missing|hilang|overdue|terhutang|bayaran lewat|belum (?:di)?bayar|tak (?:di)?bayar|tidak (?:di)?bayar|bayaran\s*rm)/i.test(lower);
-      const hasSuspCue = /(suspend\w*|gantung|digantung|deactivat|kena ban|banned|account blocked|account locked|akaun disekat)/i.test(lower);
-      if (/both|kedua-dua/i.test(lower) || (hasPayoutCue && hasSuspCue)) {
+      const hasPayoutCue = /(payout|earnings|owes?|stuck|sangkut|cashout|duit sangkut|missing|hilang|overdue|terhutang|bayaran lewat|belum (?:di)?bayar|tak (?:di)?bayar|tidak (?:di)?bayar|bayaran\s*rm|没打钱|没到账|提现|收入没给|账没结|钱卡住)/i.test(lower);
+      const hasSuspCue = /(suspend\w*|gantung|digantung|deactivat|kena ban|banned|account blocked|account locked|akaun disekat|封号|停权|冻结|被封|禁号|暂停账号|kena suspend)/i.test(lower);
+      if (/both|kedua-dua|两个都有|都有/i.test(lower) || (hasPayoutCue && hasSuspCue)) {
         f.riderIssue = "both";
       } else if (hasSuspCue) {
         f.riderIssue = "suspension";
@@ -783,16 +810,18 @@ export function extractStaffFacts(
       }
     }
     const penM =
-      /(?:penalty|penalti|wrongful deduction|potongan salah|denda)[^0-9]{0,16}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower) ??
-      /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:wrongful\s+)?(?:penalty|penalti|deduction|potongan|denda)\b/i.exec(lower);
+      /(?:penalty|penalti|wrongful deduction|potongan salah|denda|扣款|罚款)[^0-9]{0,16}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower) ??
+      /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:wrongful\s+)?(?:penalty|penalti|deduction|potongan|denda|扣款|罚款)/i.exec(lower);
     if (penM) f.wrongfulDeductionRm = toNum(penM[1]);
 
     const suspM =
-      /(?:suspend\w*|gantung|digantung|banned|kena ban|blocked|locked|disekat)[^0-9]{0,18}(\d+)\s*(?:days?|hari)/i.exec(lower) ??
-      /(\d+)\s*(?:days?|hari)[^.]{0,18}(?:suspend\w*|gantung|banned|kena ban|blocked|locked|disekat)/i.exec(lower);
+      /(?:suspend\w*|gantung|digantung|banned|kena ban|blocked|locked|disekat|封号|被封|停权|冻结|kena suspend)[^0-9]{0,18}(\d+)\s*(?:days?|hari|天)/i.exec(lower) ??
+      /(\d+)\s*(?:days?|hari|天)[^.。]{0,18}(?:suspend\w*|gantung|banned|kena ban|blocked|locked|disekat|封号|被封|停权|冻结)/i.exec(lower);
     if (suspM) f.suspensionDays = Number(suspM[1]);
 
-    const avgM = /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:day|hari)|a day|per day|sehari|daily)/i.exec(lower) ?? /(?:average|purata)[^0-9]{0,12}rm\s?(\d+(?:\.\d{1,2})?)/i.exec(lower);
+    const avgM =
+      /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:day|hari|天)|a day|per day|sehari|daily|每天|一天)/i.exec(lower) ??
+      /(?:average|purata|平均|日均|每天|avg)[^0-9]{0,12}rm\s?(\d+(?:\.\d{1,2})?)/i.exec(lower);
     if (avgM) f.averageDailyEarningsRm = Number(avgM[1]);
 
     if (
@@ -801,74 +830,82 @@ export function extractStaffFacts(
       (f.pendingPayoutRm === undefined || currentlyMissing === "pendingPayoutRm")
     ) {
       const payM =
-        /(?:payout|bayaran|earnings|pending|stuck|sangkut|unpaid|owes?)[^0-9]{0,20}rm\s?(\d[\d,]*(?:\.\d{1,2})?)(?!\s*(?:\/\s*(?:day|hari)|a day|per day|sehari|daily))/i.exec(lower) ??
-        /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:payout|bayaran|stuck|sangkut|missing|unpaid|overdue)/i.exec(lower);
+        /(?:payout|bayaran|earnings|pending|stuck|sangkut|cashout|duit sangkut|unpaid|owes?|没到账|收入|提现|欠)[^0-9]{0,20}rm\s?(\d[\d,]*(?:\.\d{1,2})?)(?!\s*(?:\/\s*(?:day|hari|天)|a day|per day|sehari|daily|每天|一天))/i.exec(lower) ??
+        /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:payout|bayaran|stuck|sangkut|missing|unpaid|overdue|没到账|没给|卡住)/i.exec(lower);
       if (payM) f.pendingPayoutRm = toNum(payM[1]);
     }
 
     const daysM =
-      /(?:stuck|sangkut|overdue|pending|tertunggak|late|delivered|finished|siap)\s*(?:for\s*)?(\d+)\s*(?:days?|hari)/i.exec(lower) ??
-      /(\d+)\s*(?:days?|hari)\s*(?:ago|lepas|lalu|stuck|overdue|pending|tertunggak|lewat)/i.exec(lower);
+      /(?:stuck|sangkut|overdue|pending|tertunggak|late|delivered|finished|siap|卡了|拖了|过了)\s*(?:for\s*)?(\d+)\s*(?:days?|hari|天)/i.exec(lower) ??
+      /(\d+)\s*(?:days?|hari|天)\s*(?:ago|lepas|lalu|liao|already|了|前|stuck|overdue|pending|tertunggak|lewat)/i.exec(lower);
     if (daysM && f.daysSinceWorkCompleted === undefined) {
       f.daysSinceWorkCompleted = Number(daysM[1]);
     }
 
-    if (/(no fault|found no fault|tiada salah|tiada kesalahan|cleared|pulih)/i.test(lower)) {
+    if (/(no fault|found no fault|tiada salah|tiada kesalahan|cleared|pulih|没问题|清白|没违规|无错|解封)/i.test(lower)) {
       f.inquiryOutcome = "no_fault";
-    } else if (/(ongoing|masih berjalan|under review|masih menyiasat)/i.test(lower)) {
+    } else if (/(ongoing|masih berjalan|under review|masih menyiasat|还在调查|审核中|处理中)/i.test(lower)) {
       f.inquiryOutcome = "ongoing";
-    } else if (/(no\s+(?:written\s+)?reason(?:\s+given)?|belum ada sebab(?:\s+bertulis)?|tiada sebab(?:\s+bertulis)?)/i.test(lower) || (currentlyMissing === "inquiryOutcome" && /\b(no|tidak|tiada|none|haven't|belum)\b/i.test(lower))) {
+    } else if (
+      /(no\s+(?:written\s+)?reason(?:\s+given)?|belum ada sebab(?:\s+bertulis)?|tiada sebab(?:\s+bertulis)?|没给原因|没有理由|无理由|没书面通知)/i.test(lower) ||
+      (currentlyMissing === "inquiryOutcome" && /\b(no|tidak|tiada|none|haven't|belum|没有)\b/i.test(lower))
+    ) {
       f.inquiryOutcome = "no_reason";
     }
 
     const inSuspCtx = f.riderIssue === "suspension" || f.riderIssue === "both" || f.suspensionDays !== undefined;
     if (
       currentlyMissing === "suspensionAlreadyPaidRm" &&
-      /(nothing paid|rm0|tiada bayaran|no, nothing|none|nothing|zero|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|^no$|^tidak$)/i.test(lower)
+      /(nothing paid|rm0|tiada bayaran|no, nothing|none|nothing|zero|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|没有|没给|0元|^no$|^tidak$)/i.test(lower)
     ) {
       f.suspensionAlreadyPaidRm = 0;
     } else if (
       inSuspCtx &&
       f.suspensionAlreadyPaidRm === undefined &&
-      /(nothing paid|no suspension (?:allowance|pay)|tiada bayaran(?:\s+gantung)?|paid rm\s?0\b|rm\s?0 paid)/i.test(lower)
+      /(nothing paid|no suspension (?:allowance|pay)|tiada bayaran(?:\s+gantung)?|paid rm\s?0\b|rm\s?0 paid|bayar kosong|一分没给|没给钱)/i.test(lower)
     ) {
       f.suspensionAlreadyPaidRm = 0;
     } else if (inSuspCtx && f.suspensionAlreadyPaidRm === undefined) {
       const suspPaidM =
-        /(?:allowance|elaun)[^0-9]{0,16}(?:paid|dibayar)[^0-9]{0,8}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower) ??
-        /(?:paid|dibayar)\s*rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
+        /(?:allowance|elaun|津贴)[^0-9]{0,16}(?:paid|dibayar|给了)[^0-9]{0,8}rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower) ??
+        /(?:paid|dibayar|给了)\s*rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
       if (suspPaidM) f.suspensionAlreadyPaidRm = toNum(suspPaidM[1]);
     }
   }
 
   // Category 3: Freelancer
   if (category === "freelancer") {
-    if (/(direct client|directly by|terus oleh klien|terus dengan klien|klien terus|klien langsung|secara langsung|invois langsung)/i.test(lower)) {
+    if (/(direct client|directly by|terus oleh klien|terus dengan klien|klien terus|klien langsung|secara langsung|invois langsung|直接客户|私人客户|甲方|直接找我|私下接)/i.test(lower)) {
       f.hiredVia = "direct_client";
-    } else if (/(through a.*platform|melalui platform|gig platform|fiverr|upwork|grab|lalamove)/i.test(lower)) {
+    } else if (/(through a.*platform|melalui platform|gig platform|fiverr|upwork|grab|lalamove|通过平台|平台)/i.test(lower)) {
       f.hiredVia = "platform";
     }
-    const invM = /(?:invoice|invois|amount|jumlah)?\s*rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
+    const invM = /(?:invoice|invois|amount|jumlah|发票|账单|尾款|费用|金额|欠我|设计费)?\s*rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
     if (invM) f.invoiceAmountRm = toNum(invM[1]);
 
     if (
-      /(no written|7-day|tiada bertulis|7 hari|none)/i.test(lower) ||
-      (currentlyMissing === "hasPaymentTerm" && /^(?:no|tidak|takde|tiada|none|nothing)$/i.test(lower))
+      /(no written|7-day|tiada bertulis|7 hari|none|没有书面|没写期限|口头|没有期限)/i.test(lower) ||
+      (currentlyMissing === "hasPaymentTerm" && /^(?:no|tidak|takde|tiada|none|nothing|没有)$/i.test(lower))
     ) {
       f.hasPaymentTerm = false;
     } else if (
       /\bnet\s?(\d{1,3})\b/i.test(lower) ||
-      /(?:within|dalam tempoh)\s*(\d{1,3})\s*(?:days?|hari)/i.test(lower) ||
-      (currentlyMissing === "hasPaymentTerm" && /^(\d{1,3})\s*(?:days?|hari)?$/i.test(lower))
+      /(?:within|dalam tempoh|账期|期限)\s*(\d{1,3})\s*(?:days?|hari|天)/i.test(lower) ||
+      /(\d{1,3})\s*天(?:内|账期)/i.test(lower) ||
+      (currentlyMissing === "hasPaymentTerm" && /^(\d{1,3})\s*(?:days?|hari|天)?$/i.test(lower))
     ) {
       const tm =
         /\bnet\s?(\d{1,3})\b/i.exec(lower) ??
-        /(?:within|dalam tempoh)\s*(\d{1,3})\s*(?:days?|hari)/i.exec(lower) ??
-        /^(\d{1,3})\s*(?:days?|hari)?$/i.exec(lower);
+        /(?:within|dalam tempoh|账期|期限)\s*(\d{1,3})\s*(?:days?|hari|天)/i.exec(lower) ??
+        /(\d{1,3})\s*天(?:内|账期)/i.exec(lower) ??
+        /^(\d{1,3})\s*(?:days?|hari|天)?$/i.exec(lower);
       f.hasPaymentTerm = true;
       if (tm) f.contractPaymentDays = Number(tm[1]);
     }
-    const agoM = /(\d+)\s*(?:days?|hari)\s*(?:ago|lepas|lalu|overdue|lewat)/i.exec(lower) ?? /\bday\s*(\d{1,3})\b/i.exec(lower);
+    const agoM =
+      /(\d+)\s*(?:days?|hari|天)\s*(?:ago|lepas|lalu|liao|already|overdue|lewat|前|了)/i.exec(lower) ??
+      /(?:交稿|完工|完成|交货|过了)\s*(\d+)\s*天/i.exec(lower) ??
+      /\bday\s*(\d{1,3})\b/i.exec(lower);
     if (agoM) f.daysSinceWorkCompleted = Number(agoM[1]);
   }
 
@@ -878,13 +915,13 @@ export function extractStaffFacts(
     const isUmbrellaSmeChip = /(?:or|atau)\s*(?:stamp duty|duti setem)/i.test(lower);
     const isSmePayrollFocusChip = currentlyMissing === "smeFocus" && /(?:staff payroll\s*[—–-]|gaji staf\s*[—–-])/i.test(lower);
     if (!isUmbrellaSmeChip) {
-      if (/(shop|office|lease|tenancy|sewa)/i.test(lower)) {
+      if (/(shop|office|lease|tenancy|sewa|租约|店租|租金|办公室|商铺)/i.test(lower)) {
         f.smeFocus = "stamp_lease";
         f.subIssue = "sme_stamp_duty";
-      } else if (/(employment contract|kontrak kerja|kontrak pekerjaan|contract stamp)/i.test(lower)) {
+      } else if (/(employment contract|kontrak kerja|kontrak pekerjaan|contract stamp|雇佣合同|雇佣合约|劳工合同|劳动合同)/i.test(lower)) {
         f.smeFocus = "stamp_contract";
         f.subIssue = "sme_stamp_duty";
-      } else if (/(payroll|epf|kwsp|perkeso|socso|foreign worker|pekerja asing|staf|staff|外劳|外籍|员工)/i.test(lower)) {
+      } else if (/(payroll|epf|kwsp|perkeso|socso|foreign worker|pekerja asing|staf|staff|外劳|外籍|员工|公积金|社险)/i.test(lower)) {
         f.smeFocus = f.smeFocus ?? "payroll";
         if (f.staffCitizenship === "mixed") f.subIssue = "sme_payroll_mixed";
         else if (f.staffCitizenship === "local") f.subIssue = "sme_payroll_local";
@@ -893,7 +930,7 @@ export function extractStaffFacts(
     }
 
     if (!isSmePayrollFocusChip) {
-      if (/(both local & foreign|mixed|kedua-dua|tempatan & asing|local or foreign|tempatan atau asing)/i.test(lower)) {
+      if (/(both local & foreign|mixed|kedua-dua|tempatan & asing|local or foreign|tempatan atau asing|本地和外劳|本地和外籍|都有)/i.test(lower)) {
         if (!/(?:local or foreign|tempatan atau asing)/i.test(lower)) {
           f.staffCitizenship = "mixed";
           if (f.smeFocus === "payroll") f.subIssue = "sme_payroll_mixed";
@@ -915,16 +952,18 @@ export function extractStaffFacts(
         else f.stampMonthlyRm = amt;
       }
     }
-    const yrM = /(\d+)\s*(?:years?|tahun)/i.exec(lowerNoThresholds);
+    const yrM = /(\d+)\s*(?:years?|yrs?|tahun|年)/i.exec(lowerNoThresholds);
     if (yrM) f.stampYears = Number(yrM[1]);
 
-    const sgM = /(\d+)\s*(?:days?|hari)\s*(?:ago|lepas|lalu|late|overdue|within)?/i.exec(lowerNoThresholds);
+    const sgM =
+      /(?:签了|签署|签约)\s*(\d+)\s*天/i.exec(lowerNoThresholds) ??
+      /(\d+)\s*(?:days?|hari|天)\s*(?:ago|lepas|lalu|liao|already|late|overdue|within|前|了)?/i.exec(lowerNoThresholds);
     if (sgM) f.signedDaysAgo = Number(sgM[1]);
   }
 
   // Smart Contextual Single-Value Extraction based on which exact question is currently waiting!
   // Never let an RM-prefixed amount (e.g. "RM10 sejam") leak into a duration/count slot like hours/days/years/months!
-  const numericOnly = /^\s*(?:rm\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:hours?|hrs?|jam|days?|hari|years?|tahun|months?|bulan)?\s*$/i.exec(lowerNoThresholds);
+  const numericOnly = /^\s*(?:rm\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:hours?|hrs?|jam|个?小时|钟头|days?|hari|天|years?|yrs?|tahun|年|months?|bulan|个月|元)?\s*$/i.exec(lowerNoThresholds);
   const ctxVal = numericOnly ? toNum(numericOnly[1]) : undefined;
   const rmFallbackM = /rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lowerNoThresholds);
   const rmValOnly = rmFallbackM ? toNum(rmFallbackM[1]) : undefined;
@@ -1010,7 +1049,13 @@ export function guardStaffFactsAgainstText(
       .filter((n) => Number.isFinite(n) && n >= 0.5 && n <= 500)
       .map((n) => Math.round(n * 1000))
   );
-  const allowed = (n: number) => numsInText.has(n) || wordNumsInText.has(n) || kNums.has(n);
+  const cjkUnitNums = new Set<number>();
+  const cjkNumMap: Record<string, number> = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+  for (const m of conversationText.matchAll(/(一|二|两|三|四|五|六|七|八|九|十)\s*(?:个月|年|天|个?小时|钟头)/g)) {
+    const val = cjkNumMap[m[1]];
+    if (val !== undefined) cjkUnitNums.add(val);
+  }
+  const allowed = (n: number) => numsInText.has(n) || wordNumsInText.has(n) || kNums.has(n) || cjkUnitNums.has(n);
 
   const numericKeys = new Set<keyof StaffCaseFacts>([
     "basicSalaryRm",
