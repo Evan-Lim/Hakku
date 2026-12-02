@@ -40,8 +40,10 @@ export interface StaffCaseFacts {
   employmentType?: "full_time" | "part_time";
   basicSalaryRm?: number;
   fixedAllowanceRm?: number;
+  unpaidAllowanceRm?: number;
   unpaidMonths?: number;
   terminatedWithoutNotice?: boolean;
+  yearsOfService?: number;
   noticeWeeks?: number;
   otHours?: number;
   otType?: "normal" | "rest" | "ph";
@@ -65,6 +67,7 @@ export interface StaffCaseFacts {
   averageDailyEarningsRm?: number;
   inquiryOutcome?: "no_reason" | "ongoing" | "no_fault";
   suspensionAlreadyPaidRm?: number;
+  wrongfulDeductionRm?: number;
 
   // Category 3: Freelancer
   hiredVia?: "direct_client" | "platform";
@@ -89,13 +92,18 @@ export interface StaffReportLineItem {
 }
 
 export interface StaffReportData {
+  lang: StaffLang;
+  isFormalComplaint: boolean;
+  hidePortalButton?: boolean;
   title: string;
   agency: string;
   officialUrl: string;
   mirrorPath: string;
   emailTo: string;
   dateStr: string;
+  complainantLabel: string;
   complainantPlaceholder: string;
+  counterpartyLabel: string;
   counterparty: string;
   subject: string;
   detailsParagraphs: string[];
