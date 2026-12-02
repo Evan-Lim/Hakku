@@ -5,11 +5,12 @@ import Link from "next/link";
 import { callStaffHealth, callStaffTurn, getStaffGreeting } from "@/lib/staff/staffBridge";
 import type {
   StaffCaseFacts,
+  StaffCategory,
   StaffHistoryItem,
   StaffLang,
   StaffReportData,
-  StaffScenario,
   StaffSceneState,
+  StaffSummaryChip,
 } from "@/lib/staff/types";
 import "./virtual-staff.css";
 
@@ -163,8 +164,13 @@ export default function VirtualStaffApp() {
 
   const [liveConfigured, setLiveConfigured] = useState(false);
   const [activeExecMode, setActiveExecMode] = useState<"live" | "demo">("demo");
-  const [scenario, setScenario] = useState<StaffScenario | null>(null);
+  const [category, setCategory] = useState<StaffCategory | null>(null);
   const [scenarioLabel, setScenarioLabel] = useState<string>("");
+  const [collectedSummary, setCollectedSummary] = useState<StaffSummaryChip[]>([]);
+  const [progress, setProgress] = useState<{ answered: number; total: number }>({
+    answered: 0,
+    total: 5,
+  });
   const [facts, setFacts] = useState<StaffCaseFacts>({});
   const [history, setHistory] = useState<StaffHistoryItem[]>([]);
   const [captions, setCaptions] = useState<CaptionEntry[]>(() => [
@@ -252,8 +258,10 @@ export default function VirtualStaffApp() {
     setSceneState("greet");
     setWorking(false);
     setReachedIdx(0);
-    setScenario(null);
+    setCategory(null);
     setScenarioLabel("");
+    setCollectedSummary([]);
+    setProgress({ answered: 0, total: 5 });
     setFacts({});
     setHistory([]);
     setCaptions([{ who: "h", text: g.greetingText }]);
@@ -295,7 +303,7 @@ export default function VirtualStaffApp() {
     const res = await callStaffTurn({
       lang,
       userInput: clean,
-      scenario,
+      category,
       facts,
       history,
     });
@@ -309,8 +317,10 @@ export default function VirtualStaffApp() {
       showToast(res.inputWarning);
     }
 
-    setScenario(res.scenario);
-    setScenarioLabel(res.scenarioLabel);
+    setCategory(res.category);
+    setScenarioLabel(res.categoryLabel);
+    setCollectedSummary(res.collectedSummary ?? []);
+    setProgress(res.progress ?? { answered: 0, total: 5 });
     setFacts(res.facts);
 
     if (res.action === "ask") {
@@ -618,6 +628,25 @@ export default function VirtualStaffApp() {
               </button>
             ))}
           </div>
+
+          {collectedSummary.length > 0 ? (
+            <div className="vs-collected">
+              <div className="vs-collected-head">
+                <span>{lang === "en" ? "Details Confirmed" : "Butiran Disahkan"}</span>
+                <span>
+                  {progress.answered}/{progress.total}
+                </span>
+              </div>
+              <div className="vs-collected-list">
+                {collectedSummary.map((item) => (
+                  <div key={item.label} className="vs-collected-row">
+                    <span>{item.label}</span>
+                    <b>{item.value}</b>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <div className="vs-side-links">
             <button

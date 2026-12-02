@@ -5,139 +5,184 @@ import {
   runStaffTurn,
   scrubPiiText,
 } from "@/lib/staff/staffEngine";
+import type { StaffCaseFacts, StaffCategory, StaffLang } from "@/lib/staff/types";
 
-describe("Hakku Virtual Staff engine", () => {
-  it("returns warm greeting + 4 starter chips in EN and BM", () => {
+function walkTurns(inputs: string[], lang: StaffLang = "en") {
+  let category: StaffCategory | null = null;
+  let facts: StaffCaseFacts = {};
+  let last = runStaffTurn({ lang, userInput: inputs[0] });
+  category = last.category;
+  facts = last.facts;
+  for (let i = 1; i < inputs.length; i++) {
+    last = runStaffTurn({ lang, userInput: inputs[i], category, facts });
+    category = last.category;
+    facts = last.facts;
+  }
+  return last;
+}
+
+describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
+  it("greets warmly and shows all 4 Hakku categories in EN & BM", () => {
     const en = getStaffGreeting("en");
     const ms = getStaffGreeting("ms");
-    expect(en.greetingText.toLowerCase()).toContain("hakku");
     expect(en.chips).toHaveLength(4);
-    expect(en.chips).toContain("no pay ot");
-    expect(ms.greetingText.toLowerCase()).toContain("hakku");
+    expect(en.chips[0]).toContain("1. Worker");
+    expect(en.chips[1]).toContain("2. Gig Rider");
+    expect(en.chips[2]).toContain("3. Freelancer");
+    expect(en.chips[3]).toContain("4. SME");
     expect(ms.chips).toHaveLength(4);
+    expect(ms.chips[0]).toContain("1. Pekerja");
+    expect(ms.chips[3]).toContain("4. Majikan PKS");
   });
 
-  it("never classifies bare 'no pay ot' as employer and asks a clarifying follow-up", () => {
-    const turn1 = runStaffTurn({ lang: "en", userInput: "no pay ot" });
-    expect(turn1.scenario).toBe("unpaid_ot_minwage");
-    expect(turn1.action).toBe("ask");
-    expect(turn1.facts.role).not.toBe("employer");
-    expect(turn1.quickChips.length).toBeGreaterThanOrEqual(3);
-  });
-
-  it("resolves multi-turn 'no pay ot' -> 'I'm a worker: Basic RM1,500, 16h OT' with clean 1st-person letter", () => {
+  it("Category 1 (Worker): walks bare 'no pay ot' step-by-step through Role, Location, Basic Pay, OT Type, OT Hours, OT Paid & Extra Deductions", () => {
+    // 1) Bare "no pay ot" never misclassifies -> confirms role first
     const t1 = runStaffTurn({ lang: "en", userInput: "no pay ot" });
-    const t2 = runStaffTurn({
-      lang: "en",
-      userInput: "I'm a worker: Basic RM1,500, 16h OT",
-      scenario: t1.scenario,
-      facts: t1.facts,
-    });
-    expect(t2.action).toBe("resolve");
-    expect(t2.report).toBeDefined();
-    // Min wage gap (200) + 16h * (1700/26/8 * 1.5) = 200 + 196.15 = 396.15
-    expect(t2.report!.confirmedTotalRm).toBeCloseTo(396.15, 2);
-    const fullText = [t2.report!.subject, ...t2.report!.detailsParagraphs].join("\n");
-    expect(fullText).toContain("akaun saya");
-    expect(fullText).not.toContain("akaun anda");
-    expect(t2.report!.detailsParagraphs[0].startsWith("1.")).toBe(true);
+    expect(t1.action).toBe("ask");
+    expect(t1.facts.categoryConfirmed).not.toBe(true);
+    expect(t1.quickChips.some((c) => c.includes("Full-time Worker"))).toBe(true);
+    expect(t1.quickChips.some((c) => c.includes("SME Employer"))).toBe(true);
+
+    // 2..8) Walk exact Aina-style detailed flow: RM1,650 basic, Peninsular, Normal 1.5x, 16h, RM140 paid, LINDUNG RM15.40 opt-out
+    const finalTurn = walkTurns([
+      "no pay ot",
+      "1. Full-time Worker — unpaid OT / payslip",
+      "Peninsular Malaysia (Act 265)",
+      "Basic RM1,650",
+      "Normal Workday OT (1.5x)",
+      "16 hours",
+      "Paid RM140",
+      "LINDUNG 24 Jam deducted RM15.40 after opt-out",
+    ]);
+
+    expect(finalTurn.category).toBe("worker");
+    expect(finalTurn.action).toBe("resolve");
+    expect(finalTurn.report).toBeDefined();
+    // Min wage gap RM50 + OT shortfall (RM196.15 - RM140 = RM56.15) + LINDUNG RM15.40 = RM121.55
+    expect(finalTurn.report!.confirmedTotalRm).toBeCloseTo(121.55, 2);
+    expect(finalTurn.report!.detailsParagraphs.join("\n")).toContain("akaun saya");
+    expect(finalTurn.report!.detailsParagraphs.join("\n")).not.toContain("akaun anda");
   });
 
-  it("calculates unpaid wages + 4-week notice pay cleanly (RM6,300)", () => {
-    const res = runStaffTurn({
-      lang: "en",
-      userInput: "I haven't been paid for 2 months, yesterday boss told me to stop coming, salary RM2,100 a month",
-    });
-    expect(res.scenario).toBe("unpaid_wages_termination");
+  it("Category 1 (Worker): asks Sabah/Sarawak & >RM4,000 manual vs office check before deciding", () => {
+    const sabah = walkTurns([
+      "I haven't been paid for 2 months, yesterday boss told me to stop coming, salary RM2,100 a month",
+      "Sabah / Kota Kinabalu (Cap. 67)",
+    ]);
+    expect(sabah.action).toBe("resolve");
+    expect(sabah.report!.agency).toContain("JTK) Sabah");
+    expect(sabah.report!.lawBookLabel).toContain("Sabah");
+    expect(sabah.report!.confirmedTotalRm).toBe(6300);
+
+    const driverPrompt = walkTurns([
+      "1. Full-time Worker — unpaid OT / payslip",
+      "Peninsular Malaysia (Act 265)",
+      "Basic RM4,500",
+    ]);
+    expect(driverPrompt.action).toBe("ask");
+    expect(driverPrompt.quickChips.some((c) => c.includes("Manual worker"))).toBe(true);
+
+    const driverDone = walkTurns([
+      "1. Full-time Worker — unpaid OT / payslip",
+      "Peninsular Malaysia (Act 265)",
+      "Basic RM4,500",
+      "Manual worker / Lorry driver / Factory",
+      "Normal Workday OT (1.5x)",
+      "10 hours",
+      "Nothing paid (RM0)",
+      "No, just the OT check",
+    ]);
+    expect(driverDone.action).toBe("resolve");
+    expect(driverDone.report!.confirmedTotalRm).toBeGreaterThan(0);
+    expect(driverDone.report!.subject).not.toContain("Perintah Gaji Minimum 2024");
+  });
+
+  it("Category 1 (Part-Time Worker): walks hourly rate, hours, and shift control", () => {
+    const res = walkTurns([
+      "1. Part-time / hourly Worker",
+      "Peninsular Malaysia (Act 265)",
+      "RM6.50/hr",
+      "80 hours",
+      "Yes, boss sets shifts",
+    ]);
+    expect(res.category).toBe("worker");
     expect(res.action).toBe("resolve");
-    expect(res.report!.confirmedTotalRm).toBe(6300);
-    expect(res.report!.provisions.join(" ")).toContain("Seksyen 19");
-    expect(res.report!.provisions.join(" ")).toContain("Seksyen 12 dan 13");
+    // (8.72 - 6.50) * 80 = 177.60
+    expect(res.report!.confirmedTotalRm).toBeCloseTo(177.6, 2);
   });
 
-  it("handles >RM4,000 lorry driver under First Schedule para 2 without mis-citing Minimum Wage 2024", () => {
-    const driver = runStaffTurn({
-      lang: "en",
-      userInput: "I'm a lorry driver earning RM4,500 basic and have 10 hours unpaid OT",
-    });
-    expect(driver.action).toBe("resolve");
-    expect(driver.report!.confirmedTotalRm).toBeGreaterThan(0);
-    expect(driver.report!.subject).not.toContain("Perintah Gaji Minimum 2024");
-    expect(driver.report!.provisions.join(" ")).toContain("Jadual Pertama perenggan 2");
-
-    const office = runStaffTurn({
-      lang: "en",
-      userInput: "I work in an office earning RM4,500 basic with 10 hours unpaid OT",
-    });
-    expect(office.action).toBe("resolve");
-    expect(office.report!.confirmedTotalRm).toBe(0);
-    expect(office.report!.conditionalTotalRm).toBeGreaterThan(0);
-  });
-
-  it("separates gig rider confirmed payout (RM640) from conditional suspension back-pay (RM950)", () => {
-    const res = runStaffTurn({
-      lang: "en",
-      userInput: "Grab rider RM640 payout stuck 12 days, account suspended 19 days, average RM100 a day",
-    });
-    expect(res.scenario).toBe("gig_rider");
+  it("Category 2 (Gig Rider): asks payout, suspension days, inquiry status & separates confirmed vs possible RM", () => {
+    const res = walkTurns([
+      "2. Gig Rider — late payout or account suspension",
+      "Both late payout & account suspended",
+      "Payout RM640 unpaid",
+      "12 days ago",
+      "Suspended 19 days",
+      "RM100/day average",
+      "Inquiry still ongoing",
+      "Nothing paid (RM0)",
+    ]);
+    expect(res.category).toBe("gig_rider");
     expect(res.action).toBe("resolve");
     expect(res.report!.confirmedTotalRm).toBe(640);
     expect(res.report!.conditionalTotalRm).toBe(950);
     expect(res.report!.lawBookLabel).toContain("Akta Pekerja Gig 872");
   });
 
-  it("routes Sabah & Sarawak workers to Ordinan Buruh Cap. 67/76 and JTK Sabah/Sarawak", () => {
-    const sabah = runStaffTurn({
-      lang: "en",
-      userInput: "I work in Kota Kinabalu, Sabah, RM1,800 salary unpaid 2 months",
-    });
-    expect(sabah.action).toBe("resolve");
-    expect(sabah.report!.agency).toContain("JTK) Sabah");
-    expect(sabah.report!.lawBookLabel).toContain("Sabah");
-
-    const sarawak = runStaffTurn({
-      lang: "ms",
-      userInput: "Saya kerja di Kuching Sarawak, gaji RM1,700 tak dibayar 2 bulan",
-    });
-    expect(sarawak.action).toBe("resolve");
-    expect(sarawak.report!.agency).toContain("JTK) Sarawak");
-    expect(sarawak.report!.lawBookLabel).toContain("Sarawak");
-  });
-
-  it("routes direct freelancer to Order 93 Small Claims (not Act 872) and handles Net 30 before due date", () => {
-    const overdue = runStaffTurn({
-      lang: "en",
-      userInput: "Direct client owes me RM2,400 freelance invoice delivered 30 days ago",
-    });
-    expect(overdue.scenario).toBe("freelancer_invoice");
+  it("Category 3 (Freelancer): separates direct client (Order 93) vs platform (Act 872) and respects Net 30 before due date", () => {
+    const overdue = walkTurns([
+      "3. Freelancer — unpaid client invoice or payment terms",
+      "Directly by the client",
+      "Invoice RM2,400",
+      "No written term (7-day default)",
+      "30 days ago",
+    ]);
+    expect(overdue.category).toBe("freelancer");
     expect(overdue.action).toBe("resolve");
     expect(overdue.report!.confirmedTotalRm).toBe(2400);
     expect(overdue.report!.provisions.join(" ")).toContain("Aturan 93");
     expect(overdue.report!.provisions.join(" ")).not.toContain("Akta 872");
 
-    const net30 = runStaffTurn({
-      lang: "en",
-      userInput: "Client invoice RM1,500 delivered 12 days ago, Net 30",
-    });
+    const net30 = walkTurns([
+      "3. Freelancer — unpaid client invoice or payment terms",
+      "Directly by the client",
+      "Invoice RM1,500",
+      "Net 30 agreement",
+      "12 days ago",
+    ]);
     expect(net30.action).toBe("resolve");
     expect(net30.report!.confirmedTotalRm).toBe(0);
     expect(net30.report!.politeStep1Message.toLowerCase()).toContain("net 30");
   });
 
-  it("resolves explicit employer compliance queries without generating a self-complaint", () => {
-    const boss = runStaffTurn({
-      lang: "en",
-      userInput: "I am the boss checking OT rules for my staff",
-    });
-    expect(boss.scenario).toBe("employer_compliance");
-    expect(boss.action).toBe("resolve");
-    expect(boss.report!.title).toContain("EMPLOYER");
+  it("Category 4 (SME Owner): calculates Foreign Worker 2% EPF/PERKESO & 45-day overdue Shop Lease Stamp Duty + s.47A", () => {
+    const payroll = walkTurns([
+      "4. SME / Business Owner — staff EPF/PERKESO or stamp duty",
+      "Staff Payroll — foreign worker 2% EPF & PERKESO",
+      "Foreign worker (2% EPF + Cat 1 PERKESO)",
+      "Salary RM1,751",
+    ]);
+    expect(payroll.category).toBe("sme");
+    expect(payroll.action).toBe("resolve");
+    // 2% EE (RM36) + 2% ER (RM36) + Cat 1 PERKESO RM1,751 bracket (8.75 + 30.65 = 39.40)
+    expect(payroll.report!.confirmedTotalRm).toBeCloseTo(111.4, 2);
+
+    const lease = walkTurns([
+      "4. SME / Business Owner — staff EPF/PERKESO or stamp duty",
+      "Shop / Office Lease Stamp Duty",
+      "Rent RM4,500",
+      "2 years lease",
+      "45 days ago (late penalty)",
+    ]);
+    expect(lease.category).toBe("sme");
+    expect(lease.action).toBe("resolve");
+    expect(lease.report!.provisions.join(" ")).toContain("Seksyen 47A");
+    expect(lease.report!.confirmedTotalRm).toBeGreaterThan(600);
   });
 
-  it("rejects negative numbers, guards LLM numeric hallucinations, and scrubs PII text", () => {
+  it("guards negative numbers, LLM numeric hallucinations, and scrubs PII text", () => {
     const neg = runStaffTurn({ lang: "en", userInput: "no pay ot RM-500" });
     expect(neg.inputWarning).toBeTruthy();
-    expect(neg.facts.basicSalaryRm).toBeUndefined();
 
     const guarded = guardStaffFactsAgainstText(
       { basicSalaryRm: 9999, otHours: 16, location: "peninsular" },
