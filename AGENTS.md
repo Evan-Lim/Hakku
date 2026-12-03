@@ -8,7 +8,7 @@
 ## 0. Project in one line
 
 **Hakku** (Hak-ku = "my rights") — a labour-rights / compliance helper for Malaysian workers (full-time + freelancers/gig workers) and SME owners.
-Stack: **Next.js 15 (App Router) + React 19 + TypeScript + MYDS (`@govtechmy/myds-react`) + Tailwind 3.4 + zod + Vitest**. AI runs on **YTL ILMU** (OpenAI-compatible, `https://api.ytlailabs.tech/v1`).
+Stack: **Next.js 15 (App Router) + React 19 + TypeScript + MYDS (`@govtechmy/myds-react`) + Tailwind 3.4 + zod + Vitest**. AI runs on **YTL ILMU** (OpenAI-compatible, `https://api.ilmu.ai/v1`).
 
 Competition: **ILMUcode: Jom Bina**. Build week is 1–7 Dec, **submissions due 8 Dec, 12pm** (live link + GitHub repo + 2-minute demo video + proof a real user used it).
 
