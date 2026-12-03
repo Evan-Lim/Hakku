@@ -5,6 +5,7 @@
 
 import { runAgent } from "./runAgent";
 import { mirrorReference } from "./portals";
+import { needsTextResponse, runContractCheck, type ContractRequest, type ContractResponse } from "./contract";
 import type { AgentRequest, AgentResponse, AgentSubmitRequest, AgentSubmitResponse } from "./types";
 
 const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC_EXPORT === "true";
@@ -27,4 +28,11 @@ export async function callHakkuAgent(req: AgentRequest): Promise<AgentResponse> 
 export async function callHakkuAgentSubmit(req: AgentSubmitRequest): Promise<AgentSubmitResponse> {
   if (req.target !== "mirror" || !req.consentConfirmed) throw new Error("Only consented submissions to Hakku mirrors are allowed.");
   return (await post<AgentSubmitResponse>("/api/agent/submit", req)) ?? mirrorReference(req.portalId);
+}
+
+/** Contract check: the API route uses ILMU when live; on the static site the rule engine runs here. */
+export async function callContractCheck(req: ContractRequest): Promise<ContractResponse> {
+  const api = await post<ContractResponse>("/api/contract", req);
+  if (api) return api;
+  return req.text?.trim() ? runContractCheck(req.text) : needsTextResponse({ fallbackNotice: "Static demo: photos can't be read here." });
 }
