@@ -67,7 +67,7 @@ Hakku integrates five YTL ILMU model roles (`src/app/api/ilmu/*` + `src/lib/ilmu
 - **`ilmu-tts-v2`**: Reads audit summaries aloud (with native browser `speechSynthesis` `ms-MY`/`en-MY` fallback in Sovereign Demo / Static modes).
 
 ### Mode Toggle (Live API vs Sovereign Demo / Static Fallback)
-- **Full-Stack Next.js Server (`npm run dev` / `npm run start`):** Reads `ILMU_API_KEY` from `.env.local` on the server side (`src/lib/ilmu/client.ts`). When the navbar toggle is set to `ILMU: Live API` and credentials exist, live requests go straight to `https://api.ytlailabs.tech/v1`; otherwise Hakku falls back smoothly to `demoEngine.ts`.
+- **Full-Stack Next.js Server (`npm run dev` / `npm run start`):** Reads `ILMU_API_KEY` from `.env.local` on the server side (`src/lib/ilmu/client.ts`). When the navbar toggle is set to `ILMU: Live API` and credentials exist, live requests go straight to `https://api.ilmu.ai/v1`; otherwise Hakku falls back smoothly to `demoEngine.ts`.
 - **Static Netlify Drop (`netlify-static/`):** Built via `npm run build:netlify` with `NEXT_PUBLIC_STATIC_EXPORT=true`. The client bridge (`src/lib/ilmu/browserBridge.ts`) routes all AI interactions cleanly through in-browser Sovereign Sandbox handlers (`demoEngine.ts`) and browser Web Speech synthesis—retaining 100% of interactive features with zero 404 errors.
 
 ---

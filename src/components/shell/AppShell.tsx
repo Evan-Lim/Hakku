@@ -55,8 +55,8 @@ function InnerShell({ children }: { children: React.ReactNode }) {
 
   const isMirrorRoute = pathname?.startsWith("/portals/");
 
-  // The Hakku v5 app on "/" brings its own header, menu and footer.
-  if (pathname === "/") return <>{children}</>;
+  // The desk on "/" and the older v5 app on "/v5" bring their own header and layout.
+  if (pathname === "/" || pathname === "/v5" || pathname === "/v5/") return <>{children}</>;
 
   return (
     <div className="flex min-h-screen flex-col bg-bg-white text-txt-black-900">
@@ -89,15 +89,8 @@ function InnerShell({ children }: { children: React.ReactNode }) {
           <NavbarMenuItem href="/tanya" asChild>
             <Link href="/tanya">{t(locale, "navAsk")}</Link>
           </NavbarMenuItem>
-          <NavbarMenuItem href="/workspace" asChild>
-            <Link href="/workspace">{t(locale, "navWorkspace")}</Link>
-          </NavbarMenuItem>
-          <NavbarMenuItem href="/portals" asChild>
-            <Link href="/portals">{t(locale, "navPortals")}</Link>
-          </NavbarMenuItem>
-          <NavbarMenuItem href="/vision" asChild>
-            <Link href="/vision">{t(locale, "navVision")}</Link>
-          </NavbarMenuItem>
+          {/* Workspace, portal mirrors and vision stay reachable from the footer; the top bar keeps
+              the two things a real user needs so judges follow one clear path. */}
         </NavbarMenu>
 
         <NavbarAction>
