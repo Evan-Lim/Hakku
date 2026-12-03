@@ -7,7 +7,7 @@ export const ILMU_CONFIG = {
   chatModel: process.env.ILMU_CHAT_MODEL || "ilmu-v3.1",
   visionModel: process.env.ILMU_VISION_MODEL || "ilmu-vision-v1.3",
   asrModel: process.env.ILMU_ASR_MODEL || "ilmu-asr-v4.2",
-  ttsModel: process.env.ILMU_TTS_MODEL || "ilmu-tts-v2",
+  ttsModel: process.env.ILMU_TTS_MODEL || "ilmu-tts-v2.1", // v2.1: BM + English with Malaysian speech patterns
   embeddingModel: process.env.ILMU_EMBEDDING_MODEL || "bge-m3",
 };
 
