@@ -53,9 +53,10 @@ const T = {
     lawCheck: "Checking the Employment Act and the rules for your case.",
     owed: (n: number, c: number) => `By my count you're owed ${rm(n)} now${c > 0 ? `, and ${rm(c)} more may be owed later` : ""}.`,
     noMoney: "I didn't find money owed from what you told me, but I've written down what to do next.",
+    noMatch: "I can't work out a claim from that yet. Tell me your basic salary and what wasn't paid, for example \"20 hours of overtime, not paid\".",
     reportReady: "Your report is on the right. Check every line, then choose how to send it. You always press send yourself.",
     pasteNudge: "Paste the contract text here, or upload a photo of it.",
-    chips0: ["HR wants me to sign a contract. Is it OK?", "HR叫我签合约，这个ok吗？", "My boss hasn't paid me for two months"],
+    chips0: ["HR wants me to sign a contract. Is it OK?", "HR叫我签合约，这个ok吗？", "I worked 20 hours overtime last month but OT was not paid. My basic salary is RM2,000."],
     upload: "Upload a photo of my contract", sample: "Try a sample contract", paste: "Paste the text", signedChip: "I already signed, and they're doing this", newChip: "Start a new case",
     tabEv: "Documents", tabRep: "Report",
     dropH: "Drop a photo of your contract or payslip", dropS: "or tap to choose (JPG or PNG). PDFs are kept as evidence only.",
@@ -100,9 +101,10 @@ const T = {
     lawCheck: "Menyemak Akta Kerja dan peraturan untuk kes anda.",
     owed: (n: number, c: number) => `Mengikut kiraan saya, anda patut menerima ${rm(n)} sekarang${c > 0 ? `, dan ${rm(c)} lagi mungkin perlu dibayar kemudian` : ""}.`,
     noMoney: "Saya tidak jumpa wang yang tertunggak daripada maklumat anda, tetapi saya sudah tulis langkah seterusnya.",
+    noMatch: "Saya belum dapat mengira tuntutan daripada maklumat itu. Beritahu gaji pokok anda dan apa yang tidak dibayar, contohnya \"kerja lebih masa 20 jam, tidak dibayar\".",
     reportReady: "Laporan anda ada di sebelah kanan. Semak setiap baris, kemudian pilih cara menghantar. Anda sendiri yang tekan hantar.",
     pasteNudge: "Tampal teks kontrak di sini, atau muat naik gambarnya.",
-    chips0: ["HR suruh saya tandatangan kontrak. Okey ke?", "HR叫我签合约，这个ok吗？", "Bos tak bayar gaji saya dua bulan"],
+    chips0: ["HR suruh saya tandatangan kontrak. Okey ke?", "HR叫我签合约，这个ok吗？", "Saya kerja lebih masa 20 jam bulan lepas tapi tak dibayar. Gaji pokok saya RM2,000."],
     upload: "Muat naik gambar kontrak saya", sample: "Cuba kontrak contoh", paste: "Tampal teks", signedChip: "Saya sudah tandatangan, dan syarikat buat begini", newChip: "Mula kes baharu",
     tabEv: "Dokumen", tabRep: "Laporan",
     dropH: "Letak gambar kontrak atau slip gaji di sini", dropS: "atau tekan untuk memilih (JPG atau PNG). PDF disimpan sebagai bukti sahaja.",
@@ -169,7 +171,7 @@ export default function HakkuDesk() {
 
   const [stage, setStage] = useState<Stage>("listen");
   const [working, setWorking] = useState(false);
-  const [reached, setReached] = useState(0);
+  const [visited, setVisited] = useState<Stage[]>([]);
   const [caps, setCaps] = useState<Cap[]>([]);
   const [talking, setTalking] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
@@ -260,7 +262,9 @@ export default function HakkuDesk() {
       const h = scene.clientHeight;
       if (!w || !h) return;
       const vw = Math.min(900, (340 * w) / h);
-      const x = Math.max(0, Math.min(900 - vw, 521 - vw / 2));
+      // Narrow screens: centre on the helper, not between helper and monitor.
+      const cx = vw < 420 ? 478 : 521;
+      const x = Math.max(0, Math.min(900 - vw, cx - vw / 2));
       svg.setAttribute("viewBox", `${x.toFixed(1)} 0 ${vw.toFixed(1)} 340`);
     });
     ro.observe(scene);
@@ -276,7 +280,7 @@ export default function HakkuDesk() {
   const go = (s: Stage, isWorking = false) => {
     setStage(s);
     setWorking(isWorking);
-    setReached((r) => Math.max(r, STAGES.indexOf(s)));
+    setVisited((v) => (v.includes(s) ? v : [...v, s]));
   };
   const say = useCallback((text: string) => {
     setCaps((c) => [...c, { w: "h", text }]);
@@ -314,7 +318,7 @@ export default function HakkuDesk() {
     setQuestion(null);
     setEmailTo("");
     setPasteText("");
-    setReached(0);
+    setVisited([]);
     setRepOpen(false);
     setTab("ev");
     go("listen");
@@ -331,7 +335,7 @@ export default function HakkuDesk() {
     setMode("contract");
     go("ask");
     say(t.contractAsk);
-    setRepOpen(true);
+    if (window.innerWidth > 900) setRepOpen(true);
     setTab("ev");
   };
 
@@ -389,6 +393,12 @@ export default function HakkuDesk() {
       return;
     }
     setQuestion(null);
+    if (!r.report && r.findings.length === 0) {
+      go("ask");
+      say(t.noMatch);
+      setBusy(false);
+      return;
+    }
     go("law", true);
     say(t.lawCheck);
     await sleep(2000);
@@ -415,16 +425,23 @@ export default function HakkuDesk() {
     if (!text || busy) return;
     user(text);
     if (mode === "complaint" && question) {
-      const next = { ...answers, [question.key]: text };
+      const opt = question.options?.find((o) => o.label.toLowerCase() === text.toLowerCase() || o.value.toLowerCase() === text.toLowerCase());
+      const next = { ...answers, [question.key]: opt ? opt.value : text };
       setAnswers(next);
       void runAgentStep(message, next);
+      return;
+    }
+    if (mode === "complaint" && agent && !agent.report) {
+      const more = `${message} ${text}`;
+      setMessage(more);
+      void runAgentStep(more, answers);
       return;
     }
     if (mode === "contract" && !contract) {
       if (text.length > 200) void checkContractNow({ text });
       else {
         say(t.pasteNudge);
-        setRepOpen(true);
+        if (window.innerWidth > 900) setRepOpen(true);
         setTab("ev");
       }
       return;
@@ -739,7 +756,7 @@ export default function HakkuDesk() {
               </span>
               <b>
                 {L === "ms" ? f.titleMs : f.titleEn}
-                {f.amountRm > 0 && <span className="hkd-amt"> {rm(f.amountRm)}</span>}
+                {f.amountRm > 0 && !(L === "ms" ? f.titleMs : f.titleEn).includes(rm(f.amountRm)) && <span className="hkd-amt"> {rm(f.amountRm)}</span>}
               </b>
               <details>
                 <summary>{t.how}</summary>
@@ -776,7 +793,6 @@ export default function HakkuDesk() {
     </>
   );
 
-  const reachedIdx = reached;
   const visibleCaps = caps.slice(-2);
 
   return (
@@ -848,8 +864,8 @@ export default function HakkuDesk() {
             <div className="spane">
               <p className="hint">{t.sideHint}</p>
               {STAGES.map((k, i) => (
-                <div key={k} className={`step${k === stage ? " cur" : ""}${i < reachedIdx && k !== stage ? " done" : ""}`}>
-                  <span className="dot">{i < reachedIdx && k !== stage ? "✓" : i + 1}</span>
+                <div key={k} className={`step${k === stage ? " cur" : ""}${visited.includes(k) && k !== stage ? " done" : ""}`}>
+                  <span className="dot">{visited.includes(k) && k !== stage ? "✓" : i + 1}</span>
                   {t.st[k]}
                 </div>
               ))}
@@ -931,6 +947,7 @@ export default function HakkuDesk() {
             className="comp"
             onSubmit={(e) => {
               e.preventDefault();
+              if (busy) return;
               const v = input;
               setInput("");
               handle(v);
