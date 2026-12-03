@@ -36,6 +36,7 @@ const SUB_ISSUES = [
 
 const boundedNumber = (max = 10_000_000) => z.number().finite().min(0).max(max);
 const staffFactsSchema = z.object({
+  pendingCorrectionField: z.enum(["hourlyRateRm"]).optional(),
   categoryConfirmed: z.boolean().optional(),
   subIssue: z.enum(SUB_ISSUES).optional(),
   location: z.enum(["peninsular", "sabah", "sarawak"]).optional(),
@@ -47,7 +48,7 @@ const staffFactsSchema = z.object({
   noticeWeeks: boundedNumber(520).optional(), otHours: boundedNumber(10000).optional(), otType: z.enum(["normal", "rest", "ph"]).optional(),
   otPaidRm: boundedNumber().optional(), manualOrDriver: z.boolean().optional(), lindungOptedOut: z.boolean().optional(),
   lindungDeductedRm: boundedNumber().optional(), epfNotDeducted: z.boolean().optional(), extraChecked: z.boolean().optional(),
-  hourlyRateRm: boundedNumber(200).optional(), hoursThisMonth: boundedNumber(10000).optional(), hoursPerDay: boundedNumber(24).optional(),
+  hourlyRateRm: boundedNumber(100_000).optional(), hoursThisMonth: boundedNumber(10000).optional(), hoursPerDay: boundedNumber(24).optional(),
   daysWorked: boundedNumber(366).optional(), partTimeScope: z.enum(["event", "monthly"]).optional(), bossSetsShifts: z.boolean().optional(),
   riderIssue: z.enum(["payout", "suspension", "both"]).optional(), pendingPayoutRm: boundedNumber().optional(),
   daysSinceWorkCompleted: boundedNumber(10000).optional(), hasAgreedPayoutTerm: z.boolean().optional(), contractPaymentDays: boundedNumber(10000).optional(),
@@ -83,7 +84,7 @@ const staffTurnSchema = z.object({
     /(?:actually|sebenarnya|maaf|sorry).{0,35}(?:boss|employer|majikan|freelancer|rider|pekerja|worker|staf)/i.test(value.userInput);
   if (explicitSwitch) return;
 
-  const shared = new Set(["categoryConfirmed", "subIssue", "location", "counterpartyName", "referenceIds"]);
+  const shared = new Set(["categoryConfirmed", "subIssue", "location", "counterpartyName", "referenceIds", "pendingCorrectionField"]);
   const categoryFields: Record<Exclude<(typeof CATEGORIES)[number], "unclassified">, Set<string>> = {
     worker: new Set(["employmentType", "basicSalaryRm", "fixedAllowanceRm", "unpaidAllowanceRm", "unpaidMonths", "terminatedWithoutNotice", "yearsOfService", "noticeWeeks", "otHours", "otType", "otPaidRm", "manualOrDriver", "lindungOptedOut", "lindungDeductedRm", "epfNotDeducted", "extraChecked", "hourlyRateRm", "hoursThisMonth", "hoursPerDay", "daysWorked", "partTimeScope", "bossSetsShifts"]),
     gig_rider: new Set(["riderIssue", "pendingPayoutRm", "daysSinceWorkCompleted", "hasAgreedPayoutTerm", "contractPaymentDays", "suspensionDays", "averageDailyEarningsRm", "inquiryOutcome", "suspensionAlreadyPaidRm", "wrongfulDeductionRm"]),

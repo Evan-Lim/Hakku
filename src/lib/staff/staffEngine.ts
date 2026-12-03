@@ -205,13 +205,19 @@ type HourlyRateParse = { value?: number; ambiguous: boolean; mentioned: boolean 
 
 function parseHourlyRateCorrection(text: string): HourlyRateParse {
   const input = text.replace(/(?:below|under|bawah|di bawah|minimum(?:\s+rate)?(?:\s+of)?|<|<=)\s*rm\s?8\.72(?:\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam))?/gi, "");
-  const rateContext = /hourly\s+rate|kadar\s+sejam|gaji\s+sejam|per\s+hour|an\s+hour|sejam|时薪|每小时|小时工资|\/\s*hr\b|\bhr\b/i.test(input);
+  if (/\bworked\s+\d+(?:\.\d+)?\s*(?:hours?|hrs?|hr)\b/i.test(input)) return { ambiguous: false, mentioned: false };
+  const rateContext = /hourly\s+rate|kadar\s+sejam|gaji\s+sejam|per\s+hour|an\s+hour|\/\s*(?:hr|hour)\b|sejam|时薪|每小时|小时工资/i.test(input);
   if (!rateContext) return { ambiguous: false, mentioned: false };
-  if (/(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时).{0,90}(?:\bor\b|not sure|unsure|tak pasti|不确定|还是)/i.test(input)) {
+  if (/\b\d+(?:\.\d{1,2})?\s+or\s+(?:rm\s*)?\d+(?:\.\d{1,2})?.{0,20}(?:per hour|an hour|\/\s*hr)\b/i.test(input) ||
+      /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时).{0,90}(?:\bor\b|not sure|unsure|tak pasti|不确定)/i.test(input)) {
     return { ambiguous: true, mentioned: true };
   }
+  if (/\bwhat(?:'s| is) the minimum hourly rate\b/i.test(input) && !/my hourly rate|i (?:get|am paid|earn)|paid\s+rm/i.test(input)) {
+    return { ambiguous: false, mentioned: false };
+  }
+  if (/\brm\s*(?:\d+(?:\.\d+){2,}|\.\d+|\d+(?:\.\d+)?[eE][+-]?\d+)\b/i.test(input)) return { ambiguous: true, mentioned: true };
 
-  const numberRe = /(?:rm\s*)?(-?\d+(?:\.\d+)?)/gi;
+  const numberRe = /(?:rm\s*)?(-?\d+(?:\.\d+)?)(?!\d|\.\d|[eE][+-]?\d)/gi;
   const candidates: Array<{ value: number; start: number; end: number; raw: string }> = [];
   for (const match of input.matchAll(numberRe)) {
     const raw = match[1];
@@ -220,22 +226,19 @@ function parseHourlyRateCorrection(text: string): HourlyRateParse {
     const prefix = input.slice(Math.max(0, start - 55), start);
     const previous = candidates[candidates.length - 1];
     const betweenPrevious = previous ? input.slice(previous.end, start) : "";
-    const linkedToPrevious = Boolean(
-      previous &&
-      betweenPrevious.length <= 24 &&
-      /^(?:\s|,|and|or|to|not|不是|而不是|现在|now|sorry|instead|actually|更正|说错|应该)*$/i.test(betweenPrevious)
-    );
+    const linkedToPrevious = Boolean(previous && betweenPrevious.length <= 40 && /\b(?:and|or|to|not|now|sorry|instead|actually|it is)\b|不是|而是|而不是|现在|更正|说错|应该/i.test(betweenPrevious));
     const trailing = input.slice(start + match[0].length);
     if (/^\s*(?:hours?|hrs?|h\b|jam\b|个?小时|钟头|days?|hari|天)/i.test(trailing)) continue;
     if (/^\s*(?:worked|bekerja|工作)/i.test(trailing)) continue;
     const tiedToRate =
       linkedToPrevious ||
-      /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时|小时工资|rate\s+(?:is|was|changed|should)|bayar\s+me|pay\s+me|sebenarnya|sekarang|sorry|now|instead|should\s+be|应该|说错|更正|而不是|不是)\D{0,24}$/i.test(prefix) ||
-      /^\s*(?:\/\s*hr\b|per\s+hour|an\s+hour|sejam|每小时|一小时)/i.test(trailing);
+      /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时|小时工资|rate\s+(?:is|was|changed|should)|bayar\s+me|pay\s+me|paid|it is|it's|sebenarnya|其实|sekarang|sorry|now|instead|should\s+be|应该|说错|更正|而不是|不是|其实是)\D{0,24}(?:rm\s*)?$/i.test(prefix) ||
+      /^\s*(?:\/\s*(?:hr|hour)\b|per\s+hour|an\s+hour|sejam|每小时|一小时)/i.test(trailing);
     if (!tiedToRate) continue;
-    if (!Number.isFinite(value) || value < 0 || value > 200 || !/^\d+(?:\.\d{1,2})?$/.test(raw)) {
+    if (!Number.isFinite(value) || value < 0 || value > 100_000 || !/^\d+(?:\.\d{1,2})?$/.test(raw)) {
       return { ambiguous: true, mentioned: true };
     }
+    if (value > 200) return { ambiguous: true, mentioned: true };
     candidates.push({ value, start, end: start + match[0].length, raw });
   }
   if (candidates.length === 0) {
@@ -243,16 +246,20 @@ function parseHourlyRateCorrection(text: string): HourlyRateParse {
       ? { ambiguous: false, mentioned: false }
       : { ambiguous: true, mentioned: true };
   }
-  if (candidates.length === 1) return { value: candidates[0].value, ambiguous: false, mentioned: true };
-
   const textLower = input.toLowerCase();
   const notIdx = Math.max(textLower.lastIndexOf(" not "), textLower.lastIndexOf("不是"), textLower.lastIndexOf("而不是"));
-  // In "7.60, not 7.20" the value before "not" is the corrected value.
+  // Negated values are not corrections; resolve explicit "not old, it is new" to the affirmative value.
   if (notIdx >= 0) {
     const preceding = candidates.filter((c) => c.end <= notIdx);
+    const following = candidates.filter((c) => c.start > notIdx);
+    if (following.length && /(?:it is|it'?s|而是|其实是|应该是)/i.test(input.slice(notIdx))) {
+      return { value: candidates[candidates.length - 1].value, ambiguous: false, mentioned: true };
+    }
     if (preceding.length) return { value: preceding[preceding.length - 1].value, ambiguous: false, mentioned: true };
+    return { ambiguous: true, mentioned: true };
   }
-  const explicitNewValue = /(?:should\s+be|sebenarnya|sekarang|应该是|应该为|时薪应该是)\s*(?:rm\s*)?(\d+(?:\.\d{1,2})?)/i.exec(input);
+  if (candidates.length === 1) return { value: candidates[0].value, ambiguous: false, mentioned: true };
+  const explicitNewValue = /(?:should\s+be|sebenarnya|sekarang|其实是|应该是|应该为|时薪应该是)\s*(?:rm\s*)?(\d+(?:\.\d{1,2})?)/i.exec(input);
   if (explicitNewValue) return { value: Number(explicitNewValue[1]), ambiguous: false, mentioned: true };
   if (/(?:now|instead|sorry|correction|actually|changed\s+from|from\s+.{1,20}\s+to|silap|maaf|说错|更正)/i.test(input)) {
     return { value: candidates[candidates.length - 1].value, ambiguous: false, mentioned: true };
@@ -1117,6 +1124,31 @@ export function guardStaffFactsAgainstText(
     if (val !== undefined) cjkUnitNums.add(val);
   }
   const allowed = (n: number) => numsInText.has(n) || wordNumsInText.has(n) || kNums.has(n) || cjkUnitNums.has(n);
+  const amountMatches = (pattern: RegExp, value: number) => {
+    for (const match of conversationText.matchAll(new RegExp(pattern.source, "gi"))) {
+      const capturedAmount = match.slice(1).find(Boolean) ?? "";
+      const amount = Number(capturedAmount.replace(/,/g, ""));
+      if (Number.isFinite(amount) && amount === value) return true;
+    }
+    return false;
+  };
+  const fieldAssociated = (key: keyof StaffCaseFacts, value: number) => {
+    const exactPatterns: Partial<Record<keyof StaffCaseFacts, RegExp>> = {
+      basicSalaryRm: /basic\s+(?:monthly\s+)?salary\s*(?:is|of|:)?\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)|(?:gaji\s+(?:asas|pokok)|底薪|基本工资)\s*(?:is| ialah|为)?\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)/i,
+      otPaidRm: /(?:paid|received)\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?).{0,18}\b(?:ot|overtime)\b|\b(?:ot|overtime)\b.{0,18}(?:paid|received)\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)/i,
+      hourlyRateRm: /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪(?:其实)?(?:是)?|每小时工资)\s*(?:is|was|:| ialah|其实是|应该是)?\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)|(?:paid|pay me)\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)\s*(?:\/\s*hr|per hour|an hour)/i,
+      hoursThisMonth: /(?:total\s+hours|hours\s+(?:worked|this\s+month)|worked)\s*(?:are|is|:)?\s*(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr|jam)?|总共\s*(\d+(?:\.\d+)?)\s*小时/i,
+    };
+    const pattern = exactPatterns[key];
+    if (pattern) return amountMatches(pattern, value);
+    const context = fieldContext[key];
+    if (!context) return false;
+    const indexes = [...conversationText.matchAll(new RegExp(String.raw`(?:RM\s*)?(${String(value).replace(".", "\\.")})(?![\d.])`, "gi"))];
+    return indexes.some((match) => {
+      const start = match.index ?? 0;
+      return context.test(conversationText.slice(Math.max(0, start - 24), start + match[0].length + 16));
+    });
+  };
 
   const numericKeys = new Set<keyof StaffCaseFacts>([
     "basicSalaryRm",
@@ -1194,18 +1226,47 @@ export function guardStaffFactsAgainstText(
   ]);
 
   const out: Partial<StaffCaseFacts> = {};
+  const numericMax: Partial<Record<keyof StaffCaseFacts, number>> = {
+    unpaidMonths: 120,
+    yearsOfService: 80,
+    noticeWeeks: 520,
+    otHours: 10_000,
+    hourlyRateRm: 200,
+    hoursThisMonth: 10_000,
+    hoursPerDay: 24,
+    daysWorked: 366,
+    daysSinceWorkCompleted: 10_000,
+    contractPaymentDays: 10_000,
+    suspensionDays: 10_000,
+    averageDailyEarningsRm: 100_000,
+    stampYears: 100,
+    signedDaysAgo: 10_000,
+    duplicateCopies: 1_000,
+  };
   for (const [k, v] of Object.entries(candidate)) {
     const key = k as keyof StaffCaseFacts;
     if (!allowedKeys.has(key)) continue;
     if (numericKeys.has(key)) {
       const context = fieldContext[key];
-      if (typeof v === "number" && Number.isFinite(v) && v >= 0 && allowed(v) && context?.test(conversationText)) {
+      const max = numericMax[key] ?? 10_000_000;
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max && allowed(v) && context?.test(conversationText) && fieldAssociated(key, v)) {
         (out as Record<string, unknown>)[k] = v;
       }
     } else if (booleanKeys.has(key)) {
-      if (typeof v === "boolean") (out as Record<string, unknown>)[k] = v;
+      const evidence: Partial<Record<keyof StaffCaseFacts, RegExp>> = {
+        terminatedWithoutNotice: /(?:fired|terminated|dismissed|sacked|dibuang kerja|diberhentikan|被炒|被辞退).{0,30}(?:without notice|no notice|tanpa notis|没给通知|无通知)|(?:without notice|no notice|tanpa notis|没给通知|无通知).{0,30}(?:fired|terminated|dismissed|sacked|被炒|被辞退)/i,
+        manualOrDriver: /(?:manual worker|manual labour|driver|rider|pemandu|pekerja manual|手动工|司机|骑手)/i,
+        lindungOptedOut: /(?:opt(?:ed)? out|opt-?out|tarik diri|keluar daripada).{0,30}(?:lindung)|(?:lindung).{0,30}(?:opt(?:ed)? out|opt-?out|tarik diri|keluar)/i,
+        epfNotDeducted: /(?:no|not|never|missing|unpaid).{0,20}(?:epf|kwsp)|(?:epf|kwsp).{0,20}(?:not paid|missing|tak bayar|tidak dibayar|没交)/i,
+        bossSetsShifts: /(?:boss|employer|majikan).{0,25}(?:sets?|controls?|atur|tetapkan).{0,15}(?:shift|syif)|老板.{0,10}排班/i,
+        extraChecked: /(?:extra deductions?|additional deductions?|potongan tambahan|额外扣款)/i,
+        hasAgreedPayoutTerm: /(?:agreed|agreed-upon|setuju|dipersetujui|同意).{0,30}(?:payout|payment|bayaran|付款)|(payout|payment|bayaran|付款).{0,30}(?:agreed|agreed-upon|setuju|dipersetujui|同意)/i,
+        hasPaymentTerm: /(?:payment term|net\s*\d+|tempoh bayaran|账期|付款期限)/i,
+        alreadyStamped: /(?:already stamped|has been stamped|sudah dimeterai|telah dimeterai|已盖印|已印花)/i,
+      };
+      if (typeof v === "boolean" && (!evidence[key] || evidence[key]!.test(conversationText))) (out as Record<string, unknown>)[k] = v;
     } else if (enumValues[key]) {
-      if (typeof v === "string" && enumValues[key]!.includes(v)) (out as Record<string, unknown>)[k] = v;
+      if (typeof v === "string" && enumValues[key]!.includes(v) && new RegExp(`\\b${v.replace(/_/g, "[ _-]")}\\b`, "i").test(conversationText)) (out as Record<string, unknown>)[k] = v;
     } else if (key === "counterpartyName") {
       if (typeof v === "string" && v.trim().length <= 160) (out as Record<string, unknown>)[k] = v;
     } else if (key === "referenceIds") {
@@ -3273,19 +3334,61 @@ export function runStaffTurn(
       : detected.category;
   const switchedCategory = Boolean(prevCategory && prevCategory !== "unclassified" && category !== prevCategory);
   const baseFacts: StaffCaseFacts = switchedCategory ? { categoryConfirmed: true } : req.facts ?? {};
+  let workingFacts = baseFacts;
   const confirmed =
     detected.confirmed ||
     Boolean(baseFacts.categoryConfirmed) ||
     (req.categoryOverride !== undefined && req.categoryOverride !== "unclassified");
   const subHint = req.subIssueOverride ?? detected.subIssue;
 
+  if (!switchedCategory && baseFacts.pendingCorrectionField === "hourlyRateRm") {
+    const cancelsCorrection = /\b(?:cancel|ignore) (?:the )?correction\b|keep (?:the )?(?:old|original) rate|use (?:the )?original rate|不用改|保持原来的|取消更正|不改了/i.test(rawInput);
+    const standaloneRate = /^\s*(?:rm\s*)?(\d+(?:\.\d{1,2})?)\s*$/i.exec(rawInput);
+    const parsedRate = standaloneRate ? Number(standaloneRate[1]) : undefined;
+    const corrected = parseHourlyRateCorrection(rawInput);
+    const confirmedRate = parsedRate !== undefined && parsedRate >= 0 && parsedRate <= 100_000
+      ? parsedRate
+      : corrected.mentioned && !corrected.ambiguous
+        ? corrected.value
+        : undefined;
+
+    if (cancelsCorrection) {
+      const { pendingCorrectionField: _pending, ...confirmedFacts } = baseFacts;
+      workingFacts = confirmedFacts;
+    } else if (confirmedRate !== undefined) {
+      const { pendingCorrectionField: _pending, ...confirmedFacts } = baseFacts;
+      workingFacts = { ...confirmedFacts, hourlyRateRm: confirmedRate };
+    } else {
+      const pendingFacts = { ...baseFacts, pendingCorrectionField: "hourlyRateRm" as const };
+      return {
+        executionMode: req.executionMode ?? "demo",
+        modelUsed: req.modelUsed ?? "hakku-staff-rules (Deterministic Fallback)",
+        ...(req.fallbackNotice ? { fallbackNotice: req.fallbackNotice } : {}),
+        action: "ask",
+        pendingCorrection: true,
+        category,
+        categoryLabel: CATEGORY_LABELS[category][lang],
+        subIssue: pendingFacts.subIssue ?? subHint ?? "unknown",
+        facts: pendingFacts,
+        collectedSummary: buildCollectedSummary(lang, category, pendingFacts),
+        progress: computeProgress(category, pendingFacts, buildCollectedSummary(lang, category, pendingFacts).length),
+        replyText: lang === "en"
+          ? "I still need one confirmed hourly rate before updating the assessment. Please reply with a single amount such as RM7.60, or say ‘keep the original rate’ to cancel the correction."
+          : "Saya perlukan satu kadar sejam yang disahkan sebelum mengemas kini penilaian. Berikan satu amaun seperti RM7.60, atau nyatakan ‘kekalkan kadar asal’ untuk membatalkan pembetulan.",
+        quickChips: [],
+        inputPlaceholder: lang === "en" ? "One hourly rate, or keep the original" : "Satu kadar sejam, atau kekalkan kadar asal",
+        disclaimer: DISCLAIMER[lang],
+      };
+    }
+  }
+
   const rateCorrection = parseHourlyRateCorrection(rawInput);
   const isHourlyCase =
-    baseFacts.hourlyRateRm !== undefined ||
+    workingFacts.hourlyRateRm !== undefined ||
     subHint === "part_time_hourly" ||
     /part[- ]?time|event crew|promoter|兼职|时薪|gaji sejam|hourly rate|\/\s*hr\b|\bhr\b/i.test(rawInput);
   if (rateCorrection.mentioned && rateCorrection.ambiguous && isHourlyCase) {
-    const unchangedFacts = baseFacts;
+    const unchangedFacts = { ...workingFacts, pendingCorrectionField: "hourlyRateRm" as const };
     return {
       executionMode: req.executionMode ?? "demo",
       modelUsed: req.modelUsed ?? "hakku-staff-rules (Deterministic Fallback)",
@@ -3310,12 +3413,12 @@ export function runStaffTurn(
     };
   }
 
-  const facts = extractStaffFacts(rawInput, category, confirmed, subHint, baseFacts);
+  const facts = extractStaffFacts(rawInput, category, confirmed, subHint, workingFacts);
   const collectedSummary = buildCollectedSummary(lang, category, facts);
   const progress = computeProgress(category, facts, collectedSummary.length);
   const missing = getMissingField(category, facts);
 
-  const factsChanged = JSON.stringify(facts) !== JSON.stringify(baseFacts);
+  const factsChanged = JSON.stringify(facts) !== JSON.stringify(workingFacts);
   const stuckWarning =
     !negativeFlag && prevMissing && missing && prevMissing === missing && !factsChanged && !switchedCategory
       ? buildInvalidInputWarning(lang, prevMissing)
