@@ -202,6 +202,9 @@ export default function HakkuDesk() {
   const [speechLang, setSpeechLang] = useState<SpeechLang>("en");
   const [ilmuAsr, setIlmuAsr] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
+  const [sayOpen, setSayOpen] = useState(false);
+  const [sayClamped, setSayClamped] = useState(false);
+  const sayRef = useRef<HTMLSpanElement>(null);
 
   const run = useRef(0);
   const sceneRef = useRef<HTMLDivElement>(null);
@@ -266,10 +269,29 @@ export default function HakkuDesk() {
       const cx = vw < 420 ? 478 : 521;
       const x = Math.max(0, Math.min(900 - vw, cx - vw / 2));
       svg.setAttribute("viewBox", `${x.toFixed(1)} 0 ${vw.toFixed(1)} 340`);
+      // Where the helper's head is on screen, so the speech bubble sits above it and points at it.
+      const scale = Math.max(w / vw, h / 340);
+      const offY = h - 340 * scale;
+      const hx = (450 - x) * scale;
+      const headTop = offY + 90 * scale;
+      const bw = Math.min(640, w - 28);
+      const bl = Math.max(14, Math.min(w - 14 - bw, hx - bw * 0.4));
+      const lines = Math.max(2, Math.min(5, Math.floor((headTop - 14 - 18 - 44) / 23)));
+      scene.style.setProperty("--bl", `${bl.toFixed(0)}px`);
+      scene.style.setProperty("--bw", `${bw.toFixed(0)}px`);
+      scene.style.setProperty("--tail", `${Math.max(28, Math.min(bw - 28, hx - bl)).toFixed(0)}px`);
+      scene.style.setProperty("--lines", String(lines));
     });
     ro.observe(scene);
     return () => ro.disconnect();
   }, []);
+
+  useEffect(() => {
+    setSayOpen(false);
+    const el = sayRef.current;
+    const id = window.requestAnimationFrame(() => setSayClamped(!!el && el.scrollHeight > el.clientHeight + 2));
+    return () => window.cancelAnimationFrame(id);
+  }, [caps, L]);
 
   // ---------- helpers ----------
   const showToast = (m: string) => {
@@ -793,7 +815,12 @@ export default function HakkuDesk() {
     </>
   );
 
-  const visibleCaps = caps.slice(-2);
+  // Speech bubble: only Hakku's latest line, above the helper's head; the user's latest line is a
+  // small bubble on the desk. Older lines are not stacked over the scene.
+  const lastHIdx = caps.map((c) => c.w).lastIndexOf("h");
+  const lastH = lastHIdx >= 0 ? caps[lastHIdx] : null;
+  const lastUIdx = caps.map((c) => c.w).lastIndexOf("u");
+  const lastU = lastUIdx >= 0 && lastUIdx >= caps.length - 2 ? caps[lastUIdx] : null;
 
   return (
     <div className={`hkd app${sideOpen ? "" : " noside"}${repOpen ? " rep-on" : ""}`} lang={L === "ms" ? "ms" : "en"}>
@@ -928,12 +955,18 @@ export default function HakkuDesk() {
               <span>{t.pill[stage]}</span>
             </div>
             <div className="caps" aria-live="polite">
-              {visibleCaps.map((c, i) => (
-                <div key={caps.length - visibleCaps.length + i} className={`cap ${c.w}`}>
-                  <b>{c.w === "h" ? "Hakku" : t.you}</b>
-                  <span>{c.text}</span>
+              {lastH && (
+                <button key={`h${lastHIdx}`} type="button" className="say" aria-expanded={sayOpen} onClick={() => setSayOpen((v) => !v)}>
+                  <b>Hakku</b>
+                  <span ref={sayRef}>{lastH.text}</span>
+                  {sayClamped && !sayOpen && <i className="more">{L === "ms" ? "Baca lagi ▾" : "More ▾"}</i>}
+                </button>
+              )}
+              {lastU && (
+                <div key={`u${lastUIdx}`} className="heard" title={lastU.text}>
+                  <b>{t.you}</b> {lastU.text}
                 </div>
-              ))}
+              )}
             </div>
           </div>
           <div className="chips">
