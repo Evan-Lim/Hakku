@@ -8,7 +8,7 @@
 
 - **Who it's for:** Malaysian workers, part-timers, gig riders and freelancers who think they've been underpaid, and small employers checking payroll before payday. Submission line and proof of use: see [docs/SUBMISSION.md](./docs/SUBMISSION.md).
 - **Live link:** _add the Vercel URL here_ (full app with live ILMU: see [docs/DEPLOY_LIVE.md](./docs/DEPLOY_LIVE.md)). The Netlify static build is demo-only because it has no server.
-- **What to try first:** the home page (`/`) walks through one case end to end (who are you → upload → check details → questions → results → send). `/tanya` takes one message in BM, English, 中文 or தமிழ் and does the same in one go. You can also speak (pick the language under the box), and after sending, tap **"I've sent it"** so Hakku tracks the follow-up date and tells you the next step if nobody replies.
+- **What to try first:** the home page (`/`) is the Hakku desk. Ask anything about your job by voice or text. Tap **"HR wants me to sign a contract. Is it OK?"** → **Try a sample contract** (or upload a photo / paste your own) to see each term checked against the Employment Act, the questions to ask HR, and the formal BM report for JTKSM if it is already signed. Tap the overtime example to see a pay claim worked out by the engines. The older step-by-step app is at `/v5`, and `/tanya` is the one-prompt page.
 
 ### How Hakku handles money (QA review, 28 Nov 2026)
 - **Owed now** (confirmed or likely) and **possible later** (depends on an outcome, e.g. a suspension inquiry or a Lindung opt-out) are always shown separately. Possible amounts are never added to the total.
