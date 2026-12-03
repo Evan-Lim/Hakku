@@ -205,11 +205,11 @@ type HourlyRateParse = { value?: number; ambiguous: boolean; mentioned: boolean 
 
 function parseHourlyRateCorrection(text: string): HourlyRateParse {
   const input = text.replace(/(?:below|under|bawah|di bawah|minimum(?:\s+rate)?(?:\s+of)?|<|<=)\s*rm\s?8\.72(?:\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam))?/gi, "");
-  if (/\bworked\s+\d+(?:\.\d+)?\s*(?:hours?|hrs?|hr)\b/i.test(input)) return { ambiguous: false, mentioned: false };
   const rateContext = /hourly\s+rate|kadar\s+sejam|gaji\s+sejam|per\s+hour|an\s+hour|\/\s*(?:hr|hour)\b|sejam|时薪|每小时|小时工资/i.test(input);
   if (!rateContext) return { ambiguous: false, mentioned: false };
-  if (/\b\d+(?:\.\d{1,2})?\s+or\s+(?:rm\s*)?\d+(?:\.\d{1,2})?.{0,20}(?:per hour|an hour|\/\s*hr)\b/i.test(input) ||
-      /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时).{0,90}(?:\bor\b|not sure|unsure|tak pasti|不确定)/i.test(input)) {
+  if (/\b\d+(?:\.\d{1,2})?\s*(?:\bor\b|\batau\b|或者|或)\s*(?:rm\s*)?\d+(?:\.\d{1,2})?.{0,20}(?:per hour|an hour|\/\s*hr)\b/i.test(input) ||
+      /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时).{0,60}(?:rm\s*)?\d+(?:\.\d{1,2})?\s*(?:\bor\b|\batau\b|或者|或)\s*(?:rm\s*)?\d+(?:\.\d{1,2})?/i.test(input) ||
+      /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时).{0,45}(?:rm\s*)?\d+(?:\.\d{1,2})?.{0,16}(?:(?:not sure|unsure).{0,18}(?:which rate|if.{0,12}(?:correct|right|rate)|whether.{0,12}(?:correct|right|rate))|tak pasti.{0,12}(?:kadar|betul|benar)|(?:不确定|不知道).{0,10}(?:哪个|是不是|对不对|正确|时薪))/i.test(input)) {
     return { ambiguous: true, mentioned: true };
   }
   if (/\bwhat(?:'s| is) the minimum hourly rate\b/i.test(input) && !/my hourly rate|i (?:get|am paid|earn)|paid\s+rm/i.test(input)) {
@@ -298,7 +298,7 @@ export function classifyStaffCategory(
   }
 
   // Explicit category button selections or crystal-clear cues
-  if (/^1\.(?!\d)|full[- ]?time worker|part[- ]?time.*worker|worker \/ employee|pekerja \/ staf|i'?m a worker|saya pekerja|worker\s*[—–-]|sebenarnya.*(?:worker|pekerja)/i.test(t)) {
+  if (/^1\.(?!\d)|full[- ]?time worker|part[- ]?time.*worker|worker \/ employee|pekerja \/ staf|i(?:'?m| am) a worker|saya pekerja|worker\s*[—–-]|sebenarnya.*(?:worker|pekerja)/i.test(t)) {
     const isUmbrellaWorkerChip = /(?:or|atau)\s*(?:part[- ]?time|kerja sambilan)/i.test(t);
     const sub: StaffSubIssue | undefined = isUmbrellaWorkerChip
       ? prevFacts?.subIssue
@@ -1135,6 +1135,7 @@ export function guardStaffFactsAgainstText(
   const fieldAssociated = (key: keyof StaffCaseFacts, value: number) => {
     const exactPatterns: Partial<Record<keyof StaffCaseFacts, RegExp>> = {
       basicSalaryRm: /basic\s+(?:monthly\s+)?salary\s*(?:is|of|:)?\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)|(?:gaji\s+(?:asas|pokok)|底薪|基本工资)\s*(?:is| ialah|为)?\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)/i,
+      otHours: /(?:\b(?:ot|overtime)\b.{0,16}(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr|jam)?|\b(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr|jam).{0,20}\b(?:ot|overtime)\b)/i,
       otPaidRm: /(?:paid|received)\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?).{0,18}\b(?:ot|overtime)\b|\b(?:ot|overtime)\b.{0,18}(?:paid|received)\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)/i,
       hourlyRateRm: /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪(?:其实)?(?:是)?|每小时工资)\s*(?:is|was|:| ialah|其实是|应该是)?\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)|(?:paid|pay me)\s*(?:rm\s*)?([\d,]+(?:\.\d{1,2})?)\s*(?:\/\s*hr|per hour|an hour)/i,
       hoursThisMonth: /(?:total\s+hours|hours\s+(?:worked|this\s+month)|worked)\s*(?:are|is|:)?\s*(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|hr|jam)?|总共\s*(\d+(?:\.\d+)?)\s*小时/i,
@@ -1253,18 +1254,53 @@ export function guardStaffFactsAgainstText(
         (out as Record<string, unknown>)[k] = v;
       }
     } else if (booleanKeys.has(key)) {
-      const evidence: Partial<Record<keyof StaffCaseFacts, RegExp>> = {
-        terminatedWithoutNotice: /(?:fired|terminated|dismissed|sacked|dibuang kerja|diberhentikan|被炒|被辞退).{0,30}(?:without notice|no notice|tanpa notis|没给通知|无通知)|(?:without notice|no notice|tanpa notis|没给通知|无通知).{0,30}(?:fired|terminated|dismissed|sacked|被炒|被辞退)/i,
-        manualOrDriver: /(?:manual worker|manual labour|driver|rider|pemandu|pekerja manual|手动工|司机|骑手)/i,
-        lindungOptedOut: /(?:opt(?:ed)? out|opt-?out|tarik diri|keluar daripada).{0,30}(?:lindung)|(?:lindung).{0,30}(?:opt(?:ed)? out|opt-?out|tarik diri|keluar)/i,
-        epfNotDeducted: /(?:no|not|never|missing|unpaid).{0,20}(?:epf|kwsp)|(?:epf|kwsp).{0,20}(?:not paid|missing|tak bayar|tidak dibayar|没交)/i,
-        bossSetsShifts: /(?:boss|employer|majikan).{0,25}(?:sets?|controls?|atur|tetapkan).{0,15}(?:shift|syif)|老板.{0,10}排班/i,
-        extraChecked: /(?:extra deductions?|additional deductions?|potongan tambahan|额外扣款)/i,
-        hasAgreedPayoutTerm: /(?:agreed|agreed-upon|setuju|dipersetujui|同意).{0,30}(?:payout|payment|bayaran|付款)|(payout|payment|bayaran|付款).{0,30}(?:agreed|agreed-upon|setuju|dipersetujui|同意)/i,
-        hasPaymentTerm: /(?:payment term|net\s*\d+|tempoh bayaran|账期|付款期限)/i,
-        alreadyStamped: /(?:already stamped|has been stamped|sudah dimeterai|telah dimeterai|已盖印|已印花)/i,
+      const evidence: Partial<Record<keyof StaffCaseFacts, { true: RegExp; false: RegExp }>> = {
+        terminatedWithoutNotice: {
+          true: /(?:fired|terminated|dismissed|sacked|dibuang kerja|diberhentikan|被炒|被辞退).{0,30}(?:without notice|no notice|tanpa notis|没给通知|无通知)|(?:without notice|no notice|tanpa notis|没给通知|无通知).{0,30}(?:fired|terminated|dismissed|sacked|被炒|被辞退)/i,
+          false: /(?:fired|terminated|dismissed|sacked).{0,30}(?:with notice|notice was given)|(?:with notice|notice was given).{0,30}(?:fired|terminated|dismissed|sacked)/i,
+        },
+        manualOrDriver: {
+          true: /(?:manual worker|manual labour|driver|rider|pemandu|pekerja manual|手动工|司机|骑手)/i,
+          false: /(?:office|admin(?:istrative)?|desk) worker|non-manual|pekerja pejabat|kerja pentadbiran|办公室职员|非体力劳动/i,
+        },
+        lindungOptedOut: {
+          true: /(?:opt(?:ed)? out|opt-?out|tarik diri|keluar daripada).{0,30}(?:lindung)|(?:lindung).{0,30}(?:opt(?:ed)? out|opt-?out|tarik diri|keluar)/i,
+          false: /(?:opt(?:ed)? in|stayed in|remain(?:ed)? enrolled|kekal menyertai|不退出|继续参加).{0,30}lindung|lindung.{0,30}(?:opt(?:ed)? in|stayed in|remain(?:ed)? enrolled|kekal menyertai|不退出|继续参加)/i,
+        },
+        epfNotDeducted: {
+          true: /(?:no|not|never|missing|unpaid).{0,20}(?:epf|kwsp)|(?:epf|kwsp).{0,20}(?:not paid|missing|tak bayar|tidak dibayar|没交)/i,
+          false: /(?:epf|kwsp).{0,25}(?:paid|remitted|contributed|dibayar|dicarum|已缴|有缴)|(?:paid|remitted|contributed|dibayar|dicarum).{0,25}(?:epf|kwsp)/i,
+        },
+        bossSetsShifts: {
+          true: /(?:boss|employer|majikan).{0,25}(?:sets?|controls?|arranges?|assigns?|atur|tetapkan).{0,15}(?:shift|syif)|老板.{0,10}排班/i,
+          false: /(?:boss|employer|majikan).{0,20}(?:does not|doesn't|do not|don't|never|tak|tidak).{0,20}(?:set|control|arrange|assign|atur|tetapkan).{0,15}(?:shift|syif)|(?:own hours|choose my shifts|pilih waktu sendiri|自己安排时间|老板不排班)/i,
+        },
+        extraChecked: {
+          true: /(?:extra|additional) deductions?.{0,25}(?:yes|there is|i have|rm\s*\d+)|(?:yes|there is|i have).{0,25}(?:extra|additional) deductions?/i,
+          false: /(?:no|none|tiada|tak ada|没有).{0,15}(?:extra|additional) deductions?|(?:extra|additional) deductions?.{0,15}(?:none|no|tiada|tak ada|没有)/i,
+        },
+        hasAgreedPayoutTerm: {
+          true: /(?:agreed|agreed-upon|setuju|dipersetujui|同意).{0,30}(?:payout|payment|bayaran|付款)|(payout|payment|bayaran|付款).{0,30}(?:agreed|agreed-upon|setuju|dipersetujui|同意)/i,
+          false: /(?:no|not|never|tiada|belum|没有).{0,20}(?:agreed|agreement|setuju|persetujuan).{0,20}(?:payout|payment|bayaran|付款)?|(?:no|not|never|tiada|belum|没有).{0,15}(?:payout|payment|bayaran|付款) term/i,
+        },
+        hasPaymentTerm: {
+          true: /(?:payment term|net\s*\d+|tempoh bayaran|账期|付款期限)/i,
+          false: /(?:no|without|none|tiada|tanpa|没有).{0,15}(?:payment|payout|bayaran|付款).{0,15}(?:term|terms|agreement|期限|条款)?/i,
+        },
+        alreadyStamped: {
+          true: /(?:already stamped|has been stamped|sudah dimeterai|telah dimeterai|已盖印|已印花)/i,
+          false: /(?:not yet stamped|not stamped|belum dimeterai|belum setem|尚未盖印|还没印花)/i,
+        },
       };
-      if (typeof v === "boolean" && (!evidence[key] || evidence[key]!.test(conversationText))) (out as Record<string, unknown>)[k] = v;
+      if (key === "categoryConfirmed" && typeof v === "boolean") {
+        const hasConfirmedCategory = classifyStaffCategory(conversationText).confirmed && classifyStaffCategory(conversationText).category !== "unclassified";
+        if (v === hasConfirmedCategory) (out as Record<string, unknown>)[k] = v;
+      } else if (typeof v === "boolean" && evidence[key]) {
+        const cues = evidence[key]!;
+        const supportedFalse = cues.false.test(conversationText);
+        const supportedTrue = cues.true.test(conversationText) && !supportedFalse;
+        if (supportedTrue !== supportedFalse && v === supportedTrue) (out as Record<string, unknown>)[k] = v;
+      }
     } else if (enumValues[key]) {
       if (typeof v === "string" && enumValues[key]!.includes(v) && new RegExp(`\\b${v.replace(/_/g, "[ _-]")}\\b`, "i").test(conversationText)) (out as Record<string, unknown>)[k] = v;
     } else if (key === "counterpartyName") {
@@ -3388,7 +3424,10 @@ export function runStaffTurn(
     subHint === "part_time_hourly" ||
     /part[- ]?time|event crew|promoter|兼职|时薪|gaji sejam|hourly rate|\/\s*hr\b|\bhr\b/i.test(rawInput);
   if (rateCorrection.mentioned && rateCorrection.ambiguous && isHourlyCase) {
-    const unchangedFacts = { ...workingFacts, pendingCorrectionField: "hourlyRateRm" as const };
+    const unchangedFacts = {
+      ...extractStaffFacts(rawInput, category, confirmed, subHint, workingFacts),
+      pendingCorrectionField: "hourlyRateRm" as const,
+    };
     return {
       executionMode: req.executionMode ?? "demo",
       modelUsed: req.modelUsed ?? "hakku-staff-rules (Deterministic Fallback)",

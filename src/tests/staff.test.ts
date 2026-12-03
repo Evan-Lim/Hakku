@@ -47,6 +47,51 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(JSON.stringify({ narration: corrected.narration, report: corrected.report })).not.toContain("RM54.72");
   });
 
+  it("applies a rate correction and new hours from the same message", () => {
+    const initial = runStaffTurn({ lang: "en", userInput: "I am a part-time event worker in Selangor, hourly rate RM7.20, total 36 hours, boss sets shifts." });
+    const corrected = runStaffTurn({
+      lang: "en", category: initial.category, facts: initial.facts,
+      userInput: "My hourly rate is RM7.60 and I worked 40 hours.",
+    });
+    expect(corrected.action).toBe("resolve");
+    expect(corrected.facts).toMatchObject({ hourlyRateRm: 7.6, hoursThisMonth: 40 });
+    expect(corrected.report?.confirmedTotalRm).toBe(44.8);
+    expect(corrected.report?.detailsParagraphs.join(" ")).toContain("RM44.80");
+    expect(corrected.report?.politeStep1Message).toContain("RM44.80");
+    expect(corrected.narration?.calcText).toContain("RM44.80");
+
+    for (const userInput of [
+      "My hourly rate is RM7.60 or RM8.00, I worked 40 hours.",
+      "My hourly rate is RM7.60 atau RM8.00.",
+      "我的时薪是RM7.60或者RM8.00。",
+    ]) {
+      const pending = runStaffTurn({ lang: "en", category: initial.category, facts: initial.facts, userInput });
+      expect(pending.action).toBe("ask");
+      expect(pending.pendingCorrection).toBe(true);
+      expect(pending.facts.hourlyRateRm).toBe(7.2);
+      expect(pending.report).toBeUndefined();
+      if (userInput.includes("worked 40 hours")) {
+        expect(pending.facts.hoursThisMonth).toBe(40);
+        const clarified = runStaffTurn({ lang: "en", category: pending.category, facts: pending.facts, userInput: "RM7.60" });
+        expect(clarified.report?.confirmedTotalRm).toBe(44.8);
+      }
+    }
+
+    const unrelatedUncertainty = runStaffTurn({
+      lang: "en", category: initial.category, facts: initial.facts,
+      userInput: "My hourly rate is RM7.60; I'm not sure what to do next.",
+    });
+    expect(unrelatedUncertainty.action).toBe("resolve");
+    expect(unrelatedUncertainty.facts.hourlyRateRm).toBe(7.6);
+
+    const uncertainRate = runStaffTurn({
+      lang: "en", category: initial.category, facts: initial.facts,
+      userInput: "My hourly rate is RM7.60, not sure if that is correct.",
+    });
+    expect(uncertainRate.action).toBe("ask");
+    expect(uncertainRate.pendingCorrection).toBe(true);
+  });
+
   it.each([
     "Correction: my hourly rate is RM7.60, not RM7.20. The 36 hours are correct.",
     "My hourly rate is 7.60.",
@@ -529,6 +574,12 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(guardStaffFactsAgainstText({ alreadyStamped: true }, "Hello").alreadyStamped).toBeUndefined();
     expect(guardStaffFactsAgainstText({ hourlyRateRm: 201 }, "My hourly rate is RM201.").hourlyRateRm).toBeUndefined();
     expect(guardStaffFactsAgainstText({ location: "sabah" }, "I work in Sabah.").location).toBe("sabah");
+    expect(guardStaffFactsAgainstText({ otHours: 100 }, "I worked 10 hours OT and received RM100 for OT.").otHours).toBeUndefined();
+    expect(guardStaffFactsAgainstText({ otHours: 10 }, "I worked 10 hours OT and received RM100 for OT.").otHours).toBe(10);
+    expect(guardStaffFactsAgainstText({ bossSetsShifts: false }, "My employer sets shifts.").bossSetsShifts).toBeUndefined();
+    expect(guardStaffFactsAgainstText({ bossSetsShifts: false }, "My employer does not set shifts.").bossSetsShifts).toBe(false);
+    expect(guardStaffFactsAgainstText({ categoryConfirmed: true }, "Hello").categoryConfirmed).toBeUndefined();
+    expect(guardStaffFactsAgainstText({ categoryConfirmed: true }, "I am a worker.").categoryConfirmed).toBe(true);
 
     const scrubbed = scrubPiiText("My IC is 950102-14-5566 and phone 012-3456789");
     expect(scrubbed).toContain("[IC_REDACTED]");
