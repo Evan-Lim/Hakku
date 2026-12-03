@@ -1,8 +1,8 @@
-// POST /api/staff — Virtual Staff conversational endpoint.
+// POST /api/staff — Virtual Staff conversational endpoint (4 Hakku categories).
 // Uses YTL ILMU (ilmu-v3.1) when ILMU_API_KEY is configured (unless mode === "demo")
-// to differentiate user scenarios, handle messy multilingual/Manglish text, and phrase
-// warm virtual-staff responses — while keeping ALL RM calculations, legal citations,
-// and missing-question gates 100% deterministic in TypeScript with an 8s timeout fallback.
+// to differentiate categories/sub-issues, extract stated facts, and phrase warm follow-ups —
+// while deterministic TypeScript enforces every required question, RM calculation, and law citation
+// with an 8-second timeout fallback.
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -18,23 +18,25 @@ import {
   runStaffTurn,
   scrubPiiText,
 } from "@/lib/staff/staffEngine";
-import type { StaffCaseFacts, StaffScenario } from "@/lib/staff/types";
+import type { StaffCaseFacts, StaffCategory, StaffSubIssue } from "@/lib/staff/types";
 
-const SCENARIOS = [
-  "unpaid_wages_termination",
+const CATEGORIES = ["worker", "gig_rider", "freelancer", "sme", "unclassified"] as const;
+const SUB_ISSUES = [
   "unpaid_ot_minwage",
-  "part_time_underpay",
-  "gig_rider",
-  "freelancer_invoice",
-  "employer_compliance",
-  "ambiguous",
+  "unpaid_wages_termination",
+  "part_time_hourly",
+  "gig_payout_suspension",
+  "freelance_invoice",
+  "sme_payroll_foreign",
+  "sme_stamp_duty",
+  "unknown",
 ] as const;
 
 const staffTurnSchema = z.object({
   lang: z.enum(["en", "ms"]).default("en"),
   userInput: z.string().min(1).max(4000),
   mode: z.enum(["live", "demo"]).optional(),
-  scenario: z.enum(SCENARIOS).nullable().optional(),
+  category: z.enum(CATEGORIES).nullable().optional(),
   facts: z.record(z.unknown()).optional(),
   history: z
     .array(
@@ -43,47 +45,57 @@ const staffTurnSchema = z.object({
         text: z.string().max(4000),
       })
     )
-    .max(20)
+    .max(24)
     .optional(),
 });
 
-const CLASSIFY_EXTRACT_PROMPT = `You are Hakku, a warm Malaysian workplace rights virtual staff assistant.
-Read the conversation and latest user message (which may be English, Bahasa Melayu, Manglish, Chinese, or Tamil).
-Differentiate which scenario fits best:
-- "unpaid_wages_termination": monthly unpaid wages and/or fired without notice
-- "unpaid_ot_minwage": unpaid overtime (OT), rest day/PH OT, or monthly basic pay below RM1,700
-- "part_time_underpay": hourly / part-time rate issues or shift scheduling
-- "gig_rider": delivery rider (Grab, Foodpanda, Lalamove, ShopeeFood, etc.) unpaid payout or account suspension
-- "freelancer_invoice": direct client / freelance invoice overdue or payment term check
-- "employer_compliance": ONLY when user explicitly says they are the employer/boss checking rules for their staff (NEVER assume employer from short complaints like "no pay ot"!)
-- "ambiguous": unclear / greeting / general help
+const CLASSIFY_EXTRACT_PROMPT = `You are Hakku, a Malaysian workplace rights virtual staff assistant covering 4 exact categories:
+1. "worker": salaried employee (unpaid OT, minimum wage, unpaid wages, fired without notice, LINDUNG 24 Jam, EPF) OR part-time hourly worker
+2. "gig_rider": delivery rider / p-hailing driver (Grab, Lalamove, Foodpanda, ShopeeFood) with late payout or suspension
+3. "freelancer": independent freelancer / creative / tutor with direct client or platform invoice
+4. "sme": SME boss / employer checking staff payroll (2% foreign EPF / PERKESO) or Stamp Duty (lease / contract)
+5. "unclassified": ambiguous / insufficient detail (e.g. bare "no pay ot" or "salary issue" without saying whether user is worker or boss!)
 
 Return ONLY valid JSON:
 {
-  "scenario": one of ${SCENARIOS.join("|")},
+  "category": one of ${CATEGORIES.join("|")},
+  "categoryConfirmed": boolean (false if short/ambiguous like "no pay ot" where worker vs employer isn't explicit yet!),
+  "subIssue": one of ${SUB_ISSUES.join("|")},
   "facts": {
-    "role": "worker"|"rider"|"freelancer"|"employer",
     "location": "peninsular"|"sabah"|"sarawak",
+    "employmentType": "full_time"|"part_time",
     "basicSalaryRm": number,
     "unpaidMonths": number,
     "terminatedWithoutNotice": boolean,
     "otHours": number,
     "otType": "normal"|"rest"|"ph",
+    "otPaidRm": number,
     "manualOrDriver": boolean,
+    "lindungOptedOut": boolean,
+    "lindungDeductedRm": number,
+    "epfNotDeducted": boolean,
     "hourlyRateRm": number,
     "hoursThisMonth": number,
     "bossSetsShifts": boolean,
+    "riderIssue": "payout"|"suspension"|"both",
     "pendingPayoutRm": number,
     "daysSinceWorkCompleted": number,
     "suspensionDays": number,
     "averageDailyEarningsRm": number,
+    "hiredVia": "direct_client"|"platform",
     "invoiceAmountRm": number,
+    "hasPaymentTerm": boolean,
     "contractPaymentDays": number,
-    "viaPlatform": boolean,
+    "smeFocus": "payroll"|"stamp_lease"|"stamp_contract",
+    "staffCitizenship": "local"|"foreign"|"mixed",
+    "staffBasicSalaryRm": number,
+    "stampMonthlyRm": number,
+    "stampYears": number,
+    "signedDaysAgo": number,
     "counterpartyName": string
   }
 }
-CRITICAL: Only include numbers the user literally wrote (or word numbers like "two months" -> 2). Never invent or compute money. Omit unknown keys.`;
+CRITICAL: Only extract numbers literally written by the user. Never invent, compute, or estimate Ringgit amounts. Omit unknown keys.`;
 
 const LIVE_TIMEOUT_MS = 8000;
 
@@ -108,7 +120,7 @@ export async function POST(req: NextRequest) {
   const baseReq = {
     lang: data.lang,
     userInput: data.userInput,
-    scenario: data.scenario ?? null,
+    category: data.category ?? null,
     facts: (data.facts ?? {}) as StaffCaseFacts,
     history: data.history,
   };
@@ -150,7 +162,9 @@ export async function POST(req: NextRequest) {
     const parsedJson =
       startIdx !== -1 && endIdx > startIdx
         ? (JSON.parse(rawJsonText.slice(startIdx, endIdx + 1)) as {
-            scenario?: StaffScenario;
+            category?: StaffCategory;
+            categoryConfirmed?: boolean;
+            subIssue?: StaffSubIssue;
             facts?: Partial<StaffCaseFacts>;
           })
         : {};
@@ -167,28 +181,36 @@ export async function POST(req: NextRequest) {
     const mergedFacts: StaffCaseFacts = {
       ...(data.facts as StaffCaseFacts),
       ...guardedFacts,
+      ...(parsedJson.categoryConfirmed === false && !baseReq.facts.categoryConfirmed
+        ? { categoryConfirmed: false }
+        : {}),
     };
 
-    const validScenario =
-      parsedJson.scenario && SCENARIOS.includes(parsedJson.scenario)
-        ? parsedJson.scenario
+    const validCategory =
+      parsedJson.category && CATEGORIES.includes(parsedJson.category) && parsedJson.categoryConfirmed
+        ? parsedJson.category
+        : undefined;
+    const validSub =
+      parsedJson.subIssue && SUB_ISSUES.includes(parsedJson.subIssue) && parsedJson.subIssue !== "unknown"
+        ? parsedJson.subIssue
         : undefined;
 
     const result = runStaffTurn({
       ...baseReq,
       facts: mergedFacts,
-      scenarioOverride: validScenario,
+      categoryOverride: validCategory,
+      subIssueOverride: validSub,
       executionMode: "live",
       modelUsed: ILMU_CONFIG.chatModel,
     });
 
-    // Optional warm natural-language phrasing for clarifying questions (never touches RM numbers on reports)
+    // Warm phrasing for clarifying question (retains deterministic question clarity & numbers)
     if (result.action === "ask") {
       try {
         const phrasingPrompt =
           data.lang === "ms"
-            ? "Anda ialah Hakku, pembantu maya hak pekerja yang mesra. Tulis semula soalan susulan ini supaya kedengaran semula jadi dan empati dalam Bahasa Melayu (maks 2 ayat). Jangan ubah maksud atau nombor."
-            : "You are Hakku, a warm Malaysian virtual workplace helper. Rewrite this follow-up question in 1-2 natural, empathetic sentences without changing its meaning or any RM figures.";
+            ? "Anda ialah Hakku, pembantu maya hak pekerja yang mesra. Tulis semula soalan susulan ini supaya kedengaran semula jadi dan prihatin dalam Bahasa Melayu (maks 2 ayat). Jangan ubah maksud atau sebarang angka RM."
+            : "You are Hakku, a warm Malaysian virtual workplace rights helper. Rewrite this follow-up question in 1-2 empathetic sentences without changing its exact meaning or any RM figures.";
         const phrased = await client.chat.completions.create(
           {
             model: ILMU_CONFIG.chatModel,
@@ -201,18 +223,17 @@ export async function POST(req: NextRequest) {
           { signal: controller.signal }
         );
         const niceReply = phrased.choices[0]?.message?.content?.trim();
-        if (niceReply && niceReply.length > 10 && niceReply.length < 400) {
+        if (niceReply && niceReply.length > 12 && niceReply.length < 400) {
           result.replyText = niceReply;
         }
       } catch {
-        // Keep deterministic replyText cleanly if optional phrasing skips/times out
+        // Keep deterministic replyText cleanly
       }
     } else if (result.report && result.narration) {
-      // Optional polish of legal explanation narration only if RM amounts match 100%
       try {
         const polishNarrationPrompt =
           data.lang === "ms"
-            ? "Haluskan ayat penerangan undang-undang ini supaya mesra dan jelas dalam 1-2 ayat. JANGAN ubah atau tambah sebarang jumlah RM atau nombor seksyen."
+            ? "Haluskan ayat penerangan undang-undang ini dalam 1-2 ayat yang jelas dan mesra. JANGAN ubah atau tambah sebarang jumlah RM atau nombor seksyen."
             : "Refine this 1-2 sentence workplace law explanation to sound warm and clear. Do NOT alter, add, or remove any RM amounts or section numbers.";
         const polished = await client.chat.completions.create(
           {

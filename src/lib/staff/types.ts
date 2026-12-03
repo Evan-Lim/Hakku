@@ -9,23 +9,37 @@ export type StaffSceneState =
   | "write"
   | "confirm";
 
-export type StaffScenario =
-  | "unpaid_wages_termination"
-  | "unpaid_ot_minwage"
-  | "part_time_underpay"
+/** The exact 4 Hakku categories + unclassified while still gathering intent. */
+export type StaffCategory =
+  | "worker"
   | "gig_rider"
-  | "freelancer_invoice"
-  | "employer_compliance"
-  | "ambiguous";
+  | "freelancer"
+  | "sme"
+  | "unclassified";
+
+export type StaffSubIssue =
+  | "unpaid_ot_minwage"
+  | "unpaid_wages_termination"
+  | "part_time_hourly"
+  | "gig_payout_suspension"
+  | "freelance_invoice"
+  | "sme_payroll_foreign"
+  | "sme_stamp_duty"
+  | "unknown";
 
 export type StaffLocation = "peninsular" | "sabah" | "sarawak";
 
-export type StaffRole = "worker" | "rider" | "freelancer" | "employer";
-
 export interface StaffCaseFacts {
-  role?: StaffRole;
+  categoryConfirmed?: boolean;
+  subIssue?: StaffSubIssue;
   location?: StaffLocation;
+  counterpartyName?: string;
+  referenceIds?: string[];
+
+  // Category 1: Worker / Employee (Full-time OR Part-time)
+  employmentType?: "full_time" | "part_time";
   basicSalaryRm?: number;
+  fixedAllowanceRm?: number;
   unpaidMonths?: number;
   terminatedWithoutNotice?: boolean;
   noticeWeeks?: number;
@@ -33,19 +47,39 @@ export interface StaffCaseFacts {
   otType?: "normal" | "rest" | "ph";
   otPaidRm?: number;
   manualOrDriver?: boolean;
+  lindungOptedOut?: boolean;
+  lindungDeductedRm?: number;
+  epfNotDeducted?: boolean;
+  extraChecked?: boolean;
   hourlyRateRm?: number;
   hoursThisMonth?: number;
   bossSetsShifts?: boolean;
+
+  // Category 2: Gig Rider (Act 872)
+  riderIssue?: "payout" | "suspension" | "both";
   pendingPayoutRm?: number;
   daysSinceWorkCompleted?: number;
+  hasAgreedPayoutTerm?: boolean;
+  contractPaymentDays?: number;
   suspensionDays?: number;
   averageDailyEarningsRm?: number;
+  inquiryOutcome?: "no_reason" | "ongoing" | "no_fault";
+  suspensionAlreadyPaidRm?: number;
+
+  // Category 3: Freelancer
+  hiredVia?: "direct_client" | "platform";
   invoiceAmountRm?: number;
-  contractPaymentDays?: number;
-  viaPlatform?: boolean;
-  counterpartyName?: string;
-  payPeriod?: string;
-  referenceIds?: string[];
+  hasPaymentTerm?: boolean;
+
+  // Category 4: SME / Business Owner
+  smeFocus?: "payroll" | "stamp_lease" | "stamp_contract";
+  staffCitizenship?: "local" | "foreign" | "mixed";
+  staffBasicSalaryRm?: number;
+  stampMonthlyRm?: number;
+  stampYears?: number;
+  signedDaysAgo?: number;
+  alreadyStamped?: boolean;
+  duplicateCopies?: number;
 }
 
 export interface StaffReportLineItem {
@@ -81,11 +115,16 @@ export interface StaffHistoryItem {
   text: string;
 }
 
+export interface StaffSummaryChip {
+  label: string;
+  value: string;
+}
+
 export interface StaffTurnRequest {
   lang: StaffLang;
   userInput: string;
   mode?: "live" | "demo";
-  scenario?: StaffScenario | null;
+  category?: StaffCategory | null;
   facts?: StaffCaseFacts;
   history?: StaffHistoryItem[];
 }
@@ -104,9 +143,12 @@ export interface StaffTurnResponse {
   modelUsed: string;
   fallbackNotice?: string;
   action: "ask" | "resolve";
-  scenario: StaffScenario;
-  scenarioLabel: string;
+  category: StaffCategory;
+  categoryLabel: string;
+  subIssue: StaffSubIssue;
   facts: StaffCaseFacts;
+  collectedSummary: StaffSummaryChip[];
+  progress: { answered: number; total: number };
   inputWarning?: string;
   replyText: string;
   quickChips: string[];

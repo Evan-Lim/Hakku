@@ -249,6 +249,45 @@
   gap: 6px;
 }
 
+.vs-collected {
+  margin-top: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  font-size: 12px;
+}
+
+.vs-collected-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 800;
+  color: var(--blue);
+  margin-bottom: 6px;
+}
+
+.vs-collected-list {
+  display: grid;
+  gap: 4px;
+}
+
+.vs-collected-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.vs-collected-row span {
+  color: var(--mute);
+}
+
+.vs-collected-row b {
+  text-align: right;
+  color: var(--ink);
+}
+
 .vs-side .vs-newc {
   min-height: 42px;
   border-radius: 12px;
