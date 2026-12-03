@@ -61,7 +61,7 @@ const T = {
     owed: (n: number, c: number) => `By my count you're owed ${rm(n)} now${c > 0 ? `, and ${rm(c)} more may be owed later` : ""}.`,
     noMoney: "I didn't find money owed from what you told me, but I've written down what to do next.",
     noMatch: "I can't work out a claim from that yet. If it's about a contract, tap \"Check my contract\". If it's about pay, tell me your basic salary and what wasn't paid, for example \"20 hours of overtime, not paid\".",
-    checkContract: "Check my contract", replay: "Hear again", playMine: "Play my recording", speed: "Voice speed",
+    checkContract: "Check my contract", replay: "Hear again", editMine: "Edit", showAll: "Show all", heardFull: "What Hakku heard", playMine: "Play my recording", speed: "Voice speed",
     reportReady: "Your report is on the right. Check every line, then choose how to send it. You always press send yourself.",
     pasteNudge: "Paste the contract text here, or upload a photo of it.",
     chips0: ["HR wants me to sign a contract. Is it OK?", "HR叫我签合约，这个ok吗？", "I worked 20 hours overtime last month but OT was not paid. My basic salary is RM2,000."],
@@ -116,7 +116,7 @@ const T = {
     owed: (n: number, c: number) => `Mengikut kiraan saya, anda patut menerima ${rm(n)} sekarang${c > 0 ? `, dan ${rm(c)} lagi mungkin perlu dibayar kemudian` : ""}.`,
     noMoney: "Saya tidak jumpa wang yang tertunggak daripada maklumat anda, tetapi saya sudah tulis langkah seterusnya.",
     noMatch: "Saya belum dapat mengira tuntutan daripada maklumat itu. Jika ini tentang kontrak, tekan \"Semak kontrak saya\". Jika tentang gaji, beritahu gaji pokok anda dan apa yang tidak dibayar, contohnya \"kerja lebih masa 20 jam, tidak dibayar\".",
-    checkContract: "Semak kontrak saya", replay: "Dengar lagi", playMine: "Main rakaman saya", speed: "Kelajuan suara",
+    checkContract: "Semak kontrak saya", replay: "Dengar lagi", editMine: "Ubah", showAll: "Lihat semua", heardFull: "Apa yang Hakku dengar", playMine: "Main rakaman saya", speed: "Kelajuan suara",
     reportReady: "Laporan anda ada di sebelah kanan. Semak setiap baris, kemudian pilih cara menghantar. Anda sendiri yang tekan hantar.",
     pasteNudge: "Tampal teks kontrak di sini, atau muat naik gambarnya.",
     chips0: ["HR suruh saya tandatangan kontrak. Okey ke?", "HR叫我签合约，这个ok吗？", "Saya kerja lebih masa 20 jam bulan lepas tapi tak dibayar. Gaji pokok saya RM2,000."],
@@ -229,6 +229,9 @@ export default function HakkuDesk() {
   const [ilmuAsr, setIlmuAsr] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
   const [sayOpen, setSayOpen] = useState(false);
+  const [heardOpen, setHeardOpen] = useState(false);
+  const [heardClamped, setHeardClamped] = useState(false);
+  const heardRef = useRef<HTMLSpanElement>(null);
   const [sayClamped, setSayClamped] = useState(false);
   const sayRef = useRef<HTMLSpanElement>(null);
 
@@ -325,8 +328,13 @@ export default function HakkuDesk() {
 
   useEffect(() => {
     setSayOpen(false);
+    setHeardOpen(false);
     const el = sayRef.current;
-    const id = window.requestAnimationFrame(() => setSayClamped(!!el && el.scrollHeight > el.clientHeight + 2));
+    const id = window.requestAnimationFrame(() => {
+      setSayClamped(!!el && el.scrollHeight > el.clientHeight + 2);
+      const h = heardRef.current;
+      setHeardClamped(!!h && h.scrollWidth > h.clientWidth + 2);
+    });
     return () => window.cancelAnimationFrame(id);
   }, [caps, L]);
 
@@ -521,6 +529,13 @@ export default function HakkuDesk() {
     const text = raw.trim();
     if (!text || busy) return;
     user(text, audio);
+    // Answering a pay question with "they want me to sign a contract…" means a new topic.
+    if (mode === "complaint" && question && isContractQuestion(text) && !/\d/.test(text)) {
+      setAgent(null);
+      setQuestion(null);
+      startContract();
+      return;
+    }
     if (mode === "complaint" && question) {
       const opt = question.options?.find((o) => o.label.toLowerCase() === text.toLowerCase() || o.value.toLowerCase() === text.toLowerCase());
       const next = { ...answers, [question.key]: opt ? opt.value : text };
@@ -1138,15 +1153,51 @@ export default function HakkuDesk() {
                 </div>
               )}
               {lastU && !listening && !transcribing && (
-                <div key={`u${lastUIdx}`} className={`heard${lastU.audio ? " has-audio" : ""}`} title={lastU.text}>
+                <div key={`u${lastUIdx}`} className={`heard${lastU.audio ? " has-audio" : ""}${heardOpen ? " open" : ""}`}>
                   {lastU.audio && (
                     <button type="button" className="mine" aria-label={t.playMine} title={t.playMine} onClick={() => playMine(lastU.audio!)}>
                       ▶
                     </button>
                   )}
-                  <span className="ht">
-                    <b>{t.you}</b> {lastU.text}
+                  <span
+                    ref={heardRef}
+                    className="ht"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={heardOpen}
+                    title={heardOpen ? "" : t.showAll}
+                    onClick={() => (heardClamped || heardOpen) && setHeardOpen((v) => !v)}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === " ") && (heardClamped || heardOpen)) {
+                        e.preventDefault();
+                        setHeardOpen((v) => !v);
+                      }
+                    }}
+                  >
+                    <b>{heardOpen ? t.heardFull : t.you}</b> {lastU.text}
                   </span>
+                  {heardClamped && !heardOpen && (
+                    <button type="button" className="hmore" aria-label={t.showAll} onClick={() => setHeardOpen(true)}>
+                      ▾
+                    </button>
+                  )}
+                  {heardOpen && (
+                    <span className="hact">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInput(lastU.text);
+                          setHeardOpen(false);
+                          window.setTimeout(() => (document.querySelector('.hkd input[aria-label="Message"]') as HTMLInputElement | null)?.focus(), 50);
+                        }}
+                      >
+                        ✏️ {t.editMine}
+                      </button>
+                      <button type="button" onClick={() => setHeardOpen(false)}>
+                        ▴
+                      </button>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
