@@ -7,7 +7,7 @@
 export type SpeakResult = "ok" | "near" | "none";
 
 /** Reads `text` aloud. Resolves "near" when no voice for `lang` exists and the closest one is used. */
-export function speak(text: string, lang: string, onEnd: () => void): Promise<SpeakResult> {
+export function speak(text: string, lang: string, onEnd: () => void, rate = 0.95): Promise<SpeakResult> {
   const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
   if (!synth || typeof SpeechSynthesisUtterance === "undefined") return Promise.resolve("none");
   try {
@@ -40,7 +40,7 @@ export function speak(text: string, lang: string, onEnd: () => void): Promise<Sp
       } else {
         u.lang = lang;
       }
-      u.rate = 0.95;
+      u.rate = rate;
       u.onend = onEnd;
       u.onerror = onEnd;
       try {
