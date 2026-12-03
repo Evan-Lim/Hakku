@@ -7,7 +7,7 @@
 export type SpeakResult = "ok" | "near" | "none";
 
 /** Reads `text` aloud. Resolves "near" when no voice for `lang` exists and the closest one is used. */
-export function speak(text: string, lang: string, onEnd: () => void): Promise<SpeakResult> {
+export function speak(text: string, lang: string, onEnd: () => void, rate = 0.95): Promise<SpeakResult> {
   const synth = typeof window !== "undefined" ? window.speechSynthesis : undefined;
   if (!synth || typeof SpeechSynthesisUtterance === "undefined") return Promise.resolve("none");
   try {
@@ -40,7 +40,7 @@ export function speak(text: string, lang: string, onEnd: () => void): Promise<Sp
       } else {
         u.lang = lang;
       }
-      u.rate = 0.95;
+      u.rate = rate;
       u.onend = onEnd;
       u.onerror = onEnd;
       try {
@@ -94,4 +94,23 @@ export function createRecognizer(lang: string): RecognitionLike | null {
   r.lang = lang;
   r.interimResults = false;
   return r;
+}
+
+/**
+ * Which voice suits this text: Chinese characters → zh-CN; more Malay than English words → ms-MY
+ * (speak() falls back to an Indonesian voice); otherwise en-MY. Works on mixed "bahasa rojak" text.
+ */
+export function speechLangFor(text: string): "zh-CN" | "ms-MY" | "en-MY" {
+  const cjk = (text.match(/[㐀-鿿]/g) ?? []).length;
+  if (cjk >= 4) return "zh-CN";
+  const words = text.toLowerCase().match(/[a-z]+/g) ?? [];
+  const MS = new Set(["saya", "anda", "awak", "tidak", "tak", "untuk", "dengan", "yang", "ini", "itu", "dan", "atau", "boleh", "kerja", "gaji", "bulan", "hari", "jam", "sila", "kami", "kepada", "dalam", "akan", "sudah", "belum", "lagi", "apa", "bila", "berapa", "majikan", "pekerja", "laporan", "kontrak", "semak", "tuntutan", "perlu", "ada", "bagi", "jika", "sebelum", "selepas", "anda"]);
+  const EN = new Set(["the", "you", "your", "and", "to", "is", "are", "of", "for", "in", "it", "this", "that", "with", "have", "what", "when", "how", "can", "will", "please", "pay", "work", "my", "me", "i", "be", "not", "on", "or"]);
+  let ms = 0;
+  let en = 0;
+  for (const w of words) {
+    if (MS.has(w)) ms++;
+    else if (EN.has(w)) en++;
+  }
+  return ms > en ? "ms-MY" : "en-MY";
 }
