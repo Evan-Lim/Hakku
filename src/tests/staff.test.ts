@@ -612,4 +612,100 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(s2.inputWarning).toContain("RM1,700.00");
     expect(s2.report!.detailsParagraphs[0]).toContain("AMARAN PELANGGARAN GAJI MINIMUM");
   });
+
+  it("Round-3 QA catches: Alor Setar (W5), 1-turn Tawau (W3), allowance Step-1 (W4), 1-turn BM Gig (G4), no_fault dual (G3), and >30d exempt (S3)", () => {
+    // R3-W3: 1-turn BM Sabah 1-yr tenure "dibuang kerja tanpa notis" -> 4w notice = RM4,000 total
+    const w3 = walkTurns(
+      ["Saya kerja 1 tahun di Tawau, gaji pokok RM2,000 sebulan, 1 bulan gaji belum dibayar dan dibuang kerja tanpa notis"],
+      "ms"
+    );
+    expect(w3.category).toBe("worker");
+    expect(w3.subIssue).toBe("unpaid_wages_termination");
+    expect(w3.action).toBe("resolve");
+    expect(w3.report!.confirmedTotalRm).toBe(4000);
+    expect(w3.report!.provisions.join(" ")).not.toContain("60A");
+
+    // R3-W5: Alor Setar resolves peninsular, negative -1700 recovers cleanly on 1700 -> RM135.10
+    const w5 = walkTurns(
+      [
+        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "OT tak dibayar / Gaji Minimum / Potongan slip gaji",
+        "Alor Setar",
+        "-1700",
+        "1700",
+        "OT Hari Kerja Biasa (1.5x)",
+        "10 jam",
+        "0",
+        "Potongan LINDUNG RM12.50 selepas tarik diri dan KWSP tidak dicarum",
+      ],
+      "ms"
+    );
+    expect(w5.action).toBe("resolve");
+    expect(w5.facts.location).toBe("peninsular");
+    expect(w5.facts.basicSalaryRm).toBe(1700);
+    expect(w5.report!.confirmedTotalRm).toBeCloseTo(135.1, 2);
+
+    // R3-W4: >RM4,000 manual role with RM200 allowance itemizes OT + allowance in politeStep1Message
+    const w4 = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Unpaid OT / Minimum Wage / Payslip deductions",
+      "Melaka",
+      "4200",
+      "factory technician",
+      "Rest Day Work (2.0x)",
+      "8",
+      "nothing paid",
+      "unpaid allowance RM200",
+    ]);
+    expect(w4.report!.confirmedTotalRm).toBeCloseTo(523.08, 2);
+    expect(w4.report!.politeStep1Message).toContain("RM323.08");
+    expect(w4.report!.politeStep1Message).toContain("RM200.00");
+    expect(w4.report!.provisions.join(" ")).toContain("60(3)(b)");
+
+    // R3-G4: 1-turn BM Foodpanda "belum bayar bayaran RM375 untuk rujukan FP-8821 sudah 9 hari lalu"
+    const g4 = walkTurns(
+      ["Foodpanda belum bayar bayaran RM375 untuk rujukan FP-8821 sudah 9 hari lalu"],
+      "ms"
+    );
+    expect(g4.action).toBe("resolve");
+    expect(g4.facts.riderIssue).toBe("payout");
+    expect(g4.report!.confirmedTotalRm).toBe(375);
+    expect(g4.report!.politeStep1Message).toContain("FP-8821");
+
+    // R3-G3: dual cleared no_fault demands RM360 suspension pay + RM600 payout = RM960
+    const g3 = walkTurns([
+      "2. Gig Rider — late payout or suspension",
+      "Both late payout & account suspended",
+      "Grab payout RM600 unpaid",
+      "12",
+      "8",
+      "90",
+      "Platform found no fault",
+      "Nothing paid (RM0)",
+    ]);
+    expect(g3.report!.confirmedTotalRm).toBe(960);
+    expect(g3.report!.politeStep1Message).toContain("RM360.00");
+    expect(g3.report!.politeStep1Message).toContain("RM960.00");
+
+    // R3-F4 & R3-F5: Day 0 BM copy ("siap hari ini") & platform freelancer phrasing ("via Fiverr")
+    const f4 = walkTurns(["3. Freelancer — invois klien tertunggak", "Terus oleh klien", "4900", "Net 14", "0"], "ms");
+    expect(f4.report!.politeStep1Message).toContain("siap hari ini");
+
+    const f5 = walkTurns(["My Fiverr invoice for RM1,600 under Net 14 terms was delivered 19 days ago and is still unpaid"]);
+    expect(f5.action).toBe("resolve");
+    expect(f5.report!.detailsParagraphs[0]).toContain("via Fiverr");
+    expect(f5.report!.politeStep1Message).toContain("Fiverr Support");
+
+    // R3-S3: <=RM3,000 exempt contract >30d explains s.47A RM0 instead of stale 30d advice
+    const s3 = walkTurns([
+      "4. SME Owner — EPF/PERKESO or stamp duty",
+      "Employment Contract Stamp Duty (>RM3,000 check)",
+      "3000",
+      "50",
+    ]);
+    expect(s3.report!.confirmedTotalRm).toBe(0);
+    expect(s3.report!.detailsParagraphs[1]).toContain("50 days have elapsed");
+    expect(s3.report!.detailsParagraphs[1]).toContain("RM0.00");
+    expect(s3.report!.evidenceChecklist.join(" ")).not.toContain("payment receipt");
+  });
 });
