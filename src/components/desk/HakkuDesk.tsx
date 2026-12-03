@@ -1,0 +1,1068 @@
+"use client";
+
+// Hakku desk (v6 design): one helper you can ask anything about your job.
+// - "Is this contract OK?" → read the contract (ILMU vision) → check each term with the rule engine
+//   → questions for HR → if already signed and happening, a formal BM report for JTKSM.
+// - "My boss didn't pay me" → the one-prompt agent (engines calculate) → formal BM report.
+// The user always checks and presses send. Hakku is not a government agency.
+
+import "./desk.css";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useHakku } from "@/lib/store/HakkuContext";
+import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
+import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/lib/agent/contract";
+import { buildGmailComposeUrl, buildJtksmReportPack, isValidEmail, saveReportPack } from "@/lib/agent/handoff";
+import { createTrackedCase, daysUntilFollowUp, loadCases, nextStepIfNoReply, saveCases, sortCases, updateStatus, type TrackChannel, type TrackedCase } from "@/lib/agent/tracker";
+import type { AgentQuestion, AgentRequest, AgentResponse } from "@/lib/agent/types";
+import { callIlmuAsr, callIlmuStatus } from "@/lib/ilmu/browserBridge";
+import { createRecognizer, speak, stopSpeaking } from "@/components/agent/speech";
+import { SCENE_SVG } from "./scene";
+
+type Lc = "en" | "ms";
+type Stage = "listen" | "ask" | "read" | "law" | "calc" | "write" | "confirm";
+type Mode = null | "contract" | "complaint";
+type Cap = { w: "h" | "u"; text: string };
+type Chip = { label: string; act?: "upload" | "sample" | "paste" | "signed" | "new"; value?: string };
+type Doc = { id: number; name: string; size: number; kind: "contract" | "payslip" | "other"; url: string | null };
+type Pending = { kind: "gmail" | "copy" | "portal" | "lapor"; target: "hr" | "report" | "complaint" } | null;
+type SpeechLang = "ms" | "en" | "zh" | "ta";
+
+const STAGES: Stage[] = ["listen", "ask", "read", "law", "calc", "write", "confirm"];
+const SPEECH: [SpeechLang, string, string][] = [["ms", "BM", "ms-MY"], ["en", "EN", "en-MY"], ["zh", "中文", "zh-CN"], ["ta", "தமிழ்", "ta-IN"]];
+const rm = (n: number) => "RM" + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+const T = {
+  en: {
+    steps: "Steps", tag: "Your work rights helper", voice: "Voice reply", report: "Report",
+    sideH: "Case steps", casesH: "My cases", sideHint: "What Hakku is doing now.", newc: "New case", send: "Send",
+    ph: "Ask Hakku anything about your job…", you: "You", sign: "not a government agency", b3: "Please check",
+    st: { listen: "Listen", ask: "Ask", read: "Read document", law: "Check the law", calc: "Calculate", write: "Write it up", confirm: "Your check" } as Record<Stage, string>,
+    pill: { listen: "Listening", ask: "Waiting for you", read: "Reading your document", law: "Checking the law", calc: "Calculating", write: "Writing", confirm: "Waiting for your check" } as Record<Stage, string>,
+    greet: "Hi, I'm Hakku. Ask me anything about your job: a contract you're about to sign, your pay, overtime or leave. Talk or type, in any language.",
+    contractAsk: "Sure, let's check it before you sign. Send me a photo of the contract, or paste its text.",
+    reading: "Let me read your contract.",
+    needText: "I couldn't read that photo here. Please paste the contract text, or try the sample contract.",
+    checking: "Now I'm checking each term against the Employment Act 1955.",
+    vRisk: (r: number, a: number) => `I found ${plural(r, "term")} below the legal minimum${a ? `, and ${a} more to ask about` : ""}. I'd ask HR before you sign. I've written the questions for you on the right.`,
+    vAsk: (a: number) => `Nothing is below the legal minimum, but ${plural(a, "point")} ${a === 1 ? "is" : "are"} worth asking about before you sign. Your questions for HR are on the right.`,
+    vOk: "The basics are in line with the law. I can't promise every clause is fair, so read it once more before you sign.",
+    looking: "Let me look into that.",
+    lawCheck: "Checking the Employment Act and the rules for your case.",
+    owed: (n: number, c: number) => `By my count you're owed ${rm(n)} now${c > 0 ? `, and ${rm(c)} more may be owed later` : ""}.`,
+    noMoney: "I didn't find money owed from what you told me, but I've written down what to do next.",
+    reportReady: "Your report is on the right. Check every line, then choose how to send it. You always press send yourself.",
+    pasteNudge: "Paste the contract text here, or upload a photo of it.",
+    chips0: ["HR wants me to sign a contract. Is it OK?", "HR叫我签合约，这个ok吗？", "My boss hasn't paid me for two months"],
+    upload: "Upload a photo of my contract", sample: "Try a sample contract", paste: "Paste the text", signedChip: "I already signed, and they're doing this", newChip: "Start a new case",
+    tabEv: "Documents", tabRep: "Report",
+    dropH: "Drop a photo of your contract or payslip", dropS: "or tap to choose (JPG or PNG). PDFs are kept as evidence only.",
+    pasteH: "Or paste the contract text", pasteBtn: "Check this text",
+    kinds: { contract: "Contract or offer letter", payslip: "Payslip", other: "Other document" },
+    readThis: "Check this contract", pdfNote: "I can't read PDFs yet. Take a photo of each page, or paste the text.",
+    tooBig: (n: string) => `${n} is over 10 MB, so it was skipped.`,
+    verdict: { risk: "Don't sign yet", ask: "Ask HR first", ok: "No problems found in the basics" },
+    verdictSub: { risk: "Some terms are below the legal minimum.", ask: "Some points are unclear or unusual.", ok: "Hakku checked the legal minimums only." },
+    lv: { risk: "Below the law", ask: "Ask about this", ok: "OK" },
+    askHrH: "Your message to HR", copy: "Copy (for WhatsApp)", to: "To", toPh: "hr@company.com", gmail: "Open in Gmail", emailNeed: "Type an email address to open Gmail.",
+    signedH: "Already signed, and the company is doing this?", signedSub: "Hakku wrote a formal report for the Labour Department (JTKSM). Fill in the [brackets], check it, then send it yourself.",
+    noReport: "Nothing here is below the legal minimum, so there's nothing to report.",
+    wfw: "Copy and open Working for Workers (JTKSM)", lapor: "Prepare the JTKSM report",
+    owedNow: "Owed now", later: "Possible later, not in the total", total: "Total owed now", how: "How we worked it out",
+    mTitle: "Check before sending", mCheck: "I have checked that the details are correct", cancel: "Cancel", go: "Continue",
+    mText: { gmail: "This opens a Gmail draft. Nothing is sent until you press Send in Gmail.", copy: "This copies the text so you can paste it into WhatsApp.", portal: "This copies your report and opens the JTKSM Working for Workers portal. You log in and submit it yourself.", lapor: "This opens the JTKSM report page with your case filled in." },
+    sent: "Done. I've saved this case to My cases and I'll show you when to follow up.",
+    copied: "Copied. Paste it into WhatsApp or the form.",
+    noCases: "No cases yet. They appear here after you send something.",
+    due: (n: number) => (n > 1 ? `Follow up in ${n} days` : n === 1 ? "Follow up tomorrow" : n === 0 ? "Follow up today" : `Follow-up ${-n} day${n === -1 ? "" : "s"} late`),
+    paid: "Sorted", noReply: "No reply yet", resolved: "Resolved", next: "Next step", open: "Open",
+    micNo: "I can't use the microphone here, so please type.", speakIn: "Speak in",
+    edit: "You can edit the text before sending.", disclaimer: "Guidance, not legal advice. Hakku is not a government agency.",
+    sampleNote: "Sample contract with made-up names.", checked: "What Hakku read",
+  },
+  ms: {
+    steps: "Langkah", tag: "Pembantu hak pekerja anda", voice: "Balasan suara", report: "Laporan",
+    sideH: "Langkah kes", casesH: "Kes saya", sideHint: "Apa yang Hakku sedang buat.", newc: "Kes baharu", send: "Hantar",
+    ph: "Tanya Hakku apa sahaja tentang kerja anda…", you: "Anda", sign: "bukan agensi kerajaan", b3: "Sila semak",
+    st: { listen: "Dengar", ask: "Tanya", read: "Baca dokumen", law: "Semak undang-undang", calc: "Kira", write: "Tulis", confirm: "Semakan anda" } as Record<Stage, string>,
+    pill: { listen: "Sedang mendengar", ask: "Menunggu anda", read: "Membaca dokumen anda", law: "Menyemak undang-undang", calc: "Mengira", write: "Menulis", confirm: "Menunggu semakan anda" } as Record<Stage, string>,
+    greet: "Hai, saya Hakku. Tanya apa sahaja tentang kerja anda: kontrak yang hendak ditandatangani, gaji, kerja lebih masa atau cuti. Bercakap atau taip, dalam apa-apa bahasa.",
+    contractAsk: "Baik, mari semak sebelum anda tandatangan. Hantar gambar kontrak, atau tampal teksnya.",
+    reading: "Biar saya baca kontrak anda.",
+    needText: "Saya tidak dapat membaca gambar itu di sini. Sila tampal teks kontrak, atau cuba kontrak contoh.",
+    checking: "Sekarang saya semak setiap terma dengan Akta Kerja 1955.",
+    vRisk: (r: number, a: number) => `Saya jumpa ${r} terma di bawah syarat minimum undang-undang${a ? `, dan ${a} lagi yang patut ditanya` : ""}. Saya cadangkan anda bertanya HR sebelum menandatangani. Soalan untuk HR ada di sebelah kanan.`,
+    vAsk: (a: number) => `Tiada terma di bawah syarat minimum, tetapi ${a} perkara patut ditanya sebelum anda tandatangan. Soalan untuk HR ada di sebelah kanan.`,
+    vOk: "Perkara asas selaras dengan undang-undang. Saya tidak boleh menjamin setiap klausa adil, jadi baca sekali lagi sebelum tandatangan.",
+    looking: "Biar saya semak.",
+    lawCheck: "Menyemak Akta Kerja dan peraturan untuk kes anda.",
+    owed: (n: number, c: number) => `Mengikut kiraan saya, anda patut menerima ${rm(n)} sekarang${c > 0 ? `, dan ${rm(c)} lagi mungkin perlu dibayar kemudian` : ""}.`,
+    noMoney: "Saya tidak jumpa wang yang tertunggak daripada maklumat anda, tetapi saya sudah tulis langkah seterusnya.",
+    reportReady: "Laporan anda ada di sebelah kanan. Semak setiap baris, kemudian pilih cara menghantar. Anda sendiri yang tekan hantar.",
+    pasteNudge: "Tampal teks kontrak di sini, atau muat naik gambarnya.",
+    chips0: ["HR suruh saya tandatangan kontrak. Okey ke?", "HR叫我签合约，这个ok吗？", "Bos tak bayar gaji saya dua bulan"],
+    upload: "Muat naik gambar kontrak saya", sample: "Cuba kontrak contoh", paste: "Tampal teks", signedChip: "Saya sudah tandatangan, dan syarikat buat begini", newChip: "Mula kes baharu",
+    tabEv: "Dokumen", tabRep: "Laporan",
+    dropH: "Letak gambar kontrak atau slip gaji di sini", dropS: "atau tekan untuk memilih (JPG atau PNG). PDF disimpan sebagai bukti sahaja.",
+    pasteH: "Atau tampal teks kontrak", pasteBtn: "Semak teks ini",
+    kinds: { contract: "Kontrak atau surat tawaran", payslip: "Slip gaji", other: "Dokumen lain" },
+    readThis: "Semak kontrak ini", pdfNote: "Saya belum boleh membaca PDF. Ambil gambar setiap muka surat, atau tampal teksnya.",
+    tooBig: (n: string) => `${n} melebihi 10 MB, jadi ia tidak dimuat naik.`,
+    verdict: { risk: "Jangan tandatangan dulu", ask: "Tanya HR dahulu", ok: "Tiada masalah pada perkara asas" },
+    verdictSub: { risk: "Ada terma di bawah syarat minimum undang-undang.", ask: "Ada perkara yang tidak jelas atau luar biasa.", ok: "Hakku hanya menyemak syarat minimum undang-undang." },
+    lv: { risk: "Bawah undang-undang", ask: "Tanya tentang ini", ok: "OK" },
+    askHrH: "Mesej anda kepada HR", copy: "Salin (untuk WhatsApp)", to: "Kepada", toPh: "hr@syarikat.com", gmail: "Buka dalam Gmail", emailNeed: "Taip alamat e-mel untuk membuka Gmail.",
+    signedH: "Sudah tandatangan, dan syarikat buat begini?", signedSub: "Hakku telah menulis laporan rasmi untuk Jabatan Tenaga Kerja (JTKSM). Isi [kurungan], semak, kemudian hantar sendiri.",
+    noReport: "Tiada terma di bawah syarat minimum, jadi tiada apa untuk dilaporkan.",
+    wfw: "Salin dan buka Working for Workers (JTKSM)", lapor: "Sediakan laporan JTKSM",
+    owedNow: "Patut dibayar sekarang", later: "Mungkin kemudian, tidak dalam jumlah", total: "Jumlah patut dibayar sekarang", how: "Cara kiraan",
+    mTitle: "Semak sebelum hantar", mCheck: "Saya telah menyemak bahawa butiran adalah betul", cancel: "Batal", go: "Teruskan",
+    mText: { gmail: "Ini membuka draf Gmail. Tiada apa dihantar sehingga anda tekan Hantar dalam Gmail.", copy: "Ini menyalin teks supaya anda boleh tampal dalam WhatsApp.", portal: "Ini menyalin laporan anda dan membuka portal Working for Workers JTKSM. Anda log masuk dan hantar sendiri.", lapor: "Ini membuka halaman laporan JTKSM dengan kes anda telah diisi." },
+    sent: "Selesai. Saya simpan kes ini dalam Kes saya dan akan beritahu bila perlu susulan.",
+    copied: "Disalin. Tampal dalam WhatsApp atau borang.",
+    noCases: "Belum ada kes. Kes muncul di sini selepas anda menghantar sesuatu.",
+    due: (n: number) => (n > 1 ? `Susulan dalam ${n} hari` : n === 1 ? "Susulan esok" : n === 0 ? "Susulan hari ini" : `Susulan lewat ${-n} hari`),
+    paid: "Selesai", noReply: "Belum ada jawapan", resolved: "Selesai", next: "Langkah seterusnya", open: "Buka",
+    micNo: "Mikrofon tidak boleh digunakan di sini, jadi sila taip.", speakIn: "Bercakap dalam",
+    edit: "Anda boleh ubah teks sebelum menghantar.", disclaimer: "Panduan, bukan nasihat undang-undang. Hakku bukan agensi kerajaan.",
+    sampleNote: "Kontrak contoh dengan nama rekaan.", checked: "Teks yang dibaca Hakku",
+  },
+};
+
+const WFW_URL = "https://www.workforworkers.com.my/";
+
+function compressImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale);
+      c.height = Math.round(img.height * scale);
+      c.getContext("2d")?.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => reject(new Error("image"));
+    img.src = url;
+  });
+}
+
+const blobToBase64 = (b: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(b);
+  });
+
+const guessKind = (name: string): Doc["kind"] => (/slip|payslip|gaji|salary|pay/i.test(name) ? "payslip" : /contract|kontrak|offer|tawaran|agreement|perjanjian|appoint|lantikan/i.test(name) ? "contract" : "other");
+
+export default function HakkuDesk() {
+  const router = useRouter();
+  const { ilmuMode } = useHakku();
+  const [L, setL] = useState<Lc>("en");
+  const t = T[L];
+
+  const [stage, setStage] = useState<Stage>("listen");
+  const [working, setWorking] = useState(false);
+  const [reached, setReached] = useState(0);
+  const [caps, setCaps] = useState<Cap[]>([]);
+  const [talking, setTalking] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [sideOpen, setSideOpen] = useState(true);
+  const [sideTab, setSideTab] = useState<"steps" | "cases">("steps");
+  const [repOpen, setRepOpen] = useState(false);
+  const [tab, setTab] = useState<"ev" | "rp">("ev");
+  const [mode, setMode] = useState<Mode>(null);
+  const [busy, setBusy] = useState(false);
+  const [input, setInput] = useState("");
+  const [pasteText, setPasteText] = useState("");
+  const [docs, setDocs] = useState<Doc[]>([]);
+  const [contract, setContract] = useState<ContractResponse | null>(null);
+  const [usedSample, setUsedSample] = useState(false);
+  const [showSigned, setShowSigned] = useState(false);
+  const [hrText, setHrText] = useState<string | null>(null);
+  const [reportText, setReportText] = useState<string | null>(null);
+  const [agent, setAgent] = useState<AgentResponse | null>(null);
+  const [message, setMessage] = useState("");
+  const [answers, setAnswers] = useState<AgentRequest["answers"]>({});
+  const [question, setQuestion] = useState<AgentQuestion | null>(null);
+  const [emailTo, setEmailTo] = useState("");
+  const [pending, setPending] = useState<Pending>(null);
+  const [checked, setChecked] = useState(false);
+  const [toast, setToast] = useState("");
+  const [cases, setCases] = useState<TrackedCase[]>([]);
+  const [listening, setListening] = useState(false);
+  const [speechLang, setSpeechLang] = useState<SpeechLang>("en");
+  const [ilmuAsr, setIlmuAsr] = useState(false);
+  const [liveReady, setLiveReady] = useState(false);
+
+  const run = useRef(0);
+  const sceneRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const recog = useRef<ReturnType<typeof createRecognizer>>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  const voiceRef = useRef(voiceOn);
+  voiceRef.current = voiceOn;
+  const langRef = useRef(L);
+  langRef.current = L;
+
+  // ---------- setup ----------
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("hakku-lang") === "ms") setL("ms");
+      if (localStorage.getItem("hakku-voice") === "off") setVoiceOn(false);
+    } catch {
+      /* storage blocked */
+    }
+    setCases(sortCases(loadCases()));
+    if (window.innerWidth <= 900) setSideOpen(false);
+    callIlmuStatus()
+      .then((s) => {
+        setLiveReady(s.credentialsConfigured && !s.staticExport);
+        setIlmuAsr(s.credentialsConfigured && !s.staticExport && typeof MediaRecorder !== "undefined");
+      })
+      .catch(() => undefined);
+    return () => stopSpeaking();
+  }, []);
+  useEffect(() => {
+    setSpeechLang(L === "ms" ? "ms" : "en");
+    try {
+      localStorage.setItem("hakku-lang", L);
+    } catch {
+      /* ignore */
+    }
+  }, [L]);
+
+  // Scene text in the SVG follows the language.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    svg.querySelectorAll<SVGTextElement>("[data-t]").forEach((el) => {
+      const k = el.dataset.t as "sign" | "b3";
+      if (k === "sign" || k === "b3") el.textContent = t[k];
+    });
+  }, [t]);
+
+  // Keep the helper centred whatever the screen shape (from v6).
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const svg = svgRef.current;
+    if (!scene || !svg || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const w = scene.clientWidth;
+      const h = scene.clientHeight;
+      if (!w || !h) return;
+      const vw = Math.min(900, (340 * w) / h);
+      const x = Math.max(0, Math.min(900 - vw, 521 - vw / 2));
+      svg.setAttribute("viewBox", `${x.toFixed(1)} 0 ${vw.toFixed(1)} 340`);
+    });
+    ro.observe(scene);
+    return () => ro.disconnect();
+  }, []);
+
+  // ---------- helpers ----------
+  const showToast = (m: string) => {
+    setToast(m);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 3800);
+  };
+  const go = (s: Stage, isWorking = false) => {
+    setStage(s);
+    setWorking(isWorking);
+    setReached((r) => Math.max(r, STAGES.indexOf(s)));
+  };
+  const say = useCallback((text: string) => {
+    setCaps((c) => [...c, { w: "h", text }]);
+    setTalking(true);
+    const end = () => setTalking(false);
+    if (voiceRef.current) {
+      void speak(text, langRef.current === "ms" ? "ms-MY" : "en-MY", end);
+    }
+    window.setTimeout(end, Math.min(7000, Math.max(1400, text.length * 55)));
+  }, []);
+  const user = (text: string) => setCaps((c) => [...c, { w: "u", text }]);
+
+  const commitCases = (next: TrackedCase[]) => {
+    const s = sortCases(next);
+    setCases(s);
+    saveCases(s);
+  };
+
+  // ---------- reset ----------
+  const reset = useCallback(() => {
+    run.current++;
+    stopSpeaking();
+    docs.forEach((d) => d.url && URL.revokeObjectURL(d.url));
+    setDocs([]);
+    setMode(null);
+    setBusy(false);
+    setContract(null);
+    setUsedSample(false);
+    setShowSigned(false);
+    setHrText(null);
+    setReportText(null);
+    setAgent(null);
+    setMessage("");
+    setAnswers({});
+    setQuestion(null);
+    setEmailTo("");
+    setPasteText("");
+    setReached(0);
+    setRepOpen(false);
+    setTab("ev");
+    go("listen");
+    setCaps([{ w: "h", text: T[langRef.current].greet }]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docs]);
+  useEffect(() => {
+    setCaps([{ w: "h", text: T[L].greet }]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ---------- contract flow ----------
+  const startContract = () => {
+    setMode("contract");
+    go("ask");
+    say(t.contractAsk);
+    setRepOpen(true);
+    setTab("ev");
+  };
+
+  const checkContractNow = async (req: { text?: string; imageBase64?: string }, sample = false) => {
+    const my = ++run.current;
+    const ok = () => my === run.current;
+    setMode("contract");
+    setBusy(true);
+    setUsedSample(sample);
+    go("read", true);
+    say(t.reading);
+    const [r] = await Promise.all([callContractCheck({ ...req, mode: ilmuMode }), sleep(1400)]);
+    if (!ok()) return;
+    if (r.needsText) {
+      go("ask");
+      say(t.needText);
+      setTab("ev");
+      setBusy(false);
+      return;
+    }
+    go("law", true);
+    say(t.checking);
+    await sleep(2200);
+    if (!ok()) return;
+    go("write", true);
+    setContract(r);
+    setHrText(null);
+    setReportText(null);
+    setShowSigned(false);
+    setRepOpen(true);
+    setTab("rp");
+    await sleep(1400);
+    if (!ok()) return;
+    go("confirm");
+    say(r.verdict === "risk" ? t.vRisk(r.counts.risk, r.counts.ask) : r.verdict === "ask" ? t.vAsk(r.counts.ask) : t.vOk);
+    setBusy(false);
+  };
+
+  // ---------- complaint flow (one-prompt agent) ----------
+  const runAgentStep = async (msg: string, ans: AgentRequest["answers"]) => {
+    const my = ++run.current;
+    const ok = () => my === run.current;
+    setMode("complaint");
+    setBusy(true);
+    go("listen", true);
+    const [r] = await Promise.all([callHakkuAgent({ message: msg, answers: ans, mode: ilmuMode }), sleep(900)]);
+    if (!ok()) return;
+    setAgent(r);
+    setReportText(null);
+    if (r.questions.length) {
+      setQuestion(r.questions[0]);
+      go("ask");
+      say(r.questions[0].text);
+      setBusy(false);
+      return;
+    }
+    setQuestion(null);
+    go("law", true);
+    say(t.lawCheck);
+    await sleep(2000);
+    if (!ok()) return;
+    go("calc", true);
+    const calcTxt = svgRef.current?.querySelector("#calcTxt");
+    if (calcTxt) calcTxt.textContent = rm(r.totalRm).replace("RM", "RM ");
+    say(r.totalRm > 0 ? t.owed(r.totalRm, r.conditionalRm) : t.noMoney);
+    await sleep(2400);
+    if (!ok()) return;
+    go("write", true);
+    setRepOpen(true);
+    setTab("rp");
+    await sleep(1200);
+    if (!ok()) return;
+    go("confirm");
+    say(t.reportReady);
+    setBusy(false);
+  };
+
+  // ---------- one entry point ----------
+  const handle = (raw: string) => {
+    const text = raw.trim();
+    if (!text || busy) return;
+    user(text);
+    if (mode === "complaint" && question) {
+      const next = { ...answers, [question.key]: text };
+      setAnswers(next);
+      void runAgentStep(message, next);
+      return;
+    }
+    if (mode === "contract" && !contract) {
+      if (text.length > 200) void checkContractNow({ text });
+      else {
+        say(t.pasteNudge);
+        setRepOpen(true);
+        setTab("ev");
+      }
+      return;
+    }
+    if (isContractQuestion(text)) {
+      if (text.length > 400) void checkContractNow({ text });
+      else startContract();
+      return;
+    }
+    setMessage(text);
+    setAnswers({});
+    void runAgentStep(text, {});
+  };
+
+  const onChip = (c: Chip) => {
+    if (busy) return;
+    if (c.act === "upload") {
+      setRepOpen(true);
+      setTab("ev");
+      fileRef.current?.click();
+      return;
+    }
+    if (c.act === "sample") {
+      user(t.sample);
+      void checkContractNow({ text: SAMPLE_CONTRACT }, true);
+      return;
+    }
+    if (c.act === "paste") {
+      setRepOpen(true);
+      setTab("ev");
+      window.setTimeout(() => document.getElementById("hkd-paste")?.focus(), 350);
+      return;
+    }
+    if (c.act === "signed") {
+      user(c.label);
+      setShowSigned(true);
+      setRepOpen(true);
+      setTab("rp");
+      say(contract?.report ? t.signedSub : t.noReport);
+      window.setTimeout(() => document.getElementById("hkd-signed")?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+      return;
+    }
+    if (c.act === "new") {
+      reset();
+      return;
+    }
+    if (c.value !== undefined) {
+      handle(c.value);
+      return;
+    }
+    handle(c.label);
+  };
+
+  const chips: Chip[] = (() => {
+    if (busy) return [];
+    if (mode === "complaint" && question) {
+      return (question.options ?? []).map((o) => ({ label: o.label, value: o.value }));
+    }
+    if (mode === "contract" && !contract) return [{ label: t.upload, act: "upload" }, { label: t.sample, act: "sample" }, { label: t.paste, act: "paste" }];
+    if (mode === "contract" && contract) return [...(contract.report ? [{ label: t.signedChip, act: "signed" as const }] : []), { label: t.newChip, act: "new" }];
+    if (mode === "complaint" && agent) return [{ label: t.newChip, act: "new" }];
+    return t.chips0.map((x) => ({ label: x }));
+  })();
+
+  // ---------- files ----------
+  const addFiles = async (list: File[]) => {
+    let firstImage: File | null = null;
+    const added: Doc[] = [];
+    for (const f of list) {
+      if (f.size > 10 * 1048576) {
+        showToast(t.tooBig(f.name));
+        continue;
+      }
+      const isImg = f.type.startsWith("image/");
+      added.push({ id: Date.now() + added.length, name: f.name, size: f.size, kind: mode === "complaint" ? guessKind(f.name) : guessKind(f.name) === "payslip" ? "payslip" : "contract", url: isImg ? URL.createObjectURL(f) : null });
+      if (isImg && !firstImage) firstImage = f;
+    }
+    if (!added.length) return;
+    setDocs((d) => [...d, ...added]);
+    setRepOpen(true);
+    setTab("ev");
+    if (mode === "complaint") return;
+    if (!firstImage) {
+      say(t.pdfNote);
+      return;
+    }
+    try {
+      const data = await compressImage(firstImage);
+      user(`📎 ${firstImage.name}`);
+      void checkContractNow({ imageBase64: data });
+    } catch {
+      say(t.needText);
+    }
+  };
+
+  // ---------- mic ----------
+  const listen = async () => {
+    if (recorder.current) {
+      recorder.current.stop();
+      return;
+    }
+    if (recog.current) {
+      try {
+        recog.current.stop();
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    const lang = SPEECH.find((s) => s[0] === speechLang) ?? SPEECH[0];
+    if (ilmuMode === "live" && ilmuAsr && speechLang !== "ta") {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mr = new MediaRecorder(stream);
+        const chunks: Blob[] = [];
+        mr.ondataavailable = (e) => {
+          if (e.data.size) chunks.push(e.data);
+        };
+        mr.onstop = async () => {
+          stream.getTracks().forEach((x) => x.stop());
+          recorder.current = null;
+          setListening(false);
+          try {
+            const audioBase64 = await blobToBase64(new Blob(chunks, { type: mr.mimeType || "audio/webm" }));
+            const out = await callIlmuAsr({ mode: "live", persona: "worker", audioBase64 });
+            if ((out as { executionMode: string }).executionMode === "live" && out.transcript) handle(out.transcript);
+            else showToast(t.micNo);
+          } catch {
+            showToast(t.micNo);
+          }
+        };
+        recorder.current = mr;
+        mr.start();
+        setListening(true);
+        go("listen", true);
+        return;
+      } catch {
+        recorder.current = null;
+      }
+    }
+    const rec = createRecognizer(lang[2]);
+    if (!rec) {
+      showToast(t.micNo);
+      return;
+    }
+    let heard = "";
+    rec.onresult = (e) => {
+      heard = e.results[0]?.[0]?.transcript ?? "";
+      setInput(heard);
+    };
+    rec.onerror = () => showToast(t.micNo);
+    rec.onend = () => {
+      recog.current = null;
+      setListening(false);
+      if (heard.trim()) {
+        setInput("");
+        handle(heard);
+      }
+    };
+    recog.current = rec;
+    setListening(true);
+    go("listen", true);
+    rec.start();
+  };
+
+  // ---------- sending ----------
+  const hrBody = hrText ?? contract?.hrMessage[L] ?? "";
+  const contractReportBody = reportText ?? contract?.report?.body ?? "";
+  const agentReportBody = reportText ?? agent?.report?.body ?? "";
+  const subjectFor = (target: "hr" | "report" | "complaint") =>
+    target === "hr" ? (L === "ms" ? "Pertanyaan tentang kontrak pekerjaan" : "Questions about my employment contract") : target === "report" ? contract?.report?.perkara ?? "" : agent?.report?.perkara ?? "";
+  const bodyFor = (target: "hr" | "report" | "complaint") => (target === "hr" ? hrBody : target === "report" ? contractReportBody : agentReportBody);
+  const fullText = (target: "hr" | "report" | "complaint") => (target === "hr" ? hrBody : `Perkara: ${subjectFor(target)}\n\n${bodyFor(target)}`);
+
+  const confirmSend = async () => {
+    if (!pending) return;
+    const { kind, target } = pending;
+    setPending(null);
+    setChecked(false);
+    const text = fullText(target);
+    if (kind === "gmail") {
+      const url = buildGmailComposeUrl({ to: emailTo, subject: subjectFor(target), body: bodyFor(target) });
+      if (url) window.open(url, "_blank", "noopener,noreferrer");
+    } else if (kind === "copy" || kind === "portal") {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        /* still visible to select */
+      }
+      showToast(t.copied);
+      if (kind === "portal") window.open(WFW_URL, "_blank", "noopener,noreferrer");
+    } else if (kind === "lapor" && agent) {
+      const pack = buildJtksmReportPack(agent);
+      if (pack) {
+        saveReportPack(pack);
+        router.push("/lapor");
+      }
+    }
+    const channel: TrackChannel = target === "hr" ? (kind === "gmail" ? "email" : "wa") : kind === "gmail" && target === "complaint" ? "email" : "jtk";
+    const perkara = target === "hr" ? (L === "ms" ? "Semakan kontrak: soalan kepada HR" : "Contract check: questions to HR") : subjectFor(target);
+    const total = target === "complaint" ? agent?.totalRm ?? 0 : 0;
+    commitCases([createTrackedCase({ channel, caseType: target === "complaint" ? agent?.caseType ?? null : "employee", perkara, totalRm: total }), ...cases]);
+    say(t.sent);
+  };
+
+  const ask = (kind: NonNullable<Pending>["kind"], target: NonNullable<Pending>["target"]) => {
+    setChecked(false);
+    setPending({ kind, target });
+  };
+
+  // ---------- render pieces ----------
+  const lvColor = { risk: "#b42318", ask: "#b45309", ok: "#1f4fd8" } as const;
+  const lvBg = { risk: "#fef3f2", ask: "#fff7e6", ok: "#eaf1ff" } as const;
+
+  const sendBox = (target: "hr" | "report" | "complaint") => {
+    const gmailOk = isValidEmail(emailTo);
+    return (
+      <div className="hkd-send">
+        <label className="hkd-to">
+          <span>{t.to}</span>
+          <input type="email" inputMode="email" autoComplete="email" value={emailTo} placeholder={t.toPh} onChange={(e) => setEmailTo(e.target.value)} />
+        </label>
+        <div className="ract hkd-ract">
+          <button type="button" className="g" disabled={!gmailOk} onClick={() => ask("gmail", target)}>
+            {t.gmail}
+          </button>
+          {!gmailOk && <p className="rnote">{t.emailNeed}</p>}
+          <button type="button" className="p" onClick={() => ask("copy", target)}>
+            {t.copy}
+          </button>
+          {target === "report" && (
+            <button type="button" className="p" onClick={() => ask("portal", target)}>
+              {t.wfw}
+            </button>
+          )}
+          {target === "complaint" && agent && buildJtksmReportPack(agent) && (
+            <button type="button" className="p" onClick={() => ask("lapor", target)}>
+              {t.lapor}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const contractPanel = contract && (
+    <>
+      <div className="hkd-verdict" style={{ background: lvBg[contract.verdict], borderColor: lvColor[contract.verdict] }}>
+        <b style={{ color: lvColor[contract.verdict] }}>{t.verdict[contract.verdict]}</b>
+        <span>{t.verdictSub[contract.verdict]}</span>
+        <span className="hkd-counts">
+          <i style={{ background: lvColor.risk }} /> {contract.counts.risk} · <i style={{ background: lvColor.ask }} /> {contract.counts.ask} · <i style={{ background: lvColor.ok }} /> {contract.counts.ok}
+        </span>
+      </div>
+      <ul className="hkd-findings">
+        {contract.findings.map((f) => (
+          <li key={f.id} style={{ borderLeftColor: lvColor[f.level] }}>
+            <span className="hkd-lv" style={{ color: lvColor[f.level], background: lvBg[f.level] }}>
+              {t.lv[f.level]}
+            </span>
+            <b>{L === "ms" ? f.titleMs : f.titleEn}</b>
+            <p>{L === "ms" ? f.explainMs : f.explainEn}</p>
+            {f.citation && <small>{f.citation}</small>}
+          </li>
+        ))}
+      </ul>
+      <h3 className="sh">{t.askHrH}</h3>
+      <textarea className="hkd-ta" rows={8} value={hrBody} onChange={(e) => setHrText(e.target.value)} aria-label={t.askHrH} />
+      <p className="rnote">{t.edit}</p>
+      {sendBox("hr")}
+      <div id="hkd-signed">
+        <button type="button" className="hkd-signed-btn" aria-expanded={showSigned} onClick={() => setShowSigned((v) => !v)}>
+          {t.signedH} {showSigned ? "▲" : "▼"}
+        </button>
+        {showSigned &&
+          (contract.report ? (
+            <>
+              <p className="rnote">{t.signedSub}</p>
+              <div className="paper">
+                <h3>{contract.report.perkara}</h3>
+                <textarea className="hkd-ta hkd-paper-ta" rows={14} value={contractReportBody} onChange={(e) => setReportText(e.target.value)} aria-label={contract.report.perkara} />
+                <h4 className="hkd-h4">Lampiran</h4>
+                <ol>
+                  {contract.report.lampiran.map((x) => (
+                    <li key={x}>{x}</li>
+                  ))}
+                </ol>
+              </div>
+              {sendBox("report")}
+            </>
+          ) : (
+            <p className="rnote">{t.noReport}</p>
+          ))}
+      </div>
+      <details className="hkd-src">
+        <summary>{t.checked}</summary>
+        <pre>{contract.sourceText}</pre>
+      </details>
+      {usedSample && <p className="rnote">{t.sampleNote}</p>}
+      <p className="rnote">{L === "ms" ? contract.disclaimerMs : contract.disclaimerEn}</p>
+    </>
+  );
+
+  const agentPanel = agent && !question && (
+    <>
+      {agent.findings.length > 0 && (
+        <ul className="hkd-findings">
+          {agent.findings.map((f, i) => (
+            <li key={i} style={{ borderLeftColor: f.level === "conditional" ? lvColor.ask : f.level === "info" ? lvColor.ok : lvColor.risk }}>
+              <span className="hkd-lv" style={{ color: f.level === "conditional" ? lvColor.ask : lvColor.risk, background: f.level === "conditional" ? lvBg.ask : lvBg.risk }}>
+                {f.level === "conditional" ? t.later : f.level === "info" ? "Info" : t.owedNow}
+              </span>
+              <b>
+                {L === "ms" ? f.titleMs : f.titleEn}
+                {f.amountRm > 0 && <span className="hkd-amt"> {rm(f.amountRm)}</span>}
+              </b>
+              <details>
+                <summary>{t.how}</summary>
+                <p>{L === "ms" ? f.workingMs : f.workingEn}</p>
+              </details>
+              <small>{f.citation}</small>
+            </li>
+          ))}
+        </ul>
+      )}
+      {agent.totalRm > 0 && (
+        <div className="hkd-verdict" style={{ background: lvBg.risk, borderColor: lvColor.risk }}>
+          <span>{t.total}</span>
+          <b style={{ color: lvColor.risk, fontSize: 22 }}>{rm(agent.totalRm)}</b>
+        </div>
+      )}
+      {agent.report && (
+        <>
+          <div className="paper">
+            <h3>{agent.report.perkara}</h3>
+            <textarea className="hkd-ta hkd-paper-ta" rows={14} value={agentReportBody} onChange={(e) => setReportText(e.target.value)} aria-label={agent.report.perkara} />
+            <h4 className="hkd-h4">Lampiran</h4>
+            <ol>
+              {agent.report.lampiran.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ol>
+          </div>
+          <p className="rnote">{t.edit}</p>
+          {sendBox("complaint")}
+        </>
+      )}
+      <p className="rnote">{agent.disclaimerMs}</p>
+    </>
+  );
+
+  const reachedIdx = reached;
+  const visibleCaps = caps.slice(-2);
+
+  return (
+    <div className={`hkd app${sideOpen ? "" : " noside"}${repOpen ? " rep-on" : ""}`} lang={L === "ms" ? "ms" : "en"}>
+      <div className="blob a" />
+      <div className="blob b" />
+      <header className="top">
+        <button className="tbtn" type="button" aria-pressed={sideOpen} onClick={() => setSideOpen((v) => !v)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+          <span>{t.steps}</span>
+        </button>
+        <button type="button" className="brand" onClick={reset}>
+          <i>H</i>Hakku <small>{t.tag}</small>
+        </button>
+        <span className={`hkd-mode${liveReady && ilmuMode === "live" ? " on" : ""}`} title={liveReady && ilmuMode === "live" ? "YTL ILMU" : ""}>
+          {liveReady && ilmuMode === "live" ? "ILMU live" : "Demo"}
+        </span>
+        <button
+          className="tbtn"
+          type="button"
+          aria-pressed={voiceOn}
+          onClick={() => {
+            const v = !voiceOn;
+            setVoiceOn(v);
+            if (!v) stopSpeaking();
+            try {
+              localStorage.setItem("hakku-voice", v ? "on" : "off");
+            } catch {
+              /* ignore */
+            }
+          }}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 9v6h4l5 4V5L8 9z" />
+            <path d="M16 9a4 4 0 0 1 0 6" />
+          </svg>
+          <span>{t.voice}</span>
+        </button>
+        <button className="tbtn" type="button" aria-pressed={repOpen} onClick={() => setRepOpen((v) => !v)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+            <path d="M6 3h9l4 4v14H6z" />
+            <path d="M9 12h7M9 16h7" />
+          </svg>
+          <span>{t.report}</span>
+        </button>
+        <div className="lang" role="group" aria-label="Language">
+          {(["en", "ms"] as const).map((x) => (
+            <button key={x} type="button" aria-pressed={L === x} onClick={() => setL(x)}>
+              {x === "en" ? "EN" : "BM"}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      <div className="main">
+        <nav className="side" aria-label={t.sideH}>
+          <div className="stabs" role="tablist">
+            <button type="button" role="tab" aria-selected={sideTab === "steps"} onClick={() => setSideTab("steps")}>
+              {t.sideH}
+            </button>
+            <button type="button" role="tab" aria-selected={sideTab === "cases"} onClick={() => setSideTab("cases")}>
+              {t.casesH}
+              <b>{cases.length}</b>
+            </button>
+          </div>
+          {sideTab === "steps" ? (
+            <div className="spane">
+              <p className="hint">{t.sideHint}</p>
+              {STAGES.map((k, i) => (
+                <div key={k} className={`step${k === stage ? " cur" : ""}${i < reachedIdx && k !== stage ? " done" : ""}`}>
+                  <span className="dot">{i < reachedIdx && k !== stage ? "✓" : i + 1}</span>
+                  {t.st[k]}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="spane">
+              {cases.length === 0 && <p className="hint">{t.noCases}</p>}
+              {cases.slice(0, 8).map((c) => {
+                const d = daysUntilFollowUp(c);
+                const step = nextStepIfNoReply(c);
+                return (
+                  <div key={c.id} className="case">
+                    <b>{c.perkara}</b>
+                    <span className="cm">
+                      <span className={`chipS${c.status === "paid" ? " done" : " sent"}`}>{c.status === "paid" ? t.resolved : t.due(d)}</span>
+                      {c.totalRm > 0 && <span>{rm(c.totalRm)}</span>}
+                    </span>
+                    {(c.status === "escalated" || (c.status === "waiting" && d < 0)) && (
+                      <p className="hkd-next">
+                        <b>{t.next}: </b>
+                        {L === "ms" ? step.ms : step.en}{" "}
+                        {step.url && (
+                          <a href={step.url} target="_blank" rel="noopener noreferrer">
+                            {t.open} ›
+                          </a>
+                        )}
+                      </p>
+                    )}
+                    {c.status !== "paid" && (
+                      <span className="hkd-casebtns">
+                        <button type="button" onClick={() => commitCases(updateStatus(cases, c.id, "paid"))}>
+                          ✓ {t.paid}
+                        </button>
+                        {c.status === "waiting" && (
+                          <button type="button" onClick={() => commitCases(updateStatus(cases, c.id, "escalated"))}>
+                            {t.noReply}
+                          </button>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <button className="newc" type="button" onClick={reset}>
+            {t.newc}
+          </button>
+        </nav>
+
+        <section className="stage">
+          <div ref={sceneRef} className={`scene${talking ? " talk" : ""}`} data-s={stage}>
+            <svg ref={svgRef} viewBox="0 0 900 340" preserveAspectRatio="xMidYMax slice" role="img" aria-label="The Hakku helper at a desk with a computer" dangerouslySetInnerHTML={{ __html: SCENE_SVG }} />
+            <div className={`pill${working ? "" : " idle"}`}>
+              <span className="dots">
+                <b />
+                <b />
+                <b />
+              </span>
+              <span>{t.pill[stage]}</span>
+            </div>
+            <div className="caps" aria-live="polite">
+              {visibleCaps.map((c, i) => (
+                <div key={caps.length - visibleCaps.length + i} className={`cap ${c.w}`}>
+                  <b>{c.w === "h" ? "Hakku" : t.you}</b>
+                  <span>{c.text}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="chips">
+            {chips.map((c) => (
+              <button key={c.label} type="button" className="chip" onClick={() => onChip(c)}>
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <form
+            className="comp"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = input;
+              setInput("");
+              handle(v);
+            }}
+          >
+            <div className="box">
+              <button className="clip" type="button" aria-label={t.upload} onClick={() => fileRef.current?.click()}>
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" />
+                </svg>
+              </button>
+              <input type="text" autoComplete="off" aria-label="Message" placeholder={t.ph} value={input} onChange={(e) => setInput(e.target.value)} />
+              <select className="hkd-sl" aria-label={t.speakIn} value={speechLang} onChange={(e) => setSpeechLang(e.target.value as SpeechLang)}>
+                {SPEECH.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <button className="send" type="submit" disabled={busy}>
+                {t.send}
+              </button>
+            </div>
+            <div className="micw">
+              <button className={`mic${listening ? " on" : " idle"}`} type="button" aria-pressed={listening} aria-label={t.speakIn} onClick={() => void listen()}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                  <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                </svg>
+              </button>
+            </div>
+          </form>
+          <p className="hkd-foot">{t.disclaimer}</p>
+        </section>
+
+        <aside className="rep" aria-label={t.report}>
+          <div className="rhead">
+            <div className="tabs" role="tablist">
+              <button type="button" role="tab" aria-selected={tab === "ev"} onClick={() => setTab("ev")}>
+                {t.tabEv}
+                <b>{docs.length}</b>
+              </button>
+              <button type="button" role="tab" aria-selected={tab === "rp"} onClick={() => setTab("rp")}>
+                {t.tabRep}
+              </button>
+            </div>
+            <button className="x" type="button" aria-label="Close" onClick={() => setRepOpen(false)}>
+              ×
+            </button>
+          </div>
+          {tab === "ev" ? (
+            <div className="pane">
+              <div className="rbody">
+                <label className="drop">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9" />
+                    <path d="M12 12v8M8.5 15.5L12 12l3.5 3.5" />
+                  </svg>
+                  <b>{t.dropH}</b>
+                  <span>{t.dropS}</span>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf"
+                    hidden
+                    onChange={(e) => {
+                      void addFiles(Array.from(e.target.files ?? []));
+                      e.target.value = "";
+                    }}
+                  />
+                </label>
+                <h3 className="sh">{t.pasteH}</h3>
+                <textarea id="hkd-paste" className="hkd-ta" rows={5} value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
+                <button
+                  type="button"
+                  className="hkd-btn"
+                  disabled={!pasteText.trim() || busy}
+                  onClick={() => {
+                    user(pasteText.trim().slice(0, 80) + (pasteText.trim().length > 80 ? "…" : ""));
+                    void checkContractNow({ text: pasteText });
+                  }}
+                >
+                  {t.pasteBtn}
+                </button>
+                {docs.length > 0 && (
+                  <ul className="need hkd-docs">
+                    {docs.map((d) => (
+                      <li key={d.id} className="ok">
+                        {d.url ? <span className="hkd-thumb" style={{ backgroundImage: `url('${d.url}')` }} /> : <i>✓</i>}
+                        <span>
+                          <b>{t.kinds[d.kind]}</b>
+                          <br />
+                          <small>{d.name}</small>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="pane">
+              <div className="rbody">
+                {contractPanel || agentPanel || <p className="rnote">{t.contractAsk}</p>}
+              </div>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <div className={`modal${pending ? " show" : ""}`} role="dialog" aria-modal="true" aria-labelledby="hkd-mt">
+        <div className="dlg">
+          <h3 id="hkd-mt">{t.mTitle}</h3>
+          <p>{pending ? t.mText[pending.kind] : ""}</p>
+          <label>
+            <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+            <span>{t.mCheck}</span>
+          </label>
+          <div className="row">
+            <button className="c" type="button" onClick={() => setPending(null)}>
+              {t.cancel}
+            </button>
+            <button className="ok" type="button" disabled={!checked} onClick={() => void confirmSend()}>
+              {t.go}
+            </button>
+          </div>
+        </div>
+      </div>
+      <div className={`toast${toast ? " show" : ""}`} role="status">
+        {toast}
+      </div>
+    </div>
+  );
+}
