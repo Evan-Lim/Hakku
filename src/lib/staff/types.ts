@@ -24,6 +24,7 @@ export type StaffSubIssue =
   | "gig_payout_suspension"
   | "freelance_invoice"
   | "sme_payroll_foreign"
+  | "sme_payroll_local"
   | "sme_stamp_duty"
   | "unknown";
 
