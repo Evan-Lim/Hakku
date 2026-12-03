@@ -20,10 +20,11 @@ _For [name / relationship, e.g. "my cousin, a Grab rider in Shah Alam"], who [th
 
 ## Suggested 2-minute demo
 
-1. **0:00–0:15** The real person and their problem, in one sentence (show their face or chat, with permission).
-2. **0:15–1:15** Home page: pick a case, answer the questions, show **owed now** vs **possible later**, open "See how we worked it out" on one item.
-3. **1:15–1:40** Edit the message, pick WhatsApp or Email, show that the user sends it themselves.
-4. **1:40–2:00** `/tanya`: **speak** one message in BM or 中文 (live ILMU ASR), then tap "I've sent it" and show the case tracker with the follow-up date and the result ("they paid me RM___").
+1. **0:00–0:15** The real person: "I just started work and HR asked me to sign a contract I didn't understand."
+2. **0:15–1:05** Home page (`/`): say it to the mic (BM or 中文), upload a photo of the contract (live ILMU vision), watch Hakku read → check the law → write. Open one red finding.
+3. **1:05–1:25** The message to HR: edit one line, open it in Gmail. Show it saved in **My cases** with a follow-up date.
+4. **1:25–1:45** "Already signed and it's happening?" → the formal BM report for JTKSM, ready to send by the user.
+5. **1:45–2:00** The result for the real person (HR changed the contract / they didn't sign) and one line on the vision: one helper for every work problem, from contract to complaint.
 
 ## Before you record
 
