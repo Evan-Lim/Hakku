@@ -453,4 +453,163 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(s2Loc.inputWarning).toBeUndefined();
     expect(s2Loc.subIssue).toBe("sme_payroll_local");
   });
+
+  it("Round-2 QA catches: R2-W1..W5, R2-G1..G5, R2-F3/F5, and R2-S1/S2", () => {
+    // R2-W1: "never pay salary 2 months ... still working at Ipoh" -> unpaid_wages_termination RM3,800, no dismissal text
+    const w1 = walkTurns([
+      "my boss never pay salary 2 months already, I still working at Ipoh",
+      "1900",
+    ]);
+    expect(w1.subIssue).toBe("unpaid_wages_termination");
+    expect(w1.facts.terminatedWithoutNotice).toBe(false);
+    expect(w1.action).toBe("resolve");
+    expect(w1.report!.confirmedTotalRm).toBe(3800);
+    expect(w1.report!.politeStep1Message).not.toContain("not to report to work");
+
+    // R2-W2: Sabah Cap. 67 part-time RM10/hr x 60h -> no RM8.72 lock-in, no RM10->hours misparse, RM78 conditional EPF on RM600
+    const w2 = walkTurns(
+      [
+        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "Kadar gaji sambilan bawah RM8.72 sejam",
+        "Kota Kinabalu",
+        "RM10 sejam",
+        "60 jam",
+        "Ya, bos tetap syif",
+      ],
+      "ms"
+    );
+    expect(w2.facts.basicSalaryRm).toBeUndefined();
+    expect(w2.facts.hourlyRateRm).toBe(10);
+    expect(w2.facts.hoursThisMonth).toBe(60);
+    expect(w2.report!.confirmedTotalRm).toBe(0);
+    expect(w2.report!.conditionalTotalRm).toBeCloseTo(78, 2);
+    expect(w2.report!.provisions.join(" ")).toContain("Cap. 67");
+    expect(w2.report!.provisions.join(" ")).not.toContain("Akta Kerja 1955");
+    expect(w2.report!.title).toBe("SEMAKAN GAJI SAMBILAN & CARUMAN");
+
+    // R2-W4: "4.5 jam" never hijacks Worker -> SME; overpaid RM100 -> RM0 shortfall verification
+    const w4 = walkTurns(
+      [
+        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "OT tak dibayar / Gaji Minimum / Potongan slip gaji",
+        "Kuantan",
+        "2200.50",
+        "OT Hari Kerja Biasa (1.5x)",
+        "4.5 jam",
+        "Dibayar RM100",
+        "Tiada, OT sahaja",
+      ],
+      "ms"
+    );
+    expect(w4.category).toBe("worker");
+    expect(w4.subIssue).toBe("unpaid_ot_minwage");
+    expect(w4.facts.otHours).toBe(4.5);
+    expect(w4.report!.confirmedTotalRm).toBe(0);
+    expect(w4.report!.isFormalComplaint).toBe(false);
+
+    // R2-W5: IC PII 960412-13-5122 never leaked or misparsed, singular "1 month"
+    const w5 = walkTurns([
+      "I worked 3 years at Borneo Fresh Trading in Kuching, salary RM2,600 a month, 1 month unpaid and fired without notice, my IC 960412-13-5122",
+    ]);
+    expect(w5.report!.confirmedTotalRm).toBe(6500);
+    expect(JSON.stringify(w5)).not.toContain("960412");
+    expect(w5.report!.detailsParagraphs.join(" ")).toContain("1 month at");
+
+    // R2-G1 & R2-G4: non-complaint Gig framing when RM0 confirmed/due; no RM0.00 Step-1 ask
+    const g1 = walkTurns([
+      "2. Gig Rider — late payout or suspension",
+      "Account suspended",
+      "AirAsia Ride suspended 3 days",
+      "110",
+      "Inquiry still ongoing",
+      "0",
+    ]);
+    expect(g1.report!.isFormalComplaint).toBe(false);
+    expect(g1.report!.title).toBe("GIG PAYOUT & SUSPENSION CHECK");
+
+    const g4 = walkTurns(
+      [
+        "2. Rider Gig — bayaran lewat / gantung akaun",
+        "Akaun digantung",
+        "Grab digantung 6 hari",
+        "80",
+        "Tiada kesalahan ditemui",
+        "Dibayar RM250",
+      ],
+      "ms"
+    );
+    expect(g4.report!.isFormalComplaint).toBe(false);
+    expect(g4.report!.lineItems.length).toBe(1);
+    expect(g4.report!.politeStep1Message).not.toContain("RM0.00");
+
+    // R2-G3: 4d RM290 payout (in-window) + 16d suspension -> no "release RM0.00" & mentions 290/4d
+    const g3 = walkTurns([
+      "2. Gig Rider — late payout or suspension",
+      "Both late payout & account suspended",
+      "inDrive payout RM290 unpaid",
+      "4",
+      "16",
+      "85",
+      "Inquiry still ongoing",
+      "Nothing paid (RM0)",
+    ]);
+    expect(g3.report!.confirmedTotalRm).toBe(0);
+    expect(g3.report!.conditionalTotalRm).toBe(680);
+    expect(g3.report!.subject).not.toContain("Delayed Gig Payout");
+    expect(g3.report!.politeStep1Message).not.toContain("RM0.00");
+    expect(g3.report!.detailsParagraphs.join(" ")).toContain("RM290.00");
+
+    // R2-G5: Single-turn dense Foodpanda dual issue extracts RM450 + no_reason + RM0 paid cleanly
+    const g5 = walkTurns([
+      "Foodpanda suspended me 15 days and still owes RM450 payout stuck for 10 days, my average RM90/day, no written reason given, nothing paid",
+    ]);
+    expect(g5.action).toBe("resolve");
+    expect(g5.facts.pendingPayoutRm).toBe(450);
+    expect(g5.facts.inquiryOutcome).toBe("no_reason");
+    expect(g5.facts.suspensionAlreadyPaidRm).toBe(0);
+    expect(g5.report!.confirmedTotalRm).toBe(450);
+    expect(g5.report!.conditionalTotalRm).toBe(675);
+
+    // R2-F3 ("7-day default", no "Net 7") & R2-F5 (INV-992 in politeStep1Message)
+    const f3 = walkTurns([
+      "3. Freelancer — unpaid client invoice",
+      "Through a gig platform (Grab/Fiverr/Upwork)",
+      "Fiverr RM900",
+      "none",
+      "5",
+    ]);
+    expect(f3.report!.confirmedTotalRm).toBe(0);
+    expect(JSON.stringify(f3.report)).not.toContain("Net 7");
+    expect(f3.narration?.lawText).not.toContain("Net 7");
+
+    const f5 = walkTurns([
+      "My client hasn't paid invoice INV-992 for RM4,200 delivered 25 days ago",
+      "Directly by the client",
+      "no written term",
+    ]);
+    expect(f5.report!.politeStep1Message).toContain("INV-992");
+
+    // R2-S1 (mixed local & foreign cohorts) & R2-S2 (<RM1,700 minimum wage breach warning)
+    const s1 = walkTurns([
+      "4. SME Owner — EPF/PERKESO or stamp duty",
+      "Staff Payroll — EPF, PERKESO & EIS (local or foreign)",
+      "Both local & foreign",
+      "2500",
+    ]);
+    expect(s1.subIssue).toBe("sme_payroll_mixed");
+    expect(s1.report!.confirmedTotalRm).toBeCloseTo(820.1, 2);
+    expect(s1.report!.provisions.join(" ")).toContain("Act 800");
+
+    const s2 = walkTurns(
+      [
+        "4. Majikan PKS — KWSP/PERKESO atau duti setem",
+        "Gaji Staf — KWSP, PERKESO & SIP (tempatan atau asing)",
+        "Pekerja asing (KWSP 2% + PERKESO Kat 1)",
+        "1500",
+      ],
+      "ms"
+    );
+    expect(s2.inputWarning).toContain("RM1,700.00");
+    expect(s2.report!.detailsParagraphs[0]).toContain("AMARAN PELANGGARAN GAJI MINIMUM");
+  });
 });
