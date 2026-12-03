@@ -158,7 +158,10 @@ export function classifyStaffCategory(
   if (
     /^2\.(?!\d)|gig rider|rider gig|grab|food ?panda|lalamove|shopee ?food|airasia ride|maxim|p-hailing|penghantar|\brider\b/i.test(
       t
-    )
+    ) ||
+    (!/\b(?:invoice|invois)\b/i.test(t) &&
+      (/\b(?:in ?drive|goget)\b/i.test(t) ||
+        /(?:suspend\w*|gantung|digantung).{0,32}(?:day|hari|per day|sehari|average|purata)/i.test(t)))
   ) {
     return { category: "gig_rider", confirmed: true, subIssue: "gig_payout_suspension" };
   }
@@ -230,6 +233,7 @@ type MissingFieldKey =
   | "basicSalaryRm"
   | "unpaidMonths"
   | "terminatedWithoutNotice"
+  | "yearsOfService"
   | "manualOrDriver"
   | "otType"
   | "otHours"
@@ -272,6 +276,7 @@ function getMissingField(category: StaffCategory, f: StaffCaseFacts): MissingFie
       if (f.basicSalaryRm === undefined) return "basicSalaryRm";
       if (f.unpaidMonths === undefined) return "unpaidMonths";
       if (f.terminatedWithoutNotice === undefined) return "terminatedWithoutNotice";
+      if (f.terminatedWithoutNotice === true && f.noticeWeeks === undefined) return "yearsOfService";
       return null;
     }
 
@@ -351,6 +356,7 @@ function countRemainingFields(category: StaffCategory, f: StaffCaseFacts): numbe
       if (f.basicSalaryRm === undefined) rem += 1;
       if (f.unpaidMonths === undefined) rem += 1;
       if (f.terminatedWithoutNotice === undefined) rem += 1;
+      if (f.terminatedWithoutNotice === true && f.noticeWeeks === undefined) rem += 1;
       return rem;
     }
     if (f.basicSalaryRm === undefined) rem += 1;
@@ -475,13 +481,41 @@ export function extractStaffFacts(
     // Termination without notice (supports custom yes/no replies & tenure years)
     const yesRe = /^(?:yes|ya|yep|yeah|betul|correct|true|fired)$/i;
     const noRe = /^(?:0|no|tidak|tak|nope|takde|tiada|none|nothing|zero|that'?s all|done|ok|okay)$/i;
+    const isUmbrellaUnpaidOrTerm =
+      /(unpaid.*salary|monthly salary|gaji.*tertunggak|gaji belum dibayar).*(?:\/|\bor\b|\batau\b).*(?:fired|terminat\w*|diberhentikan|dibuang kerja|without notice|tanpa notis)/i.test(
+        lower
+      );
 
-    const yrSrvM = /(\d+(?:\.\d+)?)\s*(?:years?|tahun)\b/i.exec(lower);
-    if (yrSrvM && f.subIssue === "unpaid_wages_termination") {
-      const yrs = Number(yrSrvM[1]);
-      if (yrs >= 0 && yrs <= 60) {
-        f.yearsOfService = yrs;
-        f.noticeWeeks = yrs >= 5 ? 8 : yrs >= 2 ? 6 : 4;
+    if (f.subIssue === "unpaid_wages_termination") {
+      if (/(?:under|less than|kurang|<)\s*2\s*(?:years?|yrs?|tahun)/i.test(lower)) {
+        f.yearsOfService = 1;
+        f.noticeWeeks = 4;
+      } else if (/(?:2\s*(?:to|until|hingga|-|–)\s*(?:under\s*)?5|2\s*hingga\s*(?:bawah\s*)?5)/i.test(lower)) {
+        f.yearsOfService = 2;
+        f.noticeWeeks = 6;
+      } else if (/(?:5\+|5\s*(?:years?|yrs?|tahun)\s*(?:or more|and above|\+|atau lebih)|>=\s*5)/i.test(lower)) {
+        f.yearsOfService = 5;
+        f.noticeWeeks = 8;
+      } else {
+        const yrSrvM = /(\d+(?:\.\d+)?)\s*(?:years?|yrs?|tahun|thn)\b/i.exec(lower);
+        const moSrvM =
+          currentlyMissing === "yearsOfService"
+            ? /(\d+(?:\.\d+)?)\s*(?:months?|mos?|bulan|bln)\b/i.exec(lower)
+            : null;
+        if (yrSrvM) {
+          const yrs = Number(yrSrvM[1]);
+          if (yrs >= 0 && yrs <= 60) {
+            f.yearsOfService = yrs;
+            f.noticeWeeks = yrs >= 5 ? 8 : yrs >= 2 ? 6 : 4;
+          }
+        } else if (moSrvM) {
+          const mos = Number(moSrvM[1]);
+          if (mos >= 0 && mos <= 600) {
+            const yrs = round2(mos / 12);
+            f.yearsOfService = yrs;
+            f.noticeWeeks = yrs >= 5 ? 8 : yrs >= 2 ? 6 : 4;
+          }
+        }
       }
     }
 
@@ -491,20 +525,27 @@ export function extractStaffFacts(
     ) {
       f.terminatedWithoutNotice = false;
     } else if (
-      /(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(
+      !isUmbrellaUnpaidOrTerm &&
+      (/(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(
         lower
       ) ||
-      (currentlyMissing === "terminatedWithoutNotice" && yesRe.test(lower))
+        (currentlyMissing === "terminatedWithoutNotice" && yesRe.test(lower)))
     ) {
       f.terminatedWithoutNotice = true;
-      f.noticeWeeks = f.noticeWeeks ?? 4;
+      if (currentlyMissing !== "terminatedWithoutNotice") {
+        f.noticeWeeks = f.noticeWeeks ?? 4;
+      }
     }
 
     // Manual / driver vs office role (>RM4,000 gate — only for full-time OT, never part-time /hr rate!)
     if (f.subIssue !== "part_time_hourly") {
       if (/(driver|pemandu|lorry|lori|truck|manual|operator|kilang|factory|warehouse|gudang|cleaner|security guard|technician|mechanic|mekanik|chef|cook|courier|packer|construction)/i.test(lower)) {
         f.manualOrDriver = true;
-      } else if (/(office|pejabat|executive|eksekutif|manager|pengurus|admin|accountant|engineer|designer|clerk|kerani|sales|teacher|(?<!\/)\bhr\b|finance|\bit\b|non-manual)/i.test(lower)) {
+      } else if (
+        /(office|pejabat|executive|eksekutif|manager|pengurus|admin|pentadbir|pembantu tadbir|accountant|akauntan|akaun|auditor|juruaudit|finance|kewangan|engineer|jurutera|designer|pereka|clerk|kerani|sales|jualan|marketing|pemasaran|teacher|guru|cikgu|pensyarah|lecturer|pegawai|officer|supervisor|penyelia|coordinator|penyelaras|analyst|penganalisis|consultant|perunding|secretary|setiausaha|programmer|developer|cashier|juruwang|(?<!\/)\bhr\b|\bit\b|non-manual|bukan manual)/i.test(
+          lower
+        )
+      ) {
         f.manualOrDriver = false;
       }
 
@@ -679,7 +720,7 @@ export function extractStaffFacts(
 
   // Category 3: Freelancer
   if (category === "freelancer") {
-    if (/(direct client|terus oleh klien|directly by|klien terus)/i.test(lower)) {
+    if (/(direct client|directly by|terus oleh klien|terus dengan klien|klien terus|klien langsung|secara langsung|invois langsung)/i.test(lower)) {
       f.hiredVia = "direct_client";
     } else if (/(through a.*platform|melalui platform|gig platform|fiverr|upwork|grab|lalamove)/i.test(lower)) {
       f.hiredVia = "platform";
@@ -803,6 +844,15 @@ export function extractStaffFacts(
       f.stampYears = countFallback;
     } else if (currentlyMissing === "signedDaysAgo" && f.signedDaysAgo === undefined && countFallback >= 0) {
       f.signedDaysAgo = countFallback;
+    } else if (
+      currentlyMissing === "yearsOfService" &&
+      f.subIssue === "unpaid_wages_termination" &&
+      f.yearsOfService === undefined &&
+      countFallback >= 0 &&
+      countFallback <= 60
+    ) {
+      f.yearsOfService = countFallback;
+      f.noticeWeeks = countFallback >= 5 ? 8 : countFallback >= 2 ? 6 : 4;
     }
   }
 
@@ -993,6 +1043,16 @@ function buildQuestionForMissing(
         quickChips: isEn
           ? ["Yes, fired without notice", "No, still employed"]
           : ["Ya, diberhentikan tanpa notis", "Tidak, masih bekerja"],
+      };
+
+    case "yearsOfService":
+      return {
+        replyText: isEn
+          ? "How long had you worked for this employer? (Statutory notice pay is 4 weeks for <2 yrs, 6 weeks for 2 to <5 yrs, and 8 weeks for 5+ yrs.)"
+          : "Berapa lama anda telah bekerja dengan majikan tersebut? (Notis statutori: 4 minggu bagi <2 tahun, 6 minggu bagi 2 hingga <5 tahun, 8 minggu bagi ≥5 tahun.)",
+        quickChips: isEn
+          ? ["Under 2 years (4w notice)", "2 to under 5 years (6w notice)", "5 years or more (8w notice)"]
+          : ["Kurang 2 tahun (notis 4 minggu)", "2 hingga bawah 5 tahun (notis 6 minggu)", "5 tahun atau lebih (notis 8 minggu)"],
       };
 
     case "manualOrDriver":
@@ -1283,6 +1343,8 @@ function buildPlaceholderForMissing(lang: StaffLang, missing: MissingFieldKey): 
       return isEn ? "Type Net 30, 14 days, or 'none'..." : "Taip Net 30, 14 hari, atau 'tiada'...";
     case "stampYears":
       return isEn ? "Type lease length in years (e.g. 2 years)..." : "Taip tempoh sewa dalam tahun (cth: 2 tahun)...";
+    case "yearsOfService":
+      return isEn ? "Type years worked (e.g. 2 years)..." : "Taip bilangan tahun bekerja (cth: 2 tahun)...";
     case "manualOrDriver":
       return isEn ? "Type your job title (e.g. technician, lorry driver, clerk)..." : "Taip jawatan anda (cth: juruteknik, pemandu, kerani)...";
     default:
@@ -1333,6 +1395,10 @@ function buildInvalidInputWarning(lang: StaffLang, missing: MissingFieldKey): st
       return isEn
         ? "Please enter how many lease years (for example: 2)."
         : "Sila masukkan bilangan tahun sewa (contoh: 2).";
+    case "yearsOfService":
+      return isEn
+        ? "Please enter how many years you worked there (for example: 1, 2, or 5 years)."
+        : "Sila masukkan berapa tahun anda bekerja di sana (contoh: 1, 2, atau 5 tahun).";
     case "extraChecked":
       return isEn
         ? "Please mention any deduction issue (like LINDUNG or missing EPF), or type 'none' / '0'."
@@ -1400,6 +1466,12 @@ export function buildCollectedSummary(
         : isEn
           ? "Still employed"
           : "Masih bekerja",
+    });
+  }
+  if (f.terminatedWithoutNotice === true && f.yearsOfService !== undefined) {
+    out.push({
+      label: isEn ? "Tenure" : "Tempoh Khidmat",
+      value: `${f.yearsOfService} ${isEn ? (f.yearsOfService === 1 ? "yr" : "yrs") : "tahun"}`,
     });
   }
   if (f.otType) {
@@ -1685,7 +1757,7 @@ function buildReportData(
     });
     confirmedTotalRm = pt.shortfallRm;
     const epfWageBase = round2(Math.max(pt.paidRm, pt.minimumDueRm));
-    const epfFloor13 = round2(epfWageBase * 0.13);
+    const epfFloor13 = calculateEpfContributions(epfWageBase, "citizen", "under_60").employerRm;
     const regionalActLabel =
       loc === "sabah"
         ? isEn ? "Sabah Labour Ordinance (Cap. 67)" : "Ordinan Buruh Sabah (Cap. 67)"
@@ -1727,7 +1799,7 @@ function buildReportData(
     detailsParagraphs.push(
       pt.shortfallRm === 0
         ? isEn
-          ? `1. I work for ${party} and was paid ${rmText(rate)}/hour for ${hrs} hours (${rmText(pt.paidRm)}), which meets Malaysia's statutory minimum hourly rate of ${rmText(pt.minimumHourlyRm)}/hour (${rmText(pt.minimumDueRm)} minimum).`
+          ? `1. I work for ${party} and was paid ${rmText(rate)}/hour for ${hrs} hours (${rmText(pt.paidRm)}), which meets Malaysia's statutory minimum hourly rate of ${rmText(pt.minimumHourlyRm)}/hour.`
           : `1. Saya bekerja dengan ${party} dan dibayar ${rmText(rate)} sejam bagi ${hrs} jam (${rmText(pt.paidRm)}), yang menepati kadar minimum ${rmText(pt.minimumHourlyRm)} sejam.`
         : isEn
           ? `1. I work for ${party} and was paid ${rmText(rate)}/hour for ${hrs} hours (${rmText(pt.paidRm)}), below Malaysia's statutory minimum hourly rate of ${rmText(pt.minimumHourlyRm)}/hour (${rmText(pt.minimumDueRm)} minimum due)${refLine}.`
@@ -1827,8 +1899,8 @@ function buildReportData(
     if (f.terminatedWithoutNotice) {
       detailsParagraphs.push(
         isEn
-          ? `2. My employer also instructed me to stop coming to work with immediate effect without written notice or indemnity in lieu (${rmText(noticeRm)}, calculated at ${noticeWeeks} weeks — statutory minimum is 4 weeks for <2 yrs, 6 weeks for 2–5 yrs, 8 weeks for 5+ yrs). Important: send a polite message asking the employer to confirm the termination in writing to prevent any false AWOL allegation, and note the strict 60-day deadline to file an unfair dismissal representation at JPP under Section 20 IRA 1967.`
-          : `2. Majikan juga mengarahkan saya berhenti kerja serta-merta tanpa notis bertulis atau bayaran ganti notis (${rmText(noticeRm)} untuk ${noticeWeeks} minggu — kadar statutori: 4 minggu <2 tahun, 6 minggu 2–5 tahun, 8 minggu ≥5 tahun). Penting: hantar mesej sopan meminta pengesahan bertulis penamatan kerja bagi mengelakkan dakwaan ponteng kerja (AWOL), dan ambil maklum had 60 hari untuk aduan pemecatan tidak adil di JPP di bawah Seksyen 20 Akta Perhubungan Perusahaan 1967.`
+          ? `2. My employer also instructed me to stop coming to work with immediate effect without written notice or indemnity in lieu (${rmText(noticeRm)}, calculated at ${noticeWeeks} weeks — statutory minimum is 4 weeks for <2 yrs, 6 weeks for 2 to <5 yrs, 8 weeks for 5+ yrs). Important: send a polite message asking the employer to confirm the termination in writing to prevent any false AWOL allegation, and note the strict 60-day deadline to file an unfair dismissal representation at JPP under Section 20 IRA 1967.`
+          : `2. Majikan juga mengarahkan saya berhenti kerja serta-merta tanpa notis bertulis atau bayaran ganti notis (${rmText(noticeRm)} untuk ${noticeWeeks} minggu — kadar statutori: 4 minggu <2 tahun, 6 minggu 2 hingga <5 tahun, 8 minggu ≥5 tahun). Penting: hantar mesej sopan meminta pengesahan bertulis penamatan kerja bagi mengelakkan dakwaan ponteng kerja (AWOL), dan ambil maklum had 60 hari untuk aduan pemecatan tidak adil di JPP di bawah Seksyen 20 Akta Perhubungan Perusahaan 1967.`
       );
       provisions.push(
         isEn ? `${actName} (${sWage}): wages must be paid within 7 days after the wage period ends` : `${actName} (${sWage}): gaji wajib dibayar dalam 7 hari selepas tamat tempoh gaji`,
@@ -2234,6 +2306,10 @@ function buildReportData(
       subject = isEn
         ? "Complaint Regarding Delayed Gig Payout Under Gig Workers Act 2025 (Act 872)"
         : "Aduan Bayaran Pendapatan Lewat di Bawah Akta Pekerja Gig 2025 (Akta 872)";
+    } else if (!hasSusp && penaltyRm > 0) {
+      subject = isEn
+        ? "Complaint Regarding Wrongful Gig Penalty Deduction Under Gig Workers Act 2025 (Act 872)"
+        : "Aduan Potongan Penalti Tidak Sah di Bawah Akta Pekerja Gig 2025 (Akta 872)";
     } else {
       subject = isEn
         ? "Complaint Regarding Gig Account Suspension & Statutory Inquiry Under Gig Workers Act 2025 (Act 872)"
@@ -2270,10 +2346,11 @@ function buildReportData(
     }
 
     if (hasSusp && suspDue > 0) {
+      const suspDayWord = suspDays === 1 ? "day" : "days";
       const windowNoteEn = inquiryBreached14
         ? ` Note: ${suspDays} days exceeds Act 872 Section 14's strict 14-day inquiry limit without written clearance.`
         : f.inquiryOutcome === "ongoing"
-          ? ` Note: ${suspDays} day(s) is still within Act 872 Section 14's 14-day inquiry window.`
+          ? ` Note: ${suspDays} ${suspDayWord} is still within Act 872 Section 14's 14-day inquiry window.`
           : "";
       const windowNoteBm = inquiryBreached14
         ? ` Perhatian: tempoh ${suspDays} hari telah melangkaui had wajib siasatan 14 hari di bawah Seksyen 14 Akta 872.`
@@ -2304,6 +2381,13 @@ function buildReportData(
         isEn ? "Gig Workers Act 2025 (Act 872), Section 11: 7-day default payout limit" : "Akta Pekerja Gig 2025 (Akta 872), Seksyen 11: had bayaran 7 hari"
       );
     }
+    if (penaltyRm > 0) {
+      provisions.push(
+        isEn
+          ? "Gig Workers Act 2025 (Act 872): right to full agreed earnings & to dispute unilateral penalty deductions at JTKSM"
+          : "Akta Pekerja Gig 2025 (Akta 872): perlindungan bayaran penuh & hak pertikai potongan penalti sepihak di JTKSM"
+      );
+    }
     if (hasSusp) {
       provisions.push(
         isEn
@@ -2315,11 +2399,13 @@ function buildReportData(
     evidenceChecklist = isEn
       ? [
           ...(hasPayout ? ["Screenshots of completed trip IDs & earnings"] : []),
+          ...(penaltyRm > 0 ? ["In-app penalty notice & deduction breakdown screenshots"] : []),
           ...(hasSusp ? ["App suspension notice & support tickets"] : []),
           "Bank / e-wallet payout history",
         ]
       : [
           ...(hasPayout ? ["Tangkap layar ID tugasan selesai & baki dompet"] : []),
+          ...(penaltyRm > 0 ? ["Tangkap layar notis penalti & pecahan potongan dalam aplikasi"] : []),
           ...(hasSusp ? ["Notis penggantungan akaun & tiket sokongan"] : []),
           "Sejarah bayaran masuk bank / e-dompet",
         ];
@@ -2374,6 +2460,16 @@ function buildReportData(
       politeStep1Message = isEn
         ? `Hi ${party} Support, could you provide a written reason and inquiry update for my ${suspDays}-day suspension under Act 872 Section 14 (and confirm my pending ${rmText(payout)} payout from ${daysSince} days ago stays on schedule within 7 days)? Thank you.`
         : `Hai Sokongan ${party}, boleh berikan sebab bertulis serta kemas kini siasatan bagi penggantungan ${suspDays} hari di bawah Seksyen 14 Akta 872 (serta pengesahan jadual bayaran ${rmText(payout)} dari ${daysSince} hari lalu dalam had 7 hari)? Terima kasih.`;
+    } else if (payoutDue === 0 && penaltyRm > 0 && !hasSusp) {
+      const windowNoteEn = isPayoutInWindow
+        ? ` (note my completed ${rmText(payout)} payout from ${daysSince} days ago is still inside Act 872's 7-day window)`
+        : "";
+      const windowNoteBm = isPayoutInWindow
+        ? ` (maklum bayaran selesai ${rmText(payout)} dari ${daysSince} hari lalu masih dalam had 7 hari Akta 872)`
+        : "";
+      politeStep1Message = isEn
+        ? `Hi ${party} Support, could you refund the disputed ${rmText(penaltyRm)} penalty deduction from my earnings${gigStepRef}${windowNoteEn}? Thank you.`
+        : `Hai Sokongan ${party}, boleh pulangkan potongan penalti dipertikaikan sebanyak ${rmText(penaltyRm)} daripada pendapatan saya${gigStepRef}${windowNoteBm}? Terima kasih.`;
     } else {
       const penaltyTxtEn = penaltyRm > 0 ? ` plus refund of the disputed ${rmText(penaltyRm)} penalty` : "";
       const penaltyTxtBm = penaltyRm > 0 ? ` serta pemulangan penalti dipertikaikan ${rmText(penaltyRm)}` : "";
@@ -2403,7 +2499,7 @@ function buildReportData(
       isFormalComplaint = false;
       hidePortalButton = true;
     }
-    const overSmallClaims = f.hiredVia !== "platform" && confirmedTotalRm > 5000;
+    const overSmallClaims = f.hiredVia !== "platform" && inv > 5000;
     const daysOverdue = Math.max(0, daysDone - term);
     const termDescEn = f.hasPaymentTerm ? `Net ${term} term, ${daysOverdue} days overdue` : `7-day default, ${daysOverdue} days overdue`;
     const termDescBm = f.hasPaymentTerm ? `tempoh Net ${term}, lewat ${daysOverdue} hari` : `had 7 hari, lewat ${daysOverdue} hari`;
@@ -2586,6 +2682,8 @@ function buildReportData(
         );
         if (!isForeign) {
           lineItems.push({ label: isEn ? `EIS / SIP (Employee + Employer)${baseNoteEn}` : `SIP / EIS (Pekerja + Majikan)${baseNoteBm}`, amountRm: round2(audit.expected.eisEmployeeRm + audit.expected.eisEmployerRm) });
+        } else {
+          lineItems.push({ label: isEn ? "EIS / SIP (Foreign workers exempt)" : "SIP / EIS (Pekerja asing dikecualikan)", amountRm: 0 });
         }
 
         subject = isForeign
