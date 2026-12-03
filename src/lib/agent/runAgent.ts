@@ -106,7 +106,12 @@ function employeeFindings(f: AgentFacts): AgentFinding[] {
 }
 
 function partTimeFindings(f: AgentFacts): AgentFinding[] {
-  const r = auditPartTimePay({ hourlyRateRm: f.hourlyRateRm ?? 0, hoursThisMonth: f.hoursThisMonth ?? 0, bossSetsShifts: f.bossSetsShifts ?? false, epfDeducted: false });
+  const r = auditPartTimePay({
+    hourlyRateRm: f.hourlyRateRm ?? 0,
+    hoursThisMonth: f.hoursThisMonth ?? 0,
+    bossSetsShifts: f.bossSetsShifts ?? false,
+    ...(f.epfNotDeducted ? { epfDeducted: false } : {}),
+  });
   const out: AgentFinding[] = [];
   if (r.isBelowMinimum) out.push({
     level: "verified", titleMs: "Gaji sejam di bawah kadar minimum", titleEn: "Hourly pay below the minimum", amountRm: r.shortfallRm,

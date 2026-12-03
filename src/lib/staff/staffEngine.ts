@@ -201,6 +201,69 @@ function toNum(s: string | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+type HourlyRateParse = { value?: number; ambiguous: boolean; mentioned: boolean };
+
+function parseHourlyRateCorrection(text: string): HourlyRateParse {
+  const input = text.replace(/(?:below|under|bawah|di bawah|minimum(?:\s+rate)?(?:\s+of)?|<|<=)\s*rm\s?8\.72(?:\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam))?/gi, "");
+  const rateContext = /hourly\s+rate|kadar\s+sejam|gaji\s+sejam|per\s+hour|an\s+hour|sejam|时薪|每小时|小时工资|\/\s*hr\b|\bhr\b/i.test(input);
+  if (!rateContext) return { ambiguous: false, mentioned: false };
+  if (/(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时).{0,90}(?:\bor\b|not sure|unsure|tak pasti|不确定|还是)/i.test(input)) {
+    return { ambiguous: true, mentioned: true };
+  }
+
+  const numberRe = /(?:rm\s*)?(-?\d+(?:\.\d+)?)/gi;
+  const candidates: Array<{ value: number; start: number; end: number; raw: string }> = [];
+  for (const match of input.matchAll(numberRe)) {
+    const raw = match[1];
+    const value = Number(raw);
+    const start = match.index ?? 0;
+    const prefix = input.slice(Math.max(0, start - 55), start);
+    const previous = candidates[candidates.length - 1];
+    const betweenPrevious = previous ? input.slice(previous.end, start) : "";
+    const linkedToPrevious = Boolean(
+      previous &&
+      betweenPrevious.length <= 24 &&
+      /^(?:\s|,|and|or|to|not|不是|而不是|现在|now|sorry|instead|actually|更正|说错|应该)*$/i.test(betweenPrevious)
+    );
+    const trailing = input.slice(start + match[0].length);
+    if (/^\s*(?:hours?|hrs?|h\b|jam\b|个?小时|钟头|days?|hari|天)/i.test(trailing)) continue;
+    if (/^\s*(?:worked|bekerja|工作)/i.test(trailing)) continue;
+    const tiedToRate =
+      linkedToPrevious ||
+      /(?:hourly\s+rate|kadar\s+sejam|gaji\s+sejam|时薪|每小时|小时工资|rate\s+(?:is|was|changed|should)|bayar\s+me|pay\s+me|sebenarnya|sekarang|sorry|now|instead|should\s+be|应该|说错|更正|而不是|不是)\D{0,24}$/i.test(prefix) ||
+      /^\s*(?:\/\s*hr\b|per\s+hour|an\s+hour|sejam|每小时|一小时)/i.test(trailing);
+    if (!tiedToRate) continue;
+    if (!Number.isFinite(value) || value < 0 || value > 200 || !/^\d+(?:\.\d{1,2})?$/.test(raw)) {
+      return { ambiguous: true, mentioned: true };
+    }
+    candidates.push({ value, start, end: start + match[0].length, raw });
+  }
+  if (candidates.length === 0) {
+    return input !== text
+      ? { ambiguous: false, mentioned: false }
+      : { ambiguous: true, mentioned: true };
+  }
+  if (candidates.length === 1) return { value: candidates[0].value, ambiguous: false, mentioned: true };
+
+  const textLower = input.toLowerCase();
+  const notIdx = Math.max(textLower.lastIndexOf(" not "), textLower.lastIndexOf("不是"), textLower.lastIndexOf("而不是"));
+  // In "7.60, not 7.20" the value before "not" is the corrected value.
+  if (notIdx >= 0) {
+    const preceding = candidates.filter((c) => c.end <= notIdx);
+    if (preceding.length) return { value: preceding[preceding.length - 1].value, ambiguous: false, mentioned: true };
+  }
+  const explicitNewValue = /(?:should\s+be|sebenarnya|sekarang|应该是|应该为|时薪应该是)\s*(?:rm\s*)?(\d+(?:\.\d{1,2})?)/i.exec(input);
+  if (explicitNewValue) return { value: Number(explicitNewValue[1]), ambiguous: false, mentioned: true };
+  if (/(?:now|instead|sorry|correction|actually|changed\s+from|from\s+.{1,20}\s+to|silap|maaf|说错|更正)/i.test(input)) {
+    return { value: candidates[candidates.length - 1].value, ambiguous: false, mentioned: true };
+  }
+  return { ambiguous: true, mentioned: true };
+}
+
+function parseHourlyRate(text: string): number | undefined {
+  return parseHourlyRateCorrection(text).value;
+}
+
 const UNPAID_WAGES_CUE_RE =
   /(stop coming|jangan datang|fired|terminated|diberhentikan|dibuang kerja|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|without notice|tanpa notis|unpaid monthly|monthly salary|gaji tertunggak|ganti notis|拖欠工资|欠薪|没发工资|被炒|炒鱿鱼|被辞退|被解雇|没给通知|无通知|叫我不用来|months?\s+(?:of\s+)?(?:unpaid|not paid|never pay|owe[ds]?)|(?:一|二|两|三|四|\d+)\s*个月.{0,12}(?:没发|没给|拖欠)|(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s+(?:bulan|months?).{0,30}(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar|belum dibayar)|(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar).{0,30}(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s*(?:bulan|months?))/i;
 
@@ -700,11 +763,8 @@ export function extractStaffFacts(
       /(?:below|under|bawah|di bawah|minimum(?:\s+rate)?(?:\s+of)?|<|<=)\s*rm\s?8\.72(?:\s*(?:\/\s*(?:hr|hour|jam)|per hour|an hour|sejam))?/gi,
       ""
     );
-    const rateM =
-      /\b(?:hourly\s+rate|kadar\s+sejam)\s*(?:is\s+|ialah\s+|adalah\s+|[:=]\s*)rm\s*(\d+(?:\.\d{1,2})?)(?!\d|\.\d)/i.exec(tNoMinWageRef) ??
-      /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:hr|hour|jam|小时)|per hour|an hour|sejam|每小时|一小时)/i.exec(tNoMinWageRef) ??
-      /(?:时薪|每小时)\s*(?:rm\s?)?(\d+(?:\.\d{1,2})?)/i.exec(tNoMinWageRef);
-    if (rateM) f.hourlyRateRm = Number(rateM[1]);
+    const rateM = parseHourlyRate(tNoMinWageRef);
+    if (rateM !== undefined) f.hourlyRateRm = rateM;
 
     if (
       f.subIssue === "part_time_hourly" &&
@@ -1087,14 +1147,71 @@ export function guardStaffFactsAgainstText(
     "duplicateCopies",
   ]);
 
+  const fieldContext: Partial<Record<keyof StaffCaseFacts, RegExp>> = {
+    basicSalaryRm: /basic\s+(?:monthly\s+)?salary|gaji\s+(?:asas|pokok)|底薪|基本工资/i,
+    fixedAllowanceRm: /fixed\s+allowance|elaun\s+tetap/i,
+    unpaidAllowanceRm: /unpaid\s+allowance|allowance\s+(?:unpaid|owed)|elaun.*(?:tak|tidak|belum)\s+dibayar/i,
+    unpaidMonths: /(?:unpaid|overdue|tunggak|tertunggak|未付).{0,35}(?:months?|bulan|个月)|(?:months?|bulan|个月).{0,35}(?:unpaid|overdue|tunggak|tertunggak|未付)/i,
+    yearsOfService: /years?\s+(?:of\s+)?service|years?\s+(?:worked|employed)|dah\s+kerja|tempoh\s+bekerja|工作.{0,15}(?:年|years?)/i,
+    noticeWeeks: /notice|notis|weeks?\s+notice|minggu\s+notis/i,
+    otHours: /overtime|\bot\b|加班/i,
+    otPaidRm: /(?:paid|received|dapat|dibayar|terima|给了).{0,24}(?:ot|overtime|rm|\d)/i,
+    lindungDeductedRm: /lindung|opt-?out|tarik diri/i,
+    hourlyRateRm: /hourly\s+rate|kadar\s+sejam|gaji\s+sejam|per\s+hour|an\s+hour|sejam|时薪|每小时|小时工资/i,
+    hoursThisMonth: /total\s+hours|hours\s+(?:worked|this\s+month)|worked\s+\d|jam\s+(?:kerja|bekerja)|总共.*小时/i,
+    hoursPerDay: /hours?\s*(?:per|a|\/)\s*day|jam\s+sehari|每天.*小时/i,
+    daysWorked: /days?\s+(?:worked|this\s+month)|worked\s+\d+\s+days?|hari\s+bekerja|工作.*天/i,
+    pendingPayoutRm: /payout|cashout|bayaran|收入款/i,
+    daysSinceWorkCompleted: /(?:days?|hari|天).{0,24}(?:completed|delivered|submitted|siap|hantar|交付|完成)|(?:completed|delivered|submitted|siap|hantar|交付|完成).{0,24}(?:days?|hari|天)/i,
+    contractPaymentDays: /payment\s+term|net\s*\d+|contract.{0,20}(?:days?|term)|tempoh\s+bayaran|账期/i,
+    suspensionDays: /suspend|suspension|digantung|封号/i,
+    averageDailyEarningsRm: /average|avg\.?|purata|daily\s+(?:earning|income)|sehari|日均/i,
+    suspensionAlreadyPaidRm: /(?:paid|received|dibayar|terima|给了).{0,24}(?:suspension|suspend|during|while|tempoh|期间)/i,
+    wrongfulDeductionRm: /wrongful|penalty|deduction|potongan|denda|罚款/i,
+    invoiceAmountRm: /invoice|invois|发票/i,
+    stampMonthlyRm: /rent|monthly|sewa|月租/i,
+    staffBasicSalaryRm: /staff.{0,20}salary|salary.{0,20}staff|gaji.{0,20}staf|员工工资/i,
+    stampYears: /lease|tenancy|sewa|rent.{0,30}years?|years?.{0,30}rent|租约|年租/i,
+    signedDaysAgo: /signed|signing|ditandatangani|签了|签署/i,
+    duplicateCopies: /duplicate\s+copies|salinan\s+pendua|份副本/i,
+  };
+
+  const enumValues: Partial<Record<keyof StaffCaseFacts, readonly string[]>> = {
+    subIssue: ["unpaid_ot_minwage", "unpaid_wages_termination", "part_time_hourly", "gig_payout_suspension", "freelance_invoice", "sme_payroll_foreign", "sme_payroll_local", "sme_payroll_mixed", "sme_stamp_duty", "unknown"],
+    location: ["peninsular", "sabah", "sarawak"], employmentType: ["full_time", "part_time"],
+    otType: ["normal", "rest", "ph"], partTimeScope: ["event", "monthly"],
+    riderIssue: ["payout", "suspension", "both"], inquiryOutcome: ["no_reason", "ongoing", "no_fault"],
+    hiredVia: ["direct_client", "platform"], smeFocus: ["payroll", "stamp_lease", "stamp_contract"],
+    staffCitizenship: ["local", "foreign", "mixed"],
+  };
+  const booleanKeys = new Set<keyof StaffCaseFacts>([
+    "categoryConfirmed", "terminatedWithoutNotice", "manualOrDriver", "lindungOptedOut", "epfNotDeducted",
+    "extraChecked", "bossSetsShifts", "hasAgreedPayoutTerm", "hasPaymentTerm", "alreadyStamped",
+  ]);
+  const allowedKeys = new Set<keyof StaffCaseFacts>([
+    ...numericKeys, ...booleanKeys, ...Object.keys(enumValues) as (keyof StaffCaseFacts)[],
+    "counterpartyName", "referenceIds",
+  ]);
+
   const out: Partial<StaffCaseFacts> = {};
   for (const [k, v] of Object.entries(candidate)) {
-    if (numericKeys.has(k as keyof StaffCaseFacts)) {
-      if (typeof v === "number" && Number.isFinite(v) && v >= 0 && allowed(v)) {
+    const key = k as keyof StaffCaseFacts;
+    if (!allowedKeys.has(key)) continue;
+    if (numericKeys.has(key)) {
+      const context = fieldContext[key];
+      if (typeof v === "number" && Number.isFinite(v) && v >= 0 && allowed(v) && context?.test(conversationText)) {
         (out as Record<string, unknown>)[k] = v;
       }
-    } else if (v !== undefined && v !== null) {
-      (out as Record<string, unknown>)[k] = v;
+    } else if (booleanKeys.has(key)) {
+      if (typeof v === "boolean") (out as Record<string, unknown>)[k] = v;
+    } else if (enumValues[key]) {
+      if (typeof v === "string" && enumValues[key]!.includes(v)) (out as Record<string, unknown>)[k] = v;
+    } else if (key === "counterpartyName") {
+      if (typeof v === "string" && v.trim().length <= 160) (out as Record<string, unknown>)[k] = v;
+    } else if (key === "referenceIds") {
+      if (Array.isArray(v) && v.length <= 20 && v.every((item) => typeof item === "string" && item.length <= 100)) {
+        (out as Record<string, unknown>)[k] = v;
+      }
     }
   }
   return out;
@@ -1973,7 +2090,6 @@ function buildReportData(
       hourlyRateRm: rate,
       hoursThisMonth: hrs,
       bossSetsShifts: f.bossSetsShifts ?? true,
-      epfDeducted: false,
     });
     confirmedTotalRm = pt.shortfallRm;
     const epfWageBase = round2(Math.max(pt.paidRm, pt.minimumDueRm));
@@ -1998,8 +2114,8 @@ function buildReportData(
     if (pt.likelyEmployee) {
       lineItems.push({
         label: isEn
-          ? `Estimated employer EPF (13% on ${rmText(epfWageBase)}${pt.shortfallRm > 0 ? " minimum wage floor" : " earned wages"})`
-          : `Anggaran KWSP majikan (13% atas ${pt.shortfallRm > 0 ? "lantai gaji minimum" : "gaji sebenar"} ${rmText(epfWageBase)})`,
+          ? `Illustrative employer EPF estimate (assumes Malaysian citizen under 60; verify eligibility and prior payment; 13% on ${rmText(epfWageBase)})`
+          : `Anggaran ilustrasi KWSP majikan (andaian warganegara Malaysia bawah 60 tahun; sahkan kelayakan dan bayaran sedia ada; 13% atas ${rmText(epfWageBase)})`,
         amountRm: epfFloor13,
         conditional: true,
       });
@@ -2042,8 +2158,8 @@ function buildReportData(
       ...(pt.likelyEmployee
         ? [
             isEn
-              ? `3. Because the employer controls shifts and work methods, statutory EPF (~${rmText(epfFloor13)} employer share at 13% of ${rmText(epfWageBase)}) and PERKESO contributions are also required.`
-              : `3. Oleh sebab majikan menetapkan syif dan cara kerja, caruman KWSP (~${rmText(epfFloor13)} syer majikan iaitu 13% daripada ${rmText(epfWageBase)}) dan PERKESO perlu dibuat.`,
+              ? `3. If you meet the applicable eligibility rules and these contributions have not already been paid, employer EPF and PERKESO may also apply. The ${rmText(epfFloor13)} employer EPF estimate assumes a Malaysian citizen under 60; verify your age category, citizenship and EPF statement before treating it as arrears.`
+              : `3. Jika anda memenuhi syarat kelayakan dan caruman ini belum dibayar, KWSP majikan dan PERKESO mungkin turut terpakai. Anggaran KWSP majikan ${rmText(epfFloor13)} mengandaikan warganegara Malaysia bawah 60 tahun; sahkan kategori umur, kewarganegaraan dan penyata KWSP sebelum menganggapnya sebagai tunggakan.`,
           ]
         : []),
       ...(f.hoursPerDay !== undefined && f.hoursPerDay > 8
@@ -2061,8 +2177,8 @@ function buildReportData(
       ...(pt.likelyEmployee
         ? [
             isEn
-              ? `${regionalActLabel} & EPF Act 1991: workers under employer shift control qualify for EPF & PERKESO`
-              : `${regionalActLabel} & Akta KWSP 1991: pekerja di bawah arahan syif layak caruman statutori`,
+              ? `${regionalActLabel} & EPF Act 1991: workers under employer shift control may qualify for contributions; verify eligibility and payment records`
+              : `${regionalActLabel} & Akta KWSP 1991: pekerja di bawah arahan syif mungkin layak menerima caruman; sahkan kelayakan dan rekod bayaran`,
           ]
         : [])
     );
@@ -2078,8 +2194,8 @@ function buildReportData(
           "Mesej tawaran kerja kadar sejam",
         ];
     lawText = isEn
-      ? "Under Minimum Wages Order 2024, hourly workers must be paid at least RM8.72/hr — and if your boss sets your shifts, EPF & SOCSO apply too."
-      : "Di bawah Perintah Gaji Minimum 2024, kadar minimum ialah RM8.72 sejam — dan jika bos menetapkan syif, caruman KWSP & PERKESO juga terpakai.";
+      ? "Under Minimum Wages Order 2024, hourly workers must be paid at least RM8.72/hr. Employer EPF/SOCSO eligibility depends on worker status and payment records; the separate EPF estimate assumes a Malaysian citizen under 60."
+      : "Di bawah Perintah Gaji Minimum 2024, kadar minimum ialah RM8.72 sejam. Kelayakan KWSP/PERKESO bergantung pada status pekerja dan rekod bayaran; anggaran KWSP berasingan mengandaikan warganegara Malaysia bawah 60 tahun.";
     calcText = isEn
       ? `Shortfall ${rmText(pt.hourlyShortfallRm)}/hr × ${hrs} hours = ${rmText(confirmedTotalRm)} owed now.`
       : `Kekurangan ${rmText(pt.hourlyShortfallRm)}/jam × ${hrs} jam = ${rmText(confirmedTotalRm)} terhutang sekarang.`;
@@ -3162,6 +3278,37 @@ export function runStaffTurn(
     Boolean(baseFacts.categoryConfirmed) ||
     (req.categoryOverride !== undefined && req.categoryOverride !== "unclassified");
   const subHint = req.subIssueOverride ?? detected.subIssue;
+
+  const rateCorrection = parseHourlyRateCorrection(rawInput);
+  const isHourlyCase =
+    baseFacts.hourlyRateRm !== undefined ||
+    subHint === "part_time_hourly" ||
+    /part[- ]?time|event crew|promoter|兼职|时薪|gaji sejam|hourly rate|\/\s*hr\b|\bhr\b/i.test(rawInput);
+  if (rateCorrection.mentioned && rateCorrection.ambiguous && isHourlyCase) {
+    const unchangedFacts = baseFacts;
+    return {
+      executionMode: req.executionMode ?? "demo",
+      modelUsed: req.modelUsed ?? "hakku-staff-rules (Deterministic Fallback)",
+      ...(req.fallbackNotice ? { fallbackNotice: req.fallbackNotice } : {}),
+      action: "ask",
+      pendingCorrection: true,
+      category,
+      categoryLabel: CATEGORY_LABELS[category][lang],
+      subIssue: unchangedFacts.subIssue ?? subHint ?? "unknown",
+      facts: unchangedFacts,
+      collectedSummary: buildCollectedSummary(lang, category, unchangedFacts),
+      progress: computeProgress(category, unchangedFacts, buildCollectedSummary(lang, category, unchangedFacts).length),
+      inputWarning: lang === "en"
+        ? "I kept the confirmed hourly rate unchanged because this correction is invalid or unclear."
+        : "Saya kekalkan kadar sejam yang telah disahkan kerana pembetulan ini tidak sah atau kurang jelas.",
+      replyText: lang === "en"
+        ? "I kept the previous assessment unchanged. Which single hourly rate should I use? Please reply with one amount and say it is your hourly rate, such as ‘My hourly rate is RM7.60.’"
+        : "Saya belum mengubah penilaian terdahulu. Berapakah satu kadar sejam yang betul? Sila nyatakan kadar itu, contohnya ‘Kadar sejam saya RM7.60.’",
+      quickChips: [],
+      inputPlaceholder: lang === "en" ? "Enter one confirmed hourly rate" : "Masukkan satu kadar sejam yang disahkan",
+      disclaimer: DISCLAIMER[lang],
+    };
+  }
 
   const facts = extractStaffFacts(rawInput, category, confirmed, subHint, baseFacts);
   const collectedSummary = buildCollectedSummary(lang, category, facts);

@@ -35,8 +35,15 @@ export async function callStaffTurn(req: StaffTurnRequest): Promise<StaffTurnRes
       if (res.ok) {
         return (await res.json()) as StaffTurnResponse;
       }
+      return runStaffTurn({
+        ...req,
+        fallbackNotice: `The staff API returned HTTP ${res.status}; deterministic rules answered this turn.`,
+      });
     } catch {
-      // Fallback transparently to deterministic engine below
+      return runStaffTurn({
+        ...req,
+        fallbackNotice: "The staff API could not be reached; deterministic rules answered this turn.",
+      });
     }
   }
   return runStaffTurn(req);

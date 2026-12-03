@@ -6,6 +6,7 @@ import {
   scrubPiiText,
 } from "@/lib/staff/staffEngine";
 import type { StaffCaseFacts, StaffCategory, StaffLang } from "@/lib/staff/types";
+import { recentStaffHistory } from "@/lib/staff/types";
 
 function walkTurns(inputs: string[], lang: StaffLang = "en") {
   let category: StaffCategory | null = null;
@@ -44,6 +45,104 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(corrected.report?.detailsParagraphs.join(" ")).toContain("RM40.32");
     expect(corrected.report?.politeStep1Message).toContain("RM40.32");
     expect(JSON.stringify({ narration: corrected.narration, report: corrected.report })).not.toContain("RM54.72");
+  });
+
+  it.each([
+    "Correction: my hourly rate is RM7.60, not RM7.20. The 36 hours are correct.",
+    "My hourly rate is 7.60.",
+    "My hourly rate was RM7.20, now RM7.60.",
+    "My hourly rate is RM7.20, sorry RM7.60.",
+    "Gaji sejam saya sebenarnya RM7.60.",
+    "我的时薪是RM7.60，不是RM7.20。",
+    "刚刚说错了，时薪应该是7.60。",
+    "Actually boss pay me 7.60 per hour lah.",
+    "My hourly rate changed from RM7.20 to RM7.60.",
+    "Actually the hourly rate should be RM7.60 (I said RM7.20 before).",
+  ])("applies the corrected hourly rate for: %s", (correction) => {
+    const initial = runStaffTurn({
+      lang: "en",
+      userInput: "我在雪兰莪做兼职，时薪RM7.20，总共36小时。老板安排班次。",
+    });
+    const corrected = runStaffTurn({
+      lang: "en",
+      category: initial.category,
+      facts: initial.facts,
+      userInput: correction,
+    });
+    expect(corrected.action).toBe("resolve");
+    expect(corrected.facts.hourlyRateRm).toBe(7.6);
+    expect(corrected.facts.hoursThisMonth).toBe(36);
+    expect(corrected.report?.confirmedTotalRm).toBe(40.32);
+    expect(corrected.narration?.calcText).toContain("RM40.32");
+    expect(corrected.report?.detailsParagraphs.join(" ")).toContain("RM40.32");
+    expect(corrected.report?.politeStep1Message).toContain("RM40.32");
+    expect(JSON.stringify({ narration: corrected.narration, report: corrected.report })).not.toContain("RM54.72");
+  });
+
+  it("holds the confirmed rate on ambiguous or invalid corrections and accepts the clarified rate", () => {
+    const initial = runStaffTurn({
+      lang: "en",
+      userInput: "I am a part-time event worker in Selangor, hourly rate RM7.20, total 36 hours, boss sets shifts.",
+    });
+    expect(initial.action).toBe("resolve");
+    for (const bad of [
+      "My hourly rate is RM7.60 or RM8.00, not sure.",
+      "My hourly rate is RM-7.60.",
+      "My hourly rate is RM7.600.",
+      "My hourly rate is RM999999.",
+      "My hourly rate is RM7.60 and RM8.00.",
+    ]) {
+      const held = runStaffTurn({ lang: "en", category: initial.category, facts: initial.facts, userInput: bad });
+      expect(held.action).toBe("ask");
+      expect(held.pendingCorrection).toBe(true);
+      expect(held.facts.hourlyRateRm).toBe(7.2);
+      expect(held.report).toBeUndefined();
+    }
+    const pending = runStaffTurn({
+      lang: "en", category: initial.category, facts: initial.facts,
+      userInput: "My hourly rate is RM7.60 or RM8.00, not sure.",
+    });
+    const clarified = runStaffTurn({
+      lang: "en", category: initial.category, facts: pending.facts,
+      userInput: "My hourly rate is RM7.60.",
+    });
+    expect(clarified.action).toBe("resolve");
+    expect(clarified.report?.confirmedTotalRm).toBe(40.32);
+  });
+
+  it("ignores unrelated dates and amounts, and applies sequential rate corrections to the latest value", () => {
+    const initial = runStaffTurn({
+      lang: "en",
+      userInput: "I am a part-time event worker in Selangor, hourly rate RM7.20, total 36 hours, boss sets shifts.",
+    });
+    const first = runStaffTurn({
+      lang: "en", category: initial.category, facts: initial.facts,
+      userInput: "Correction: my hourly rate is RM7.60, total pay in 2025 was RM273.60; the 36 hours are correct.",
+    });
+    expect(first.action).toBe("resolve");
+    expect(first.facts.hourlyRateRm).toBe(7.6);
+    expect(first.report?.confirmedTotalRm).toBe(40.32);
+
+    const second = runStaffTurn({
+      lang: "en", category: first.category, facts: first.facts,
+      userInput: "Correction: my hourly rate is RM8.00.",
+    });
+    expect(second.action).toBe("resolve");
+    expect(second.facts.hourlyRateRm).toBe(8);
+    expect(second.report?.confirmedTotalRm).toBe(25.92);
+    expect(JSON.stringify(second.report)).not.toContain("RM40.32");
+  });
+
+  it("keeps assumed EPF separate from cash shortfall and labels its eligibility assumptions", () => {
+    const result = runStaffTurn({
+      lang: "en",
+      userInput: "I am a part-time event worker in Selangor, RM7.60 per hour for 36 hours; boss sets shifts.",
+    });
+    expect(result.action).toBe("resolve");
+    expect(result.report?.confirmedTotalRm).toBe(40.32);
+    expect(result.report?.conditionalTotalRm).toBeGreaterThan(0);
+    expect(result.report?.lineItems.find((item) => item.conditional)?.label).toContain("assumes Malaysian citizen under 60");
+    expect(result.report?.detailsParagraphs.join(" ")).toContain("before treating it as arrears");
   });
 
   it("greets warmly and shows all 4 Hakku categories in EN & BM", () => {
@@ -350,9 +449,29 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(guarded.otHours).toBe(16);
     expect(guarded.basicSalaryRm).toBeUndefined();
 
+    const mismatched = guardStaffFactsAgainstText(
+      { hourlyRateRm: 36, location: "mars" as StaffCaseFacts["location"], unsupported: 1 } as Partial<StaffCaseFacts>,
+      "I worked 36 hours this month"
+    );
+    expect(mismatched.hourlyRateRm).toBeUndefined();
+    expect(mismatched.location).toBeUndefined();
+    expect("unsupported" in mismatched).toBe(false);
+
     const scrubbed = scrubPiiText("My IC is 950102-14-5566 and phone 012-3456789");
     expect(scrubbed).toContain("[IC_REDACTED]");
     expect(scrubbed).toContain("[PHONE_REDACTED]");
+  });
+
+  it("keeps the full UI history available while selecting only the latest 24 API messages", () => {
+    const history = Array.from({ length: 40 }, (_, i) => ({
+      role: i % 2 ? "assistant" as const : "user" as const,
+      text: `message-${i + 1}`,
+    }));
+    const recent = recentStaffHistory(history);
+    expect(history).toHaveLength(40);
+    expect(recent).toHaveLength(24);
+    expect(recent[0].text).toBe("message-17");
+    expect(recent[23].text).toBe("message-40");
   });
 
   it("fixes all 7 bugs from the 20-scenario stress test across all 4 roles", () => {
