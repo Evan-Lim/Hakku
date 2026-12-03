@@ -178,6 +178,8 @@ export default function VirtualStaffApp() {
   ]);
   const [chips, setChips] = useState<string[]>(() => getStaffGreeting("en").chips);
   const [inputVal, setInputVal] = useState("");
+  const [dynamicPlaceholder, setDynamicPlaceholder] = useState("");
+  const [highlightBox, setHighlightBox] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [report, setReport] = useState<StaffReportData | null>(null);
@@ -191,7 +193,14 @@ export default function VirtualStaffApp() {
 
   const runIdRef = useRef(0);
   const paperRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const recRef = useRef<{ stop: () => void } | null>(null);
+
+  function focusCustomInput() {
+    setHighlightBox(true);
+    window.setTimeout(() => setHighlightBox(false), 900);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }
 
   const t = UI_TEXT[lang];
 
@@ -266,6 +275,7 @@ export default function VirtualStaffApp() {
     setHistory([]);
     setCaptions([{ who: "h", text: g.greetingText }]);
     setChips(g.chips);
+    setDynamicPlaceholder("");
     setReport(null);
     setPoliteDraft("");
     setRepOpen(false);
@@ -322,6 +332,9 @@ export default function VirtualStaffApp() {
     setCollectedSummary(res.collectedSummary ?? []);
     setProgress(res.progress ?? { answered: 0, total: 5 });
     setFacts(res.facts);
+    if (res.inputPlaceholder) {
+      setDynamicPlaceholder(res.inputPlaceholder);
+    }
 
     if (res.action === "ask") {
       advanceScene("ask", false);
@@ -330,6 +343,7 @@ export default function VirtualStaffApp() {
       setChips(res.quickChips);
       speakText(res.replyText, lang);
       setBusy(false);
+      window.requestAnimationFrame(() => inputRef.current?.focus());
       return;
     }
 
@@ -1043,8 +1057,22 @@ export default function VirtualStaffApp() {
                   {c}
                 </button>
               ))}
+              <button
+                type="button"
+                className="vs-chip vs-chip-own"
+                disabled={busy}
+                onClick={focusCustomInput}
+              >
+                {lang === "en" ? "✏️ Type my own answer" : "✏️ Taip jawapan sendiri"}
+              </button>
             </div>
           ) : null}
+
+          <div className="vs-comp-hint">
+            {lang === "en"
+              ? "Tap an option above, or type your own answer directly below:"
+              : "Tekan pilihan di atas, atau taip jawapan anda sendiri di bawah:"}
+          </div>
 
           <form
             className="vs-comp"
@@ -1053,12 +1081,13 @@ export default function VirtualStaffApp() {
               submitUserMessage(inputVal);
             }}
           >
-            <div className="vs-box">
+            <div className={`vs-box${highlightBox ? " highlight" : ""}`}>
               <input
+                ref={inputRef}
                 type="text"
                 value={inputVal}
                 onChange={(e) => setInputVal(e.target.value)}
-                placeholder={t.ph}
+                placeholder={dynamicPlaceholder || t.ph}
                 aria-label="Message"
                 disabled={busy}
               />

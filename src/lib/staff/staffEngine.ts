@@ -373,12 +373,16 @@ export function extractStaffFacts(
   // Which field are we currently expecting if user gives a short reply?
   const currentlyMissing = getMissingField(category, f);
 
-  // Location detection
-  if (/\b(sabah|kota kinabalu|sandakan|tawau|\bkk\b)\b/i.test(lower)) {
+  // Location detection (all major Peninsular + East Malaysia cities & states)
+  if (/\b(sabah|kota kinabalu|sandakan|tawau|lahad datu|labuan|\bkk\b)\b/i.test(lower)) {
     f.location = "sabah";
-  } else if (/\b(sarawak|kuching|miri|sibu|bintulu)\b/i.test(lower)) {
+  } else if (/\b(sarawak|kuching|miri|sibu|bintulu|limbang)\b/i.test(lower)) {
     f.location = "sarawak";
-  } else if (/\b(peninsular|semenanjung|kl|kuala lumpur|selangor|penang|johor|melaka|perak|act 265|akta 265)\b/i.test(lower)) {
+  } else if (
+    /\b(peninsular|semenanjung|west malaysia|kl|kuala lumpur|selangor|penang|pulau pinang|johor|\bjb\b|shah alam|subang|petaling jaya|\bpj\b|klang|ipoh|perak|melaka|seremban|negeri sembilan|kuantan|pahang|kedah|perlis|kelantan|terengganu|putrajaya|cyberjaya|act 265|akta 265)\b/i.test(
+      lower
+    )
+  ) {
     f.location = "peninsular";
   }
 
@@ -411,39 +415,42 @@ export function extractStaffFacts(
       f.employmentType = "full_time";
     }
 
-    // Termination without notice
-    if (/(still employed|not fired|masih bekerja|belum diberhentikan|no, still)/i.test(lower)) {
+    // Termination without notice (supports custom yes/no replies)
+    const yesRe = /^(?:yes|ya|yep|yeah|betul|correct|true|fired)$/i;
+    const noRe = /^(?:no|tidak|tak|nope|takde|tiada|none|nothing|zero|that'?s all|done|ok|okay)$/i;
+
+    if (/(still employed|not fired|masih bekerja|belum diberhentikan|no, still)/i.test(lower) || (currentlyMissing === "terminatedWithoutNotice" && noRe.test(lower))) {
       f.terminatedWithoutNotice = false;
-    } else if (/(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(lower)) {
+    } else if (/(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(lower) || (currentlyMissing === "terminatedWithoutNotice" && yesRe.test(lower))) {
       f.terminatedWithoutNotice = true;
       f.noticeWeeks = 4;
     }
 
     // Manual / driver vs office role (>RM4,000 gate)
-    if (/(driver|pemandu|lorry|lori|truck|manual|operator|kilang|factory|warehouse|gudang|cleaner|security guard)/i.test(lower)) {
+    if (/(driver|pemandu|lorry|lori|truck|manual|operator|kilang|factory|warehouse|gudang|cleaner|security guard|technician|mechanic|mekanik|chef|cook|courier|packer|construction)/i.test(lower)) {
       f.manualOrDriver = true;
-    } else if (/(office|pejabat|executive|eksekutif|manager|pengurus|admin|accountant|non-manual)/i.test(lower)) {
+    } else if (/(office|pejabat|executive|eksekutif|manager|pengurus|admin|accountant|engineer|designer|clerk|kerani|sales|teacher|hr|finance|\bit\b|non-manual)/i.test(lower)) {
       f.manualOrDriver = false;
     }
 
-    // OT Type
-    if (/(public holiday|cuti umum|\bph\b|3\.0x|3x)/i.test(lower)) {
+    // OT Type (supports free-text like "weekday", "sunday", "cuti", etc.)
+    if (/(public holiday|cuti umum|\bph\b|\bholiday\b|cuti|3\.0x|3x)/i.test(lower)) {
       f.otType = "ph";
-    } else if (/(rest day|hari rehat|off day|2\.0x|2x)/i.test(lower)) {
+    } else if (/(rest day|hari rehat|off day|sunday|ahad|\brest\b|2\.0x|2x)/i.test(lower)) {
       f.otType = "rest";
-    } else if (/(normal\s*(?:work)?day|hari biasa|1\.5x)/i.test(lower)) {
+    } else if (/(normal\s*(?:work)?day|hari biasa|weekday|\bnormal\b|\bbiasa\b|1\.5x)/i.test(lower)) {
       f.otType = "normal";
     }
 
     // Boss sets shifts (part-time)
-    if (/(boss sets shifts|bos tetap syif|bos atur syif|yes, boss sets|ya, bos)/i.test(lower)) {
+    if (/(boss sets shifts|bos tetap syif|bos atur syif|yes, boss sets|ya, bos)/i.test(lower) || (currentlyMissing === "bossSetsShifts" && yesRe.test(lower))) {
       f.bossSetsShifts = true;
-    } else if (/(choose my own|pilih masa sendiri|no, i choose|tidak, sendiri)/i.test(lower)) {
+    } else if (/(choose my own|pilih masa sendiri|no, i choose|tidak, sendiri)/i.test(lower) || (currentlyMissing === "bossSetsShifts" && noRe.test(lower))) {
       f.bossSetsShifts = false;
     }
 
     // Extra payslip checks (LINDUNG 24 Jam opt-out & missing EPF)
-    if (/(no,\s*just (?:the )?ot|just (?:the )?ot check|tiada,\s*ot sahaja|none|tiada isu lain)/i.test(lower)) {
+    if (/(no,\s*just (?:the )?ot|just (?:the )?ot check|tiada,\s*ot sahaja|none|tiada isu lain)/i.test(lower) || (currentlyMissing === "extraChecked" && noRe.test(lower))) {
       f.extraChecked = true;
     }
     if (/(lindung|opt-?out|tarik diri)/i.test(lower)) {
@@ -472,11 +479,14 @@ export function extractStaffFacts(
       }
     }
 
-    // Explicit OT already paid ("paid RM140", "received RM0", "nothing paid")
+    // Explicit OT already paid ("paid RM140", "received RM0", "nothing paid", "none", "no")
     const otPaidM = /(?:paid|received|dapat|dibayar|terima)\s*(?:rm\s?)?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
     if (otPaidM && !/last paid/i.test(lower)) {
       f.otPaidRm = toNum(otPaidM[1]);
-    } else if (/(nothing paid|rm0|tiada bayaran ot|belum dibayar langsung)/i.test(lower) && currentlyMissing === "otPaidRm") {
+    } else if (
+      currentlyMissing === "otPaidRm" &&
+      /(nothing paid|rm0|tiada bayaran|belum dibayar|none|nothing|zero|nope|takde|tiada|^no$|^tidak$)/i.test(lower)
+    ) {
       f.otPaidRm = 0;
     }
 
@@ -530,11 +540,18 @@ export function extractStaffFacts(
       f.daysSinceWorkCompleted = Number(daysM[1]);
     }
 
-    if (/(no reason|belum ada sebab|tiada sebab)/i.test(lower)) f.inquiryOutcome = "no_reason";
-    else if (/(ongoing|masih berjalan|under review|masih menyiasat)/i.test(lower)) f.inquiryOutcome = "ongoing";
-    else if (/(no fault|tiada salah|cleared|pulih)/i.test(lower)) f.inquiryOutcome = "no_fault";
+    if (/(no reason|belum ada sebab|tiada sebab)/i.test(lower) || (currentlyMissing === "inquiryOutcome" && /\b(no|tidak|tiada|none|haven't|belum)\b/i.test(lower))) {
+      f.inquiryOutcome = "no_reason";
+    } else if (/(ongoing|masih berjalan|under review|masih menyiasat)/i.test(lower)) {
+      f.inquiryOutcome = "ongoing";
+    } else if (/(no fault|tiada salah|cleared|pulih)/i.test(lower)) {
+      f.inquiryOutcome = "no_fault";
+    }
 
-    if (/(nothing paid|rm0|tiada bayaran|no, nothing)/i.test(lower) && currentlyMissing === "suspensionAlreadyPaidRm") {
+    if (
+      currentlyMissing === "suspensionAlreadyPaidRm" &&
+      /(nothing paid|rm0|tiada bayaran|no, nothing|none|nothing|zero|nope|takde|tiada|^no$|^tidak$)/i.test(lower)
+    ) {
       f.suspensionAlreadyPaidRm = 0;
     }
   }
@@ -549,10 +566,20 @@ export function extractStaffFacts(
     const invM = /(?:invoice|invois|amount|jumlah)?\s*rm\s?(\d[\d,]*(?:\.\d{1,2})?)/i.exec(lower);
     if (invM) f.invoiceAmountRm = toNum(invM[1]);
 
-    if (/(no written|7-day|tiada bertulis|7 hari|none)/i.test(lower)) {
+    if (
+      /(no written|7-day|tiada bertulis|7 hari|none)/i.test(lower) ||
+      (currentlyMissing === "hasPaymentTerm" && /^(?:no|tidak|takde|tiada|none|nothing)$/i.test(lower))
+    ) {
       f.hasPaymentTerm = false;
-    } else if (/\bnet\s?(\d{1,3})\b/i.test(lower) || /(?:within|dalam tempoh)\s*(\d{1,3})\s*(?:days?|hari)/i.test(lower)) {
-      const tm = /\bnet\s?(\d{1,3})\b/i.exec(lower) ?? /(?:within|dalam tempoh)\s*(\d{1,3})\s*(?:days?|hari)/i.exec(lower);
+    } else if (
+      /\bnet\s?(\d{1,3})\b/i.test(lower) ||
+      /(?:within|dalam tempoh)\s*(\d{1,3})\s*(?:days?|hari)/i.test(lower) ||
+      (currentlyMissing === "hasPaymentTerm" && /^(\d{1,3})\s*(?:days?|hari)?$/i.test(lower))
+    ) {
+      const tm =
+        /\bnet\s?(\d{1,3})\b/i.exec(lower) ??
+        /(?:within|dalam tempoh)\s*(\d{1,3})\s*(?:days?|hari)/i.exec(lower) ??
+        /^(\d{1,3})\s*(?:days?|hari)?$/i.exec(lower);
       f.hasPaymentTerm = true;
       if (tm) f.contractPaymentDays = Number(tm[1]);
     }
@@ -1051,6 +1078,52 @@ function buildQuestionForMissing(
           ? ["10 days ago (on time)", "45 days ago (late penalty)", "120 days ago (late penalty)"]
           : ["10 hari lalu (dalam tempoh)", "45 hari lalu (penalti lewat)", "120 hari lalu (penalti lewat)"],
       };
+  }
+}
+
+function buildPlaceholderForMissing(lang: StaffLang, missing: MissingFieldKey): string {
+  const isEn = lang === "en";
+  switch (missing) {
+    case "location":
+      return isEn ? "Type your city/state (e.g. Subang, JB, Kota Kinabalu)..." : "Taip bandar/negeri anda (cth: Subang, JB, Kuching)...";
+    case "basicSalaryRm":
+    case "staffBasicSalaryRm":
+      return isEn ? "Type exact monthly basic RM (e.g. 1850)..." : "Taip gaji pokok RM tepat (cth: 1850)...";
+    case "hourlyRateRm":
+      return isEn ? "Type hourly rate RM (e.g. 7.20)..." : "Taip kadar sejam RM (cth: 7.20)...";
+    case "hoursThisMonth":
+    case "otHours":
+      return isEn ? "Type exact hours (e.g. 14 hours)..." : "Taip bilangan jam tepat (cth: 14 jam)...";
+    case "otPaidRm":
+    case "suspensionAlreadyPaidRm":
+      return isEn ? "Type exact RM received (e.g. 0 or 125)..." : "Taip jumlah RM diterima (cth: 0 atau 125)...";
+    case "otType":
+      return isEn ? "Type normal, rest day, or public holiday..." : "Taip hari biasa, hari rehat, atau cuti umum...";
+    case "extraChecked":
+      return isEn ? "Type any other deduction issue, or type 'none'..." : "Taip isu potongan lain, atau taip 'tiada'...";
+    case "terminatedWithoutNotice":
+    case "bossSetsShifts":
+      return isEn ? "Type yes or no (or explain in your own words)..." : "Taip ya atau tidak (atau jelaskan sendiri)...";
+    case "unpaidMonths":
+      return isEn ? "Type number of months (e.g. 2 months)..." : "Taip bilangan bulan (cth: 2 bulan)...";
+    case "pendingPayoutRm":
+    case "invoiceAmountRm":
+    case "stampMonthlyRm":
+      return isEn ? "Type exact RM amount (e.g. 2400)..." : "Taip jumlah RM tepat (cth: 2400)...";
+    case "daysSinceWorkCompleted":
+    case "suspensionDays":
+    case "signedDaysAgo":
+      return isEn ? "Type number of days (e.g. 14 days)..." : "Taip bilangan hari (cth: 14 hari)...";
+    case "averageDailyEarningsRm":
+      return isEn ? "Type daily earnings RM (e.g. 95)..." : "Taip purata harian RM (cth: 95)...";
+    case "hasPaymentTerm":
+      return isEn ? "Type Net 30, 14 days, or 'none'..." : "Taip Net 30, 14 hari, atau 'tiada'...";
+    case "stampYears":
+      return isEn ? "Type lease length in years (e.g. 2 years)..." : "Taip tempoh sewa dalam tahun (cth: 2 tahun)...";
+    case "manualOrDriver":
+      return isEn ? "Type your job title (e.g. technician, lorry driver, clerk)..." : "Taip jawatan anda (cth: juruteknik, pemandu, kerani)...";
+    default:
+      return isEn ? "Or type your own reply in detail here..." : "Atau taip jawapan anda sendiri di sini...";
   }
 }
 
@@ -1674,6 +1747,7 @@ export function runStaffTurn(
       ...(negativeFlag ? { inputWarning: NEGATIVE_WARNING[lang] } : {}),
       replyText: q.replyText,
       quickChips: q.quickChips,
+      inputPlaceholder: buildPlaceholderForMissing(lang, missing),
       disclaimer: DISCLAIMER[lang],
     };
   }
@@ -1693,6 +1767,10 @@ export function runStaffTurn(
     ...(negativeFlag ? { inputWarning: NEGATIVE_WARNING[lang] } : {}),
     replyText: resolved.replyText,
     quickChips: [],
+    inputPlaceholder:
+      lang === "en"
+        ? "Type to update any figure or add employer/company name..."
+        : "Taip untuk kemas kini angka atau tambah nama majikan/syarikat...",
     narration: resolved.narration,
     report: resolved.report,
     disclaimer: DISCLAIMER[lang],

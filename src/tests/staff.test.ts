@@ -180,6 +180,30 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(lease.report!.confirmedTotalRm).toBeGreaterThan(600);
   });
 
+  it("handles natural custom free-text replies at every step without tapping preset chips", () => {
+    const locPrompt = walkTurns(["no pay ot", "I'm a worker"]);
+    expect(locPrompt.inputPlaceholder).toContain("city/state");
+
+    const customFlow = walkTurns([
+      "no pay ot",
+      "I'm a worker",
+      "Subang",
+      "1850",
+      "weekday",
+      "14",
+      "125",
+      "none",
+    ]);
+    expect(customFlow.category).toBe("worker");
+    expect(customFlow.action).toBe("resolve");
+    expect(customFlow.facts.location).toBe("peninsular");
+    expect(customFlow.facts.basicSalaryRm).toBe(1850);
+    expect(customFlow.facts.otHours).toBe(14);
+    expect(customFlow.facts.otPaidRm).toBe(125);
+    // Expected OT = (1850/26/8) * 1.5 * 14 = 186.78 - 125 paid = 61.78
+    expect(customFlow.report!.confirmedTotalRm).toBeCloseTo(61.78, 2);
+  });
+
   it("guards negative numbers, LLM numeric hallucinations, and scrubs PII text", () => {
     const neg = runStaffTurn({ lang: "en", userInput: "no pay ot RM-500" });
     expect(neg.inputWarning).toBeTruthy();
