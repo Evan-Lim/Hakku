@@ -137,7 +137,7 @@
 .vs-lang button {
   font-weight: 700;
   font-size: 14px;
-  min-height: 34px;
+  min-height: 40px;
   min-width: 48px;
   border: 0;
   border-radius: 999px;
@@ -179,10 +179,29 @@
   pointer-events: none;
 }
 
+.vs-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .vs-side h2 {
   font-size: 17px;
   margin: 0 6px 2px;
   letter-spacing: -0.01em;
+}
+
+.vs-side-close {
+  display: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1;
 }
 
 .vs-side .vs-hint {
@@ -344,21 +363,32 @@
   height: 100%;
 }
 
-.vs-pill {
+.vs-stage-bar {
   position: absolute;
-  top: 14px;
-  left: 14px;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+
+.vs-pill {
   background: #fff;
   border-radius: 999px;
   padding: 7px 14px;
   font-weight: 700;
   font-size: 13.5px;
   color: var(--blue);
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   box-shadow: 0 6px 16px -8px rgba(5, 20, 70, 0.4);
-  max-width: calc(100% - 28px);
+  max-width: 100%;
+  pointer-events: auto;
 }
 
 .vs-pill .vs-dots {
@@ -392,9 +422,6 @@
 }
 
 .vs-scenario-tag {
-  position: absolute;
-  top: 14px;
-  right: 14px;
   background: rgba(10, 27, 69, 0.78);
   color: #fff;
   border-radius: 999px;
@@ -402,6 +429,8 @@
   font-size: 12px;
   font-weight: 700;
   backdrop-filter: blur(6px);
+  pointer-events: auto;
+  margin-left: auto;
 }
 
 .vs-caps {
@@ -413,8 +442,12 @@
   flex-direction: column;
   gap: 8px;
   align-items: flex-start;
-  max-height: 54%;
+  max-height: 50%;
   overflow-y: auto;
+}
+
+.vs-app.rep-on .vs-caps {
+  max-height: 44%;
 }
 
 .vs-cap {
@@ -457,17 +490,24 @@
   to { opacity: 1; transform: none; }
 }
 
+.vs-chips-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .vs-chips {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  max-height: 92px;
+  max-height: 112px;
   overflow-y: auto;
   flex-shrink: 0;
 }
 
 .vs-chip {
-  min-height: 38px;
+  min-height: 40px;
   padding: 6px 14px;
   border-radius: 999px;
   border: 1.5px solid rgba(255, 255, 255, 0.55);
@@ -484,6 +524,7 @@
 }
 
 .vs-chip.vs-chip-own {
+  align-self: flex-start;
   background: #fff;
   color: var(--blue);
   border-color: #fff;
@@ -510,11 +551,13 @@
 
 .vs-box {
   flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
+  gap: 8px;
   background: #fff;
   border-radius: 20px;
-  padding: 6px 6px 6px 18px;
+  padding: 6px 6px 6px 16px;
   min-height: 60px;
   border: 2px solid transparent;
   transition: border-color 0.2s, box-shadow 0.2s;
@@ -527,12 +570,16 @@
 
 .vs-box input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   border: 0;
   outline: 0;
   font: 16px "Plus Jakarta Sans", sans-serif;
   color: var(--ink);
   background: transparent;
   min-height: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .vs-box input::placeholder {
@@ -540,6 +587,7 @@
 }
 
 .vs-send {
+  flex-shrink: 0;
   min-height: 46px;
   padding: 0 18px;
   border-radius: 14px;
@@ -675,7 +723,8 @@
   grid-template-columns: 1fr 1fr;
   background: var(--soft);
   border-bottom: 1px solid var(--line);
-  min-width: 300px;
+  width: 100%;
+  min-width: 0;
 }
 
 .vs-rtab {
@@ -697,19 +746,61 @@
 .vs-rbody {
   flex: 1;
   overflow: auto;
-  padding: 16px;
+  padding: 14px;
   background: var(--soft);
-  min-width: 300px;
+  width: 100%;
+  min-width: 0;
+}
+
+.vs-quickfill {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.vs-quickfill-head {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--blue);
+  margin-bottom: 8px;
+}
+
+.vs-quickfill-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.vs-quickfill-grid label {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.vs-quickfill-grid input {
+  width: 100%;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: 13.5px "Plus Jakarta Sans", sans-serif;
+  color: var(--ink);
+  background: var(--soft);
 }
 
 .vs-paper {
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 18px;
+  padding: 16px;
   font-size: 14px;
   line-height: 1.6;
   box-shadow: 0 10px 24px -18px rgba(5, 20, 70, 0.5);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .vs-paper h3 {
@@ -813,11 +904,12 @@
 }
 
 .vs-ract {
-  padding: 12px 16px;
+  padding: 12px 14px;
   border-top: 1px solid var(--line);
   display: grid;
   gap: 8px;
-  min-width: 300px;
+  width: 100%;
+  min-width: 0;
 }
 
 .vs-ract button {
@@ -1114,6 +1206,10 @@
     bottom: 14px;
     box-shadow: 0 24px 48px -12px rgba(5, 20, 70, 0.6);
   }
+  .vs-side-close {
+    display: inline-grid;
+    place-items: center;
+  }
   .vs-rep {
     position: fixed;
     z-index: 35;
@@ -1123,7 +1219,8 @@
     border-radius: 22px 0 0 22px;
   }
   .vs-app.rep-on .vs-rep {
-    width: min(440px, 100vw);
+    width: min(440px, 100%);
+    max-width: 100%;
   }
   .vs-brand small {
     display: none;
@@ -1138,12 +1235,12 @@
     display: none;
   }
   .vs-mic {
-    width: 62px;
-    height: 62px;
+    width: 60px;
+    height: 60px;
   }
   .vs-box {
     min-height: 54px;
-    padding-left: 14px;
+    padding-left: 12px;
   }
   .vs-send {
     padding: 0 12px;
@@ -1158,5 +1255,16 @@
   }
   .vs-chip {
     flex: none;
+    min-height: 42px;
+  }
+  .vs-app.rep-on .vs-rep {
+    left: 0;
+    right: 0;
+    width: 100%;
+    max-width: 100%;
+    border-radius: 0;
+  }
+  .vs-kv {
+    grid-template-columns: 5.8em minmax(0, 1fr);
   }
 }

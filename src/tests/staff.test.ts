@@ -60,8 +60,11 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(finalTurn.report).toBeDefined();
     // Min wage gap RM50 + OT shortfall (RM196.15 - RM140 = RM56.15) + LINDUNG RM15.40 = RM121.55
     expect(finalTurn.report!.confirmedTotalRm).toBeCloseTo(121.55, 2);
-    expect(finalTurn.report!.detailsParagraphs.join("\n")).toContain("akaun saya");
-    expect(finalTurn.report!.detailsParagraphs.join("\n")).not.toContain("akaun anda");
+    expect(finalTurn.report!.lang).toBe("en");
+    expect(finalTurn.report!.title).toBe("WORKER COMPLAINT REPORT");
+    expect(finalTurn.report!.detailsParagraphs.join("\n")).toContain("my account");
+    expect(finalTurn.report!.detailsParagraphs.join("\n")).not.toContain("your account");
+    expect(finalTurn.collectedSummary.length).toBe(finalTurn.progress.answered);
   });
 
   it("Category 1 (Worker): asks Sabah/Sarawak & >RM4,000 manual vs office check before deciding", () => {
@@ -94,7 +97,8 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     ]);
     expect(driverDone.action).toBe("resolve");
     expect(driverDone.report!.confirmedTotalRm).toBeGreaterThan(0);
-    expect(driverDone.report!.subject).not.toContain("Perintah Gaji Minimum 2024");
+    expect(driverDone.report!.subject).not.toContain("Minimum Wage");
+    expect(driverDone.report!.politeStep1Message).toContain("First Schedule");
   });
 
   it("Category 1 (Part-Time Worker): walks hourly rate, hours, and shift control", () => {
@@ -126,7 +130,8 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(res.action).toBe("resolve");
     expect(res.report!.confirmedTotalRm).toBe(640);
     expect(res.report!.conditionalTotalRm).toBe(950);
-    expect(res.report!.lawBookLabel).toContain("Akta Pekerja Gig 872");
+    expect(res.report!.lawBookLabel).toContain("872");
+    expect(res.report!.detailsParagraphs.join(" ")).toContain("14-day inquiry limit");
   });
 
   it("Category 3 (Freelancer): separates direct client (Order 93) vs platform (Act 872) and respects Net 30 before due date", () => {
@@ -140,8 +145,8 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(overdue.category).toBe("freelancer");
     expect(overdue.action).toBe("resolve");
     expect(overdue.report!.confirmedTotalRm).toBe(2400);
-    expect(overdue.report!.provisions.join(" ")).toContain("Aturan 93");
-    expect(overdue.report!.provisions.join(" ")).not.toContain("Akta 872");
+    expect(overdue.report!.provisions.join(" ")).toContain("Order 93");
+    expect(overdue.report!.provisions.join(" ")).not.toContain("Act 872");
 
     const net30 = walkTurns([
       "3. Freelancer — unpaid client invoice or payment terms",
@@ -152,6 +157,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     ]);
     expect(net30.action).toBe("resolve");
     expect(net30.report!.confirmedTotalRm).toBe(0);
+    expect(net30.report!.hidePortalButton).toBe(true);
     expect(net30.report!.politeStep1Message.toLowerCase()).toContain("net 30");
   });
 
@@ -176,8 +182,113 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     ]);
     expect(lease.category).toBe("sme");
     expect(lease.action).toBe("resolve");
-    expect(lease.report!.provisions.join(" ")).toContain("Seksyen 47A");
+    expect(lease.report!.provisions.join(" ")).toContain("Section 47A");
     expect(lease.report!.confirmedTotalRm).toBeGreaterThan(600);
+  });
+
+  it("fixes all QA catches: BM report parity, Sabah/Sarawak citations, umbrella branching, Chinese opener, 0 on extraChecked & inputWarning", () => {
+    // 1) Umbrella Gig Rider & SME starter chips ask sub-topic cleanly
+    const gigStart = runStaffTurn({ lang: "en", userInput: "2. Gig Rider — late payout or suspension" });
+    expect(gigStart.action).toBe("ask");
+    expect(gigStart.quickChips.some((c) => c.includes("Both"))).toBe(true);
+
+    const smeStart = runStaffTurn({ lang: "ms", userInput: "4. Majikan PKS — KWSP/PERKESO atau duti setem" });
+    expect(smeStart.action).toBe("ask");
+    expect(smeStart.quickChips.some((c) => c.includes("Duti Setem"))).toBe(true);
+
+    const bmRentAsk = walkTurns(["4. Majikan PKS — KWSP/PERKESO atau duti setem", "Duti Setem Perjanjian Sewa Kedai / Pejabat"], "ms");
+    expect(bmRentAsk.quickChips.every((c) => c.startsWith("Sewa "))).toBe(true);
+
+    // 1b) BM Gig Rider chip "Tiada bayaran (RM0)" preserves RM640 pending payout
+    const bmGig = walkTurns(
+      [
+        "2. Rider Gig — bayaran lewat / gantung akaun",
+        "Kedua-dua bayaran lewat & akaun digantung",
+        "Bayaran RM640 belum dibayar",
+        "12",
+        "Digantung 19 hari",
+        "100",
+        "Siasatan masih berjalan",
+        "Tiada bayaran (RM0)",
+      ],
+      "ms"
+    );
+    expect(bmGig.action).toBe("resolve");
+    expect(bmGig.report!.confirmedTotalRm).toBe(640);
+    expect(bmGig.report!.conditionalTotalRm).toBe(950);
+    expect(bmGig.facts.pendingPayoutRm).toBe(640);
+
+    // 2) Chinese mixed SME opener resolves with split PERKESO & accurate payroll title
+    const chineseSme = runStaffTurn({
+      lang: "en",
+      userInput: "我是老板，我的外劳员工工资 RM1,751，我要算 EPF 2% 和 PERKESO",
+    });
+    expect(chineseSme.category).toBe("sme");
+    expect(chineseSme.action).toBe("resolve");
+    expect(chineseSme.report!.title).toBe("SME PAYROLL STATUTORY BRIEF");
+    expect(chineseSme.report!.confirmedTotalRm).toBeCloseTo(111.4, 2);
+    expect(chineseSme.report!.lineItems.some((i) => i.label.includes("(Employee)"))).toBe(true);
+    expect(chineseSme.report!.lineItems.some((i) => i.label.includes("(Employer)"))).toBe(true);
+
+    // 3) Sabah EPF propagation & Cap. 67 (zero Act 265 60A/60I leak)
+    const sabahEpf = walkTurns([
+      "no pay ot",
+      "I'm a worker",
+      "Kota Kinabalu",
+      "1500",
+      "normal",
+      "16",
+      "0",
+      "EPF / KWSP not deducted",
+    ]);
+    expect(sabahEpf.action).toBe("resolve");
+    expect(sabahEpf.report!.provisions.join(" ")).toContain("104A / 104C");
+    expect(sabahEpf.report!.provisions.join(" ")).not.toContain("60A");
+    expect(sabahEpf.report!.subject).toContain("EPF");
+    expect(sabahEpf.report!.detailsParagraphs.join(" ")).toContain("KWSP i-Akaun");
+
+    // 4) Sarawak Cap. 76 & accepting "0" on extraChecked
+    const sarawakZero = walkTurns(
+      [
+        "Kerja hari cuti umum 8 jam tidak dibayar OT",
+        "1. Pekerja Sepenuh Masa — OT tak dibayar / slip gaji",
+        "Sarawak / Kuching (Cap. 76)",
+        "1700",
+        "8",
+        "0",
+        "0",
+      ],
+      "ms"
+    );
+    expect(sarawakZero.action).toBe("resolve");
+    expect(sarawakZero.report!.lang).toBe("ms");
+    expect(sarawakZero.report!.provisions.join(" ")).toContain("105A / 105C");
+    expect(sarawakZero.report!.provisions.join(" ")).not.toContain("60A");
+
+    // 5) Executive >RM4,000 early branch + inputWarning on non-numeric hours
+    const warnStep = walkTurns([
+      "1. Full-time Worker — unpaid OT / payslip",
+      "Penang",
+      "Basic RM4,800",
+      "Office / Executive work",
+      "Normal Workday OT (1.5x)",
+      "weekday",
+    ]);
+    expect(warnStep.action).toBe("ask");
+    expect(warnStep.inputWarning).toBeTruthy();
+
+    const execDone = walkTurns([
+      "1. Full-time Worker — unpaid OT / payslip",
+      "Penang",
+      "Basic RM4,800",
+      "Office / Executive work",
+      "Normal Workday OT (1.5x)",
+      "12",
+    ]);
+    expect(execDone.action).toBe("resolve");
+    expect(execDone.report!.hidePortalButton).toBe(true);
+    expect(execDone.report!.confirmedTotalRm).toBe(0);
+    expect(execDone.report!.conditionalTotalRm).toBeCloseTo(415.38, 2);
   });
 
   it("handles natural custom free-text replies at every step without tapping preset chips", () => {

@@ -19,6 +19,50 @@ interface CaptionEntry {
   text: string;
 }
 
+interface EditableReportFields {
+  agency: string;
+  dateStr: string;
+  complainant: string;
+  counterparty: string;
+  subject: string;
+  detailsParagraphs: string[];
+  provisions: string[];
+  lineItemLabels: string[];
+  evidenceChecklist: string[];
+  declaration: string;
+}
+
+const REPORT_LABELS = {
+  en: {
+    to: "To",
+    date: "Date",
+    subject: "Subject",
+    details: "Details",
+    provisions: "Legal Provisions",
+    claims: "Claim / Estimate",
+    confirmed: "Confirmed Owed Now",
+    conditional: "Possible Later (separated)",
+    evidence: "Supporting Evidence",
+    declaration: "Declaration",
+    fillNames: "Quick-fill names before sending",
+    yourNamePh: "Enter your full name",
+  },
+  ms: {
+    to: "Kepada",
+    date: "Tarikh",
+    subject: "Perkara",
+    details: "Butiran",
+    provisions: "Peruntukan Undang-Undang",
+    claims: "Tuntutan / Anggaran",
+    confirmed: "Disahkan Terhutang Sekarang",
+    conditional: "Mungkin Kemudian (diasingkan)",
+    evidence: "Bukti Sokongan",
+    declaration: "Pengakuan",
+    fillNames: "Lengkapkan nama sebelum hantar",
+    yourNamePh: "Masukkan nama penuh anda",
+  },
+} as const;
+
 const STEP_KEYS: StaffSceneState[] = [
   "greet",
   "listen",
@@ -47,7 +91,7 @@ const UI_TEXT = {
     tabPolite: "Step 1: Polite Message",
     editHint: "Tap any text above to edit before sending.",
     politeHint: "Safe Step-1 option: message HR, your boss, or support politely first before escalating.",
-    sample: "Add your name, IC, and employer name before sending.",
+    sample: "Fill in your name and company/employer/client name above before sending.",
     gmail: "Send by Gmail",
     wa: "Send Step-1 via WhatsApp",
     portal: "Copy & Open Official Portal",
@@ -67,6 +111,11 @@ const UI_TEXT = {
     sentGmail: "Opened Gmail compose and copied your draft to the clipboard.",
     sentPortal: "Copied your report and opened the agency portal.",
     sentWa: "Opened WhatsApp with your Step-1 message.",
+    msgLabel: "Message",
+    speakLabel: "Speak",
+    closeLabel: "Close",
+    typeOwn: "✏️ Type my own answer",
+    repCardTitle: "Report Draft",
     st: {
       greet: "Greeting",
       listen: "Listen",
@@ -103,7 +152,7 @@ const UI_TEXT = {
     tabPolite: "Langkah 1: Mesej Sopan",
     editHint: "Tekan mana-mana teks di atas untuk sunting sebelum hantar.",
     politeHint: "Langkah selamat pertama: tanya HR, majikan, atau sokongan dengan sopan dahulu sebelum aduan rasmi.",
-    sample: "Masukkan nama penuh, no. IC, dan nama majikan sebelum menghantar.",
+    sample: "Lengkapkan nama penuh anda dan nama majikan/klien/syarikat di atas sebelum menghantar.",
     gmail: "Hantar melalui Gmail",
     wa: "Hantar Langkah 1 via WhatsApp",
     portal: "Salin & Buka Portal Rasmi",
@@ -123,6 +172,11 @@ const UI_TEXT = {
     sentGmail: "Gmail dibuka dan draf telah disalin ke papan klip.",
     sentPortal: "Laporan disalin dan portal agensi dibuka.",
     sentWa: "WhatsApp dibuka dengan mesej Langkah 1 anda.",
+    msgLabel: "Mesej",
+    speakLabel: "Bercakap",
+    closeLabel: "Tutup",
+    typeOwn: "✏️ Taip jawapan sendiri",
+    repCardTitle: "Laporan Aduan",
     st: {
       greet: "Alu-aluan",
       listen: "Dengar",
@@ -183,6 +237,7 @@ export default function VirtualStaffApp() {
   const [busy, setBusy] = useState(false);
 
   const [report, setReport] = useState<StaffReportData | null>(null);
+  const [editedReport, setEditedReport] = useState<EditableReportFields | null>(null);
   const [politeDraft, setPoliteDraft] = useState("");
   const [calcDisplay, setCalcDisplay] = useState("RM 0.00");
   const [toastMsg, setToastMsg] = useState("");
@@ -193,8 +248,21 @@ export default function VirtualStaffApp() {
 
   const runIdRef = useRef(0);
   const paperRef = useRef<HTMLDivElement | null>(null);
+  const capsRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const recRef = useRef<{ stop: () => void } | null>(null);
+  const customDetailIdxRef = useRef<Set<number>>(new Set());
+  const customPoliteRef = useRef(false);
+
+  useEffect(() => {
+    const scrollBottom = () => {
+      const el = capsRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    };
+    scrollBottom();
+    const raf = window.requestAnimationFrame(scrollBottom);
+    return () => window.cancelAnimationFrame(raf);
+  }, [captions, chips]);
 
   function focusCustomInput() {
     setHighlightBox(true);
@@ -277,6 +345,9 @@ export default function VirtualStaffApp() {
     setChips(g.chips);
     setDynamicPlaceholder("");
     setReport(null);
+    setEditedReport(null);
+    customDetailIdxRef.current = new Set();
+    customPoliteRef.current = false;
     setPoliteDraft("");
     setRepOpen(false);
     setRepReady(false);
@@ -351,6 +422,20 @@ export default function VirtualStaffApp() {
     if (res.report && res.narration) {
       setCalcDisplay(res.narration.calcDisplay);
       setReport(res.report);
+      setEditedReport({
+        agency: res.report.agency,
+        dateStr: res.report.dateStr,
+        complainant: res.report.complainantPlaceholder,
+        counterparty: res.report.counterparty,
+        subject: res.report.subject,
+        detailsParagraphs: [...res.report.detailsParagraphs],
+        provisions: [...res.report.provisions],
+        lineItemLabels: res.report.lineItems.map((it) => it.label),
+        evidenceChecklist: [...res.report.evidenceChecklist],
+        declaration: res.report.declaration,
+      });
+      customDetailIdxRef.current = new Set();
+      customPoliteRef.current = false;
       setPoliteDraft(res.report.politeStep1Message);
 
       advanceScene("law", true);
@@ -462,8 +547,62 @@ export default function VirtualStaffApp() {
     }
   }
 
+  function handleQuickCounterpartyChange(nextRaw: string) {
+    if (!report || !editedReport) return;
+    const token = report.counterparty;
+    const replacement = nextRaw.trim() || token;
+    setEditedReport((prev) => {
+      if (!prev) return prev;
+      const nextDetails = prev.detailsParagraphs.map((p, idx) => {
+        if (customDetailIdxRef.current.has(idx)) return p;
+        const base = report.detailsParagraphs[idx] ?? p;
+        return base.includes(token) ? base.split(token).join(replacement) : p;
+      });
+      return {
+        ...prev,
+        counterparty: nextRaw.trim() ? nextRaw : token,
+        detailsParagraphs: nextDetails,
+      };
+    });
+    if (!customPoliteRef.current && report.politeStep1Message.includes(token)) {
+      setPoliteDraft(report.politeStep1Message.split(token).join(replacement));
+    }
+  }
+
   function extractEditableReportText(): string {
     if (repTab === "polite") return politeDraft;
+    if (report && editedReport) {
+      const rl = REPORT_LABELS[report.lang];
+      const lines: string[] = [
+        report.title,
+        "",
+        `${rl.to}: ${editedReport.agency}`,
+        `${rl.date}: ${editedReport.dateStr}`,
+        `${report.complainantLabel}: ${editedReport.complainant}`,
+        `${report.counterpartyLabel}: ${editedReport.counterparty}`,
+        "",
+        `${rl.subject}:`,
+        editedReport.subject,
+        "",
+        `${rl.details}:`,
+        ...editedReport.detailsParagraphs,
+        "",
+        `${rl.provisions}:`,
+        ...editedReport.provisions.map((pv) => `- ${pv}`),
+        "",
+        `${rl.claims}:`,
+        ...report.lineItems.map((it, idx) => `- ${editedReport.lineItemLabels[idx] ?? it.label}: ${fmtRm(it.amountRm)}`),
+        `${rl.confirmed}: ${fmtRm(report.confirmedTotalRm)}`,
+        ...(report.conditionalTotalRm > 0 ? [`${rl.conditional}: ${fmtRm(report.conditionalTotalRm)}`] : []),
+        "",
+        `${rl.evidence}:`,
+        ...editedReport.evidenceChecklist.map((ev) => `- ${ev}`),
+        "",
+        `${rl.declaration}:`,
+        editedReport.declaration,
+      ];
+      return lines.join("\n").trim();
+    }
     if (paperRef.current) {
       return paperRef.current.innerText.replace(/\n{3,}/g, "\n\n").trim();
     }
@@ -484,7 +623,7 @@ export default function VirtualStaffApp() {
 
     if (modalAction === "gmail") {
       const to = encodeURIComponent(report.emailTo || "");
-      const su = encodeURIComponent(report.subject);
+      const su = encodeURIComponent(editedReport?.subject ?? report.subject);
       const body = encodeURIComponent(textBody);
       window.open(
         `https://mail.google.com/mail/?view=cm&fs=1&to=${to}&su=${su}&body=${body}`,
@@ -517,6 +656,8 @@ export default function VirtualStaffApp() {
           type="button"
           className="vs-tbtn"
           aria-pressed={sideOpen}
+          aria-label={t.steps}
+          title={t.steps}
           onClick={() => setSideOpen((v) => !v)}
         >
           <svg
@@ -550,6 +691,8 @@ export default function VirtualStaffApp() {
           type="button"
           className="vs-tbtn"
           aria-pressed={voiceOn}
+          aria-label={t.voice}
+          title={t.voice}
           onClick={() => {
             const next = !voiceOn;
             setVoiceOn(next);
@@ -582,6 +725,8 @@ export default function VirtualStaffApp() {
           type="button"
           className="vs-tbtn"
           aria-pressed={repOpen}
+          aria-label={t.report}
+          title={t.report}
           onClick={() => setRepOpen((v) => !v)}
         >
           <svg
@@ -618,7 +763,17 @@ export default function VirtualStaffApp() {
 
       <div className="vs-main">
         <nav className="vs-side" aria-label={t.sideH}>
-          <h2>{t.sideH}</h2>
+          <div className="vs-side-head">
+            <h2>{t.sideH}</h2>
+            <button
+              type="button"
+              className="vs-side-close"
+              aria-label={t.closeLabel}
+              onClick={() => setSideOpen(false)}
+            >
+              ×
+            </button>
+          </div>
           <p className="vs-hint">{t.sideHint}</p>
           <div>
             {STEP_KEYS.map((k, i) => (
@@ -723,9 +878,9 @@ export default function VirtualStaffApp() {
                 strokeWidth="3"
               />
               <rect
-                x="70"
+                x="108"
                 y="44"
-                width="160"
+                width="168"
                 height="72"
                 rx="12"
                 fill="#fff"
@@ -733,7 +888,7 @@ export default function VirtualStaffApp() {
                 strokeWidth="3"
               />
               <text
-                x="150"
+                x="192"
                 y="74"
                 textAnchor="middle"
                 fontSize="16"
@@ -743,7 +898,7 @@ export default function VirtualStaffApp() {
                 Hakku
               </text>
               <text
-                x="150"
+                x="192"
                 y="96"
                 textAnchor="middle"
                 fontSize="11"
@@ -927,7 +1082,7 @@ export default function VirtualStaffApp() {
                   fontWeight="800"
                   fill="#0a1b45"
                 >
-                  Laporan Aduan
+                  {t.repCardTitle}
                 </text>
                 <line
                   x1="538"
@@ -1021,20 +1176,22 @@ export default function VirtualStaffApp() {
               </g>
             </svg>
 
-            <div className={`vs-pill${working ? "" : " idle"}`}>
-              <span className="vs-dots">
-                <b />
-                <b />
-                <b />
-              </span>
-              <span>{t.pill[sceneState]}</span>
+            <div className="vs-stage-bar">
+              <div className={`vs-pill${working ? "" : " idle"}`}>
+                <span className="vs-dots">
+                  <b />
+                  <b />
+                  <b />
+                </span>
+                <span>{t.pill[sceneState]}</span>
+              </div>
+
+              {scenarioLabel ? (
+                <div className="vs-scenario-tag">{scenarioLabel}</div>
+              ) : null}
             </div>
 
-            {scenarioLabel ? (
-              <div className="vs-scenario-tag">{scenarioLabel}</div>
-            ) : null}
-
-            <div className="vs-caps" aria-live="polite">
+            <div className="vs-caps" ref={capsRef} aria-live="polite">
               {captions.slice(-3).map((c, idx) => (
                 <div key={idx} className={`vs-cap ${c.who}`}>
                   <b>{c.who === "h" ? "Hakku" : t.you}</b>
@@ -1045,26 +1202,28 @@ export default function VirtualStaffApp() {
           </div>
 
           {chips.length > 0 ? (
-            <div className="vs-chips">
-              {chips.map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  className="vs-chip"
-                  disabled={busy}
-                  onClick={() => submitUserMessage(c)}
-                >
-                  {c}
-                </button>
-              ))}
+            <div className="vs-chips-wrap">
               <button
                 type="button"
                 className="vs-chip vs-chip-own"
                 disabled={busy}
                 onClick={focusCustomInput}
               >
-                {lang === "en" ? "✏️ Type my own answer" : "✏️ Taip jawapan sendiri"}
+                {t.typeOwn}
               </button>
+              <div className="vs-chips">
+                {chips.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className="vs-chip"
+                    disabled={busy}
+                    onClick={() => submitUserMessage(c)}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
             </div>
           ) : null}
 
@@ -1088,7 +1247,7 @@ export default function VirtualStaffApp() {
                 value={inputVal}
                 onChange={(e) => setInputVal(e.target.value)}
                 placeholder={dynamicPlaceholder || t.ph}
-                aria-label="Message"
+                aria-label={t.msgLabel}
                 disabled={busy}
               />
               <button className="vs-send" type="submit" disabled={busy}>
@@ -1099,7 +1258,8 @@ export default function VirtualStaffApp() {
               type="button"
               className={`vs-mic${recording ? " on" : ""}`}
               aria-pressed={recording}
-              aria-label="Speak"
+              aria-label={t.speakLabel}
+              title={t.speakLabel}
               onClick={handleMicClick}
             >
               <svg
@@ -1125,7 +1285,7 @@ export default function VirtualStaffApp() {
             <button
               type="button"
               className="vs-x"
-              aria-label="Close"
+              aria-label={t.closeLabel}
               onClick={() => setRepOpen(false)}
             >
               ×
@@ -1150,115 +1310,244 @@ export default function VirtualStaffApp() {
           </div>
 
           <div className="vs-rbody">
-            {report ? (
+            {report && editedReport ? (
               repTab === "official" ? (
-                <>
-                  <div className="vs-paper" ref={paperRef}>
-                    <h3>{report.title}</h3>
-                    <div className={`vs-blk${revealedBlocks >= 1 ? " in" : ""}`}>
-                      <dl className="vs-kv">
-                        <dt>Kepada</dt>
-                        <dd contentEditable suppressContentEditableWarning>
-                          {report.agency}
-                        </dd>
-                        <dt>Tarikh</dt>
-                        <dd contentEditable suppressContentEditableWarning>
-                          {report.dateStr}
-                        </dd>
-                        <dt>Pengadu</dt>
-                        <dd contentEditable suppressContentEditableWarning>
-                          {report.complainantPlaceholder}
-                        </dd>
-                        <dt>Pihak Berkaitan</dt>
-                        <dd contentEditable suppressContentEditableWarning>
-                          {report.counterparty}
-                        </dd>
-                      </dl>
-                    </div>
-
-                    <div className={`vs-blk${revealedBlocks >= 2 ? " in" : ""}`}>
-                      <h4>Perkara</h4>
-                      <div contentEditable suppressContentEditableWarning>
-                        {report.subject}
+                (() => {
+                  const rl = REPORT_LABELS[report.lang];
+                  const isPartyPlaceholder = editedReport.counterparty === report.counterparty && /^\[/.test(report.counterparty);
+                  const isNamePlaceholder = editedReport.complainant === report.complainantPlaceholder && /^\[/.test(report.complainantPlaceholder);
+                  return (
+                    <>
+                      <div className="vs-quickfill">
+                        <div className="vs-quickfill-head">{rl.fillNames}</div>
+                        <div className="vs-quickfill-grid">
+                          <label>
+                            <span>{report.complainantLabel}</span>
+                            <input
+                              type="text"
+                              value={isNamePlaceholder ? "" : editedReport.complainant}
+                              placeholder={rl.yourNamePh}
+                              onChange={(e) => {
+                                const v = e.target.value;
+                                setEditedReport((prev) =>
+                                  prev ? { ...prev, complainant: v.trim() ? v : report.complainantPlaceholder } : prev
+                                );
+                              }}
+                            />
+                          </label>
+                          <label>
+                            <span>{report.counterpartyLabel}</span>
+                            <input
+                              type="text"
+                              value={isPartyPlaceholder ? "" : editedReport.counterparty}
+                              placeholder={report.counterparty}
+                              onChange={(e) => handleQuickCounterpartyChange(e.target.value)}
+                            />
+                          </label>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className={`vs-blk${revealedBlocks >= 3 ? " in" : ""}`}>
-                      <h4>Butiran</h4>
-                      {report.detailsParagraphs.map((p, i) => (
-                        <p
-                          key={i}
-                          style={{ margin: "0 0 6px" }}
-                          contentEditable
-                          suppressContentEditableWarning
-                        >
-                          {p}
-                        </p>
-                      ))}
-                    </div>
+                      <div className="vs-paper" ref={paperRef}>
+                        <h3>{report.title}</h3>
+                        <div className={`vs-blk${revealedBlocks >= 1 ? " in" : ""}`}>
+                          <dl className="vs-kv">
+                            <dt>{rl.to}</dt>
+                            <dd
+                              contentEditable
+                              suppressContentEditableWarning
+                              onBlur={(e) => {
+                                const txt = e.currentTarget.textContent ?? "";
+                                setEditedReport((prev) => (prev ? { ...prev, agency: txt } : prev));
+                              }}
+                            >
+                              {editedReport.agency}
+                            </dd>
+                            <dt>{rl.date}</dt>
+                            <dd
+                              contentEditable
+                              suppressContentEditableWarning
+                              onBlur={(e) => {
+                                const txt = e.currentTarget.textContent ?? "";
+                                setEditedReport((prev) => (prev ? { ...prev, dateStr: txt } : prev));
+                              }}
+                            >
+                              {editedReport.dateStr}
+                            </dd>
+                            <dt>{report.complainantLabel}</dt>
+                            <dd
+                              contentEditable
+                              suppressContentEditableWarning
+                              onBlur={(e) => {
+                                const txt = e.currentTarget.textContent ?? "";
+                                setEditedReport((prev) => (prev ? { ...prev, complainant: txt } : prev));
+                              }}
+                            >
+                              {editedReport.complainant}
+                            </dd>
+                            <dt>{report.counterpartyLabel}</dt>
+                            <dd
+                              contentEditable
+                              suppressContentEditableWarning
+                              onBlur={(e) => {
+                                const txt = e.currentTarget.textContent ?? "";
+                                handleQuickCounterpartyChange(txt);
+                              }}
+                            >
+                              {editedReport.counterparty}
+                            </dd>
+                          </dl>
+                        </div>
 
-                    <div className={`vs-blk${revealedBlocks >= 4 ? " in" : ""}`}>
-                      <h4>Peruntukan Undang-Undang</h4>
-                      <ul>
-                        {report.provisions.map((pv, i) => (
-                          <li key={i} contentEditable suppressContentEditableWarning>
-                            {pv}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
+                        <div className={`vs-blk${revealedBlocks >= 2 ? " in" : ""}`}>
+                          <h4>{rl.subject}</h4>
+                          <div
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) => {
+                              const txt = e.currentTarget.textContent ?? "";
+                              setEditedReport((prev) => (prev ? { ...prev, subject: txt } : prev));
+                            }}
+                          >
+                            {editedReport.subject}
+                          </div>
+                        </div>
 
-                    <div className={`vs-blk${revealedBlocks >= 5 ? " in" : ""}`}>
-                      <h4>Tuntutan / Anggaran</h4>
-                      <table className="vs-amt">
-                        <tbody>
-                          {report.lineItems.map((it, i) => (
-                            <tr key={i} className={it.conditional ? "cond" : ""}>
-                              <td contentEditable suppressContentEditableWarning>
-                                {it.label}
-                              </td>
-                              <td>{fmtRm(it.amountRm)}</td>
-                            </tr>
+                        <div className={`vs-blk${revealedBlocks >= 3 ? " in" : ""}`}>
+                          <h4>{rl.details}</h4>
+                          {editedReport.detailsParagraphs.map((p, i) => (
+                            <p
+                              key={i}
+                              style={{ margin: "0 0 6px" }}
+                              contentEditable
+                              suppressContentEditableWarning
+                              onBlur={(e) => {
+                                const txt = e.currentTarget.textContent ?? "";
+                                customDetailIdxRef.current.add(i);
+                                setEditedReport((prev) => {
+                                  if (!prev) return prev;
+                                  const next = [...prev.detailsParagraphs];
+                                  next[i] = txt;
+                                  return { ...prev, detailsParagraphs: next };
+                                });
+                              }}
+                            >
+                              {p}
+                            </p>
                           ))}
-                          <tr className="total">
-                            <td>Disahkan Terhutang Sekarang</td>
-                            <td>{fmtRm(report.confirmedTotalRm)}</td>
-                          </tr>
-                          {report.conditionalTotalRm > 0 ? (
-                            <tr className="cond">
-                              <td>Mungkin Kemudian (diasingkan)</td>
-                              <td>{fmtRm(report.conditionalTotalRm)}</td>
-                            </tr>
-                          ) : null}
-                        </tbody>
-                      </table>
-                    </div>
+                        </div>
 
-                    <div className={`vs-blk${revealedBlocks >= 6 ? " in" : ""}`}>
-                      <h4>Bukti Sokongan</h4>
-                      <ul>
-                        {report.evidenceChecklist.map((ev, i) => (
-                          <li key={i} contentEditable suppressContentEditableWarning>
-                            {ev}
-                          </li>
-                        ))}
-                      </ul>
-                      <h4 style={{ marginTop: 10 }}>Pengakuan</h4>
-                      <div contentEditable suppressContentEditableWarning>
-                        {report.declaration}
+                        <div className={`vs-blk${revealedBlocks >= 4 ? " in" : ""}`}>
+                          <h4>{rl.provisions}</h4>
+                          <ul>
+                            {editedReport.provisions.map((pv, i) => (
+                              <li
+                                key={i}
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(e) => {
+                                  const txt = e.currentTarget.textContent ?? "";
+                                  setEditedReport((prev) => {
+                                    if (!prev) return prev;
+                                    const next = [...prev.provisions];
+                                    next[i] = txt;
+                                    return { ...prev, provisions: next };
+                                  });
+                                }}
+                              >
+                                {pv}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className={`vs-blk${revealedBlocks >= 5 ? " in" : ""}`}>
+                          <h4>{rl.claims}</h4>
+                          <table className="vs-amt">
+                            <tbody>
+                              {report.lineItems.map((it, i) => (
+                                <tr key={i} className={it.conditional ? "cond" : ""}>
+                                  <td
+                                    contentEditable
+                                    suppressContentEditableWarning
+                                    onBlur={(e) => {
+                                      const txt = e.currentTarget.textContent ?? "";
+                                      setEditedReport((prev) => {
+                                        if (!prev) return prev;
+                                        const next = [...prev.lineItemLabels];
+                                        next[i] = txt;
+                                        return { ...prev, lineItemLabels: next };
+                                      });
+                                    }}
+                                  >
+                                    {editedReport.lineItemLabels[i] ?? it.label}
+                                  </td>
+                                  <td>{fmtRm(it.amountRm)}</td>
+                                </tr>
+                              ))}
+                              <tr className="total">
+                                <td>{rl.confirmed}</td>
+                                <td>{fmtRm(report.confirmedTotalRm)}</td>
+                              </tr>
+                              {report.conditionalTotalRm > 0 ? (
+                                <tr className="cond">
+                                  <td>{rl.conditional}</td>
+                                  <td>{fmtRm(report.conditionalTotalRm)}</td>
+                                </tr>
+                              ) : null}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        <div className={`vs-blk${revealedBlocks >= 6 ? " in" : ""}`}>
+                          <h4>{rl.evidence}</h4>
+                          <ul>
+                            {editedReport.evidenceChecklist.map((ev, i) => (
+                              <li
+                                key={i}
+                                contentEditable
+                                suppressContentEditableWarning
+                                onBlur={(e) => {
+                                  const txt = e.currentTarget.textContent ?? "";
+                                  setEditedReport((prev) => {
+                                    if (!prev) return prev;
+                                    const next = [...prev.evidenceChecklist];
+                                    next[i] = txt;
+                                    return { ...prev, evidenceChecklist: next };
+                                  });
+                                }}
+                              >
+                                {ev}
+                              </li>
+                            ))}
+                          </ul>
+                          <h4 style={{ marginTop: 10 }}>{rl.declaration}</h4>
+                          <div
+                            contentEditable
+                            suppressContentEditableWarning
+                            onBlur={(e) => {
+                              const txt = e.currentTarget.textContent ?? "";
+                              setEditedReport((prev) => (prev ? { ...prev, declaration: txt } : prev));
+                            }}
+                          >
+                            {editedReport.declaration}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                  <p className="vs-rnote">{t.editHint}</p>
-                  <p className="vs-rnote">{t.sample}</p>
-                </>
+                      <p className="vs-rnote">{t.editHint}</p>
+                      <p className="vs-rnote">{t.sample}</p>
+                    </>
+                  );
+                })()
               ) : (
                 <div className="vs-paper">
                   <h3>{t.tabPolite}</h3>
                   <textarea
                     className="vs-polite-box"
                     value={politeDraft}
-                    onChange={(e) => setPoliteDraft(e.target.value)}
+                    onChange={(e) => {
+                      customPoliteRef.current = true;
+                      setPoliteDraft(e.target.value);
+                    }}
                   />
                   <p className="vs-rnote">{t.politeHint}</p>
                 </div>
@@ -1266,14 +1555,14 @@ export default function VirtualStaffApp() {
             ) : (
               <p className="vs-rnote">
                 {lang === "en"
-                  ? "Describe your issue in the counter on the left — your report will appear here automatically."
-                  : "Ceritakan kes anda di kaunter sebelah kiri — laporan anda akan terpapar di sini."}
+                  ? "Describe your issue in the counter chat — your report will appear here automatically."
+                  : "Ceritakan kes anda di kaunter — laporan anda akan terpapar di sini."}
               </p>
             )}
           </div>
 
           <div className="vs-ract">
-            {repTab === "polite" ? (
+            {repTab === "polite" || report?.hidePortalButton ? (
               <button
                 type="button"
                 className="wa"
@@ -1297,17 +1586,19 @@ export default function VirtualStaffApp() {
             >
               {t.gmail}
             </button>
-            <button
-              type="button"
-              className="p"
-              disabled={!repReady}
-              onClick={() => {
-                setModalChecked(false);
-                setModalAction("portal");
-              }}
-            >
-              {t.portal}
-            </button>
+            {!report?.hidePortalButton ? (
+              <button
+                type="button"
+                className="p"
+                disabled={!repReady}
+                onClick={() => {
+                  setModalChecked(false);
+                  setModalAction("portal");
+                }}
+              >
+                {t.portal}
+              </button>
+            ) : null}
             {actionResult ? <div className="vs-result">{actionResult}</div> : null}
           </div>
         </aside>
