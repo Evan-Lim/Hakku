@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useHakku } from "@/lib/store/HakkuContext";
 import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
 import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/lib/agent/contract";
+import { detectTalkLang, type TalkLang } from "@/lib/agent/language";
 import { buildGmailComposeUrl, buildJtksmReportPack, isValidEmail, saveReportPack } from "@/lib/agent/handoff";
 import { createTrackedCase, daysUntilFollowUp, loadCases, nextStepIfNoReply, saveCases, sortCases, updateStatus, type TrackChannel, type TrackedCase } from "@/lib/agent/tracker";
 import type { AgentQuestion, AgentRequest, AgentResponse } from "@/lib/agent/types";
@@ -154,6 +155,29 @@ const T = {
   },
 };
 
+// What Hakku says out loud, in Chinese. Buttons and the report panel stay in the UI language
+// (EN/BM); the formal report is always BM.
+const sayZh = (btn: string) => ({
+  contractAsk: "好，签之前我们先检查。把合约拍照传给我，或者把内容贴进来。",
+  reading: "我先看看你的合约。",
+  needText: "这张照片我在这里读不到。请把合约内容贴进来，或者试试示例合约。",
+  checking: "现在我对照《1955年雇佣法》逐条检查。",
+  vRisk: (r: number, a: number) => `我找到 ${r} 条低于法定最低标准${a ? `，另外 ${a} 条建议先问清楚` : ""}。建议签之前先问 HR，要问的问题我已经写在右边了。`,
+  vAsk: (a: number) => `没有条款低于法定标准，但有 ${a} 点建议签之前先问清楚。要问 HR 的问题在右边。`,
+  vOk: "基本条款都符合法律。我没办法保证每一条都公平，所以签之前请再读一遍。",
+  lawCheck: "我在对照雇佣法和你这个情况的相关规定。",
+  owed: (n: number, c: number) => `按我的计算，现在应该付你 ${rm(n)}${c > 0 ? `，之后可能还有 ${rm(c)}` : ""}。`,
+  noMoney: "从你提供的资料，我没找到欠你的钱，不过下一步该怎么做我已经写好了。",
+  reportReady: "报告在右边。请逐行检查，再选择怎么发送。发送一定是你自己按的。",
+  pasteNudge: "请把合约内容贴在这里，或者上传合约照片。",
+  noMatch: `我还算不出你的索赔。如果是合约的问题，请按「${btn}」。如果是薪水的问题，告诉我你的底薪和哪些没付，例如"加班20小时没有付钱"。`,
+  tellMore: "多说一点吧：工作上发生了什么事，或者你想让我帮你检查什么？",
+  signedSub: "我已经帮你写好给劳工局（JTKSM）的正式报告。请填好 [括号] 里的资料，检查后自己发送。",
+  noReport: "没有条款低于法定标准，所以没有需要投诉的地方。",
+  pdfNote: "我暂时读不了 PDF。请把每一页拍照，或者把内容贴进来。",
+  sent: "好了，我把这个案件存到「我的案件」，到时候会提醒你跟进。",
+});
+
 const WFW_URL = "https://www.workforworkers.com.my/";
 
 function compressImage(file: File): Promise<string> {
@@ -246,6 +270,13 @@ export default function HakkuDesk() {
   voiceRef.current = voiceOn;
   const langRef = useRef(L);
   langRef.current = L;
+  // Hakku answers in the language the user last used (main language of a rojak sentence).
+  const talkRef = useRef<TalkLang | null>(null);
+  const S = () => {
+    const tl = talkRef.current ?? langRef.current;
+    const base = T[langRef.current];
+    return tl === "zh" ? { ...base, ...sayZh(base.checkContract) } : T[tl];
+  };
 
   // ---------- setup ----------
   useEffect(() => {
@@ -406,6 +437,7 @@ export default function HakkuDesk() {
   // ---------- reset ----------
   const reset = useCallback(() => {
     run.current++;
+    talkRef.current = null;
     stopSpeaking();
     audioRef.current?.pause();
     docs.forEach((d) => d.url && URL.revokeObjectURL(d.url));
@@ -439,7 +471,7 @@ export default function HakkuDesk() {
   const startContract = () => {
     setMode("contract");
     go("ask");
-    say(t.contractAsk);
+    say(S().contractAsk);
     if (window.innerWidth > 900) setRepOpen(true);
     setTab("ev");
   };
@@ -451,18 +483,18 @@ export default function HakkuDesk() {
     setBusy(true);
     setUsedSample(sample);
     go("read", true);
-    say(t.reading);
+    say(S().reading);
     const [r] = await Promise.all([callContractCheck({ ...req, mode: ilmuMode }), sleep(1400)]);
     if (!ok()) return;
     if (r.needsText) {
       go("ask");
-      say(t.needText);
+      say(S().needText);
       setTab("ev");
       setBusy(false);
       return;
     }
     go("law", true);
-    say(t.checking);
+    say(S().checking);
     await sleep(2200);
     if (!ok()) return;
     go("write", true);
@@ -475,7 +507,7 @@ export default function HakkuDesk() {
     await sleep(1400);
     if (!ok()) return;
     go("confirm");
-    say(r.verdict === "risk" ? t.vRisk(r.counts.risk, r.counts.ask) : r.verdict === "ask" ? t.vAsk(r.counts.ask) : t.vOk);
+    say(r.verdict === "risk" ? S().vRisk(r.counts.risk, r.counts.ask) : r.verdict === "ask" ? S().vAsk(r.counts.ask) : S().vOk);
     setBusy(false);
   };
 
@@ -500,18 +532,18 @@ export default function HakkuDesk() {
     setQuestion(null);
     if (!r.report && r.findings.length === 0) {
       go("ask");
-      say(t.noMatch);
+      say(S().noMatch);
       setBusy(false);
       return;
     }
     go("law", true);
-    say(t.lawCheck);
+    say(S().lawCheck);
     await sleep(2000);
     if (!ok()) return;
     go("calc", true);
     const calcTxt = svgRef.current?.querySelector("#calcTxt");
     if (calcTxt) calcTxt.textContent = rm(r.totalRm).replace("RM", "RM ");
-    say(r.totalRm > 0 ? t.owed(r.totalRm, r.conditionalRm) : t.noMoney);
+    say(r.totalRm > 0 ? S().owed(r.totalRm, r.conditionalRm) : S().noMoney);
     await sleep(2400);
     if (!ok()) return;
     go("write", true);
@@ -520,7 +552,7 @@ export default function HakkuDesk() {
     await sleep(1200);
     if (!ok()) return;
     go("confirm");
-    say(t.reportReady);
+    say(S().reportReady);
     setBusy(false);
   };
 
@@ -528,6 +560,7 @@ export default function HakkuDesk() {
   const handle = (raw: string, audio?: string) => {
     const text = raw.trim();
     if (!text || busy) return;
+    talkRef.current = detectTalkLang(text, talkRef.current ?? langRef.current);
     user(text, audio);
     // Answering a pay question with "they want me to sign a contract…" means a new topic.
     if (mode === "complaint" && question && isContractQuestion(text) && !/\d/.test(text)) {
@@ -552,14 +585,14 @@ export default function HakkuDesk() {
     if (mode === "contract" && !contract) {
       if (text.length > 200) void checkContractNow({ text });
       else {
-        say(t.pasteNudge);
+        say(S().pasteNudge);
         if (window.innerWidth > 900) setRepOpen(true);
         setTab("ev");
       }
       return;
     }
     if (mode === null && !isContractQuestion(text) && !isMeaningful(text)) {
-      say(t.tellMore);
+      say(S().tellMore);
       return;
     }
     if (isContractQuestion(text)) {
@@ -596,7 +629,7 @@ export default function HakkuDesk() {
       setShowSigned(true);
       setRepOpen(true);
       setTab("rp");
-      say(contract?.report ? t.signedSub : t.noReport);
+      say(contract?.report ? S().signedSub : S().noReport);
       window.setTimeout(() => document.getElementById("hkd-signed")?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
       return;
     }
@@ -651,7 +684,7 @@ export default function HakkuDesk() {
     setTab("ev");
     if (mode === "complaint") return;
     if (!firstImage) {
-      say(t.pdfNote);
+      say(S().pdfNote);
       return;
     }
     try {
@@ -659,7 +692,7 @@ export default function HakkuDesk() {
       user(`📎 ${firstImage.name}`);
       void checkContractNow({ imageBase64: data });
     } catch {
-      say(t.needText);
+      say(S().needText);
     }
   };
 
@@ -815,7 +848,7 @@ export default function HakkuDesk() {
     const perkara = target === "hr" ? (L === "ms" ? "Semakan kontrak: soalan kepada HR" : "Contract check: questions to HR") : subjectFor(target);
     const total = target === "complaint" ? agent?.totalRm ?? 0 : 0;
     commitCases([createTrackedCase({ channel, caseType: target === "complaint" ? agent?.caseType ?? null : "employee", perkara, totalRm: total }), ...cases]);
-    say(t.sent);
+    say(S().sent);
   };
 
   const ask = (kind: NonNullable<Pending>["kind"], target: NonNullable<Pending>["target"]) => {
