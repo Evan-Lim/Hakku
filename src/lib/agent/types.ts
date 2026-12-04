@@ -25,12 +25,23 @@ export interface AgentStep {
 export interface AgentFacts {
   basicSalaryRm?: number;
   fixedAllowanceRm?: number;
+  unpaidSalaryMonths?: number;
+  unpaidSalaryRm?: number;
+  firedWithoutNotice?: boolean;
+  yearsOfService?: number;
+  penaltyDeductionRm?: number;
+  smeWorkerSalaryRm?: number;
+  smeForeignWorker?: boolean;
   otHours?: number;
   otPaidRm?: number;
   optedOutLindung?: boolean;
   lindungDeductedRm?: number;
   hourlyRateRm?: number;
   hoursThisMonth?: number;
+  hoursPerDay?: number;
+  daysWorked?: number;
+  partTimeScope?: "event" | "regular";
+  jurisdiction?: "peninsular" | "sabah" | "sarawak";
   bossSetsShifts?: boolean;
   suspensionDays?: number;
   averageDailyEarningsRm?: number;
