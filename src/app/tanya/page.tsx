@@ -8,9 +8,10 @@ import { useRouter } from "next/navigation";
 import { Check, Copy, Landmark, Loader2, Mail, MessageCircle, Mic, Paperclip, Pause, Play, Square, Volume2 } from "lucide-react";
 import { useHakku } from "@/lib/store/HakkuContext";
 import { callHakkuAgent } from "@/lib/agent/agentBridge";
-import { callIlmuTts } from "@/lib/ilmu/browserBridge";
+import { callIlmuAsr, callIlmuStatus, callIlmuTts } from "@/lib/ilmu/browserBridge";
 import { buildGmailComposeUrl, buildJtksmReportPack, buildMailtoUrl, isValidEmail, saveReportPack } from "@/lib/agent/handoff";
 import type { AgentFactKey, AgentRequest, AgentResponse, AgentStepId } from "@/lib/agent/types";
+import { createTrackedCase, daysUntilFollowUp, loadCases, nextStepIfNoReply, saveCases, sortCases, updateStatus, type TrackedCase, type TrackStatus } from "@/lib/agent/tracker";
 import { createRecognizer, speak, stopSpeaking, type SpeakResult } from "@/components/agent/speech";
 
 type Lc = "en" | "bm";
@@ -23,6 +24,19 @@ const TX = {
     ask: "Check my case",
     speakIn: "Speak",
     listening: "Listening…",
+    speakLangLabel: "I'll speak in",
+    stopRec: "Listening… tap to stop",
+    transcribing: "Writing it down…",
+    micFail: "Sorry, I couldn't catch that. Please try again or type it.",
+    trackBtn: "I've sent it — remind me to follow up",
+    trackedOk: "Saved on this phone. Follow up on",
+    casesTitle: "Your cases",
+    dueIn: (n: number) => (n > 1 ? `Follow up in ${n} days` : n === 1 ? "Follow up tomorrow" : n === 0 ? "Follow up today" : `Follow-up is ${-n} day${n === -1 ? "" : "s"} late`),
+    paidBtn: "Got paid",
+    noReplyBtn: "No reply yet",
+    resolved: "Resolved",
+    nextStep: "Next step",
+    open: "Open",
     tryLabel: "Try:",
     you: "You",
     language: "Language",
@@ -98,6 +112,19 @@ const TX = {
     ask: "Semak kes saya",
     speakIn: "Cakap",
     listening: "Sedang mendengar…",
+    speakLangLabel: "Saya bercakap dalam",
+    stopRec: "Sedang mendengar… tekan untuk berhenti",
+    transcribing: "Sedang menulis…",
+    micFail: "Maaf, tidak dapat didengar. Sila cuba lagi atau taip.",
+    trackBtn: "Saya sudah hantar — ingatkan saya untuk susulan",
+    trackedOk: "Disimpan dalam telefon ini. Buat susulan pada",
+    casesTitle: "Kes anda",
+    dueIn: (n: number) => (n > 1 ? `Susulan dalam ${n} hari` : n === 1 ? "Susulan esok" : n === 0 ? "Susulan hari ini" : `Susulan lewat ${-n} hari`),
+    paidBtn: "Sudah dibayar",
+    noReplyBtn: "Belum ada jawapan",
+    resolved: "Selesai",
+    nextStep: "Langkah seterusnya",
+    open: "Buka",
     tryLabel: "Cuba:",
     you: "Anda",
     language: "Bahasa",
@@ -169,6 +196,20 @@ const TX = {
 } as const;
 
 const LANG_NAME = { en: "English", ms: "Bahasa Melayu", zh: "中文", ta: "தமிழ்" };
+
+// Spoken-language choice for the mic. ILMU ASR handles BM, English and Mandarin (incl. mixing);
+// Tamil, and any browser without a live server, uses the browser's own recogniser.
+type SpeechLang = "ms" | "en" | "zh" | "ta";
+const SPEECH_LANGS: [SpeechLang, string][] = [["ms", "BM"], ["en", "English"], ["zh", "中文"], ["ta", "தமிழ்"]];
+const BROWSER_LANG: Record<SpeechLang, string> = { ms: "ms-MY", en: "en-MY", zh: "zh-CN", ta: "ta-IN" };
+
+const blobToBase64 = (b: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(b);
+  });
 const CASE_NAME: Record<string, [string, string]> = {
   employee: ["Employee", "Pekerja"],
   part_time: ["Part-time", "Kerja sambilan"],
@@ -286,22 +327,94 @@ export default function TanyaPage() {
     void run(msg, {});
   };
 
-  const listen = () => {
-    const rec = createRecognizer(lc === "bm" ? "ms-MY" : "en-MY");
-    if (!rec) return;
-    rec.onresult = (e) => {
-      const text = e.results[0]?.[0]?.transcript ?? "";
-      setDraft((d) => (d ? `${d} ${text}` : text));
+  const [speechLang, setSpeechLang] = useState<SpeechLang>(lc === "bm" ? "ms" : "en");
+  const [ilmuAsr, setIlmuAsr] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [micError, setMicError] = useState(false);
+  const recorder = useRef<MediaRecorder | null>(null);
+  useEffect(() => {
+    let alive = true;
+    callIlmuStatus()
+      .then((st) => alive && setIlmuAsr(st.credentialsConfigured && !st.staticExport && typeof MediaRecorder !== "undefined"))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
     };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
-    setListening(true);
+  }, []);
+  const addSpoken = (text: string) => {
+    const t = text.trim();
+    if (t) setDraft((d) => (d ? `${d} ${t}` : t));
+  };
+
+  // Live: record and send to ILMU ASR (tap once to start, again to stop). Otherwise the browser recogniser.
+  const listen = async () => {
+    setMicError(false);
     setMicHint(false);
+    if (recorder.current) {
+      recorder.current.stop();
+      return;
+    }
+    if (ilmuMode === "live" && ilmuAsr && speechLang !== "ta") {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mr = new MediaRecorder(stream);
+        const chunks: Blob[] = [];
+        mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+        mr.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          recorder.current = null;
+          setListening(false);
+          setTranscribing(true);
+          try {
+            const audioBase64 = await blobToBase64(new Blob(chunks, { type: mr.mimeType || "audio/webm" }));
+            const out = await callIlmuAsr({ mode: "live", persona: "worker", audioBase64 });
+            // Only a real ILMU transcript counts; a demo answer would put words in the user's mouth.
+            if ((out as { executionMode: string }).executionMode === "live" && out.transcript) addSpoken(out.transcript);
+            else setMicError(true);
+          } catch {
+            setMicError(true);
+          } finally {
+            setTranscribing(false);
+          }
+        };
+        recorder.current = mr;
+        mr.start();
+        setListening(true);
+        return;
+      } catch {
+        recorder.current = null; // mic blocked or unsupported: fall through to the browser recogniser
+      }
+    }
+    const rec = createRecognizer(BROWSER_LANG[speechLang]);
+    if (!rec) {
+      setMicError(true);
+      return;
+    }
+    rec.onresult = (e) => addSpoken(e.results[0]?.[0]?.transcript ?? "");
+    rec.onend = () => setListening(false);
+    rec.onerror = () => {
+      setListening(false);
+      setMicError(true);
+    };
+    setListening(true);
     rec.start();
   };
   // Checked after mount so the server and browser render the same HTML first.
   const [canListen, setCanListen] = useState(false);
   useEffect(() => setCanListen(!!createRecognizer("en-MY")), []);
+  const micAvailable = canListen || (ilmuMode === "live" && ilmuAsr);
+
+  // ---- case tracker ----
+  const [cases, setCases] = useState<TrackedCase[]>([]);
+  const [trackedId, setTrackedId] = useState<string | null>(null);
+  useEffect(() => setCases(sortCases(loadCases())), []);
+  const commitCases = (next: TrackedCase[]) => {
+    const sorted = sortCases(next);
+    setCases(sorted);
+    saveCases(sorted);
+  };
+  const setCaseStatus = (id: string, status: TrackStatus) => commitCases(updateStatus(cases, id, status));
+  const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(lc === "bm" ? "ms-MY" : "en-MY", { day: "numeric", month: "short", year: "numeric" });
 
   const question = res && shown >= 1 ? res.questions[0] : undefined;
   const answer = (key: AgentFactKey, value: string) => {
@@ -378,7 +491,16 @@ export default function TanyaPage() {
 
   // Everything that belongs to the previous case is cleared, so nothing leaks into the next one
   // (recipient email, send channel, voice warning, edits, attached file names).
+  const trackNow = () => {
+    if (!res || !report || trackedId) return;
+    const c = createTrackedCase({ channel, caseType: res.caseType, perkara: report.perkara, totalRm: res.totalRm, counterparty: res.facts.counterpartyName });
+    commitCases([c, ...cases]);
+    setTrackedId(c.id);
+  };
+
   const reset = () => {
+    setTrackedId(null);
+    setMicError(false);
     clearTimers();
     stopAudio();
     setRes(null);
@@ -424,17 +546,19 @@ export default function TanyaPage() {
               className="w-full resize-none border-0 bg-transparent p-2 text-body-lg outline-none"
             />
             <div className="flex items-center justify-between gap-2">
-              {canListen ? (
+              {micAvailable ? (
                 <button
                   type="button"
-                  onClick={listen}
+                  onClick={() => void listen()}
+                  disabled={transcribing}
+                  aria-pressed={listening}
                   className={
                     "inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-body-sm font-semibold " +
                     (micHint || listening ? "animate-pulse border-[#2563EB] bg-bg-primary-50 text-txt-primary" : "border-otl-gray-200")
                   }
                 >
                   <Mic className="h-4 w-4 text-txt-primary" />
-                  {listening ? tx.listening : tx.speakIn}
+                  {transcribing ? tx.transcribing : listening ? (recorder.current ? tx.stopRec : tx.listening) : tx.speakIn}
                 </button>
               ) : (
                 <span />
@@ -449,6 +573,28 @@ export default function TanyaPage() {
               </button>
             </div>
           </form>
+          {micAvailable && (
+            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={tx.speakLangLabel}>
+              <span className="text-body-sm text-txt-black-700">{tx.speakLangLabel}</span>
+              {SPEECH_LANGS.map(([id, name]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={speechLang === id}
+                  onClick={() => setSpeechLang(id)}
+                  className={"min-h-10 rounded-full px-3 text-body-sm font-semibold " + (speechLang === id ? "bg-bg-primary-600 text-white" : "border border-otl-gray-200 bg-bg-white")}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+          {micError && (
+            <p role="status" className="text-body-sm text-txt-warning">
+              {tx.micFail}
+            </p>
+          )}
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-otl-gray-200 bg-bg-white px-4 text-body-sm font-semibold">
             <Paperclip className="h-4 w-4 text-txt-primary" />
             {tx.attachFiles}
@@ -464,6 +610,55 @@ export default function TanyaPage() {
             <p className="text-body-xs text-txt-black-700">
               {tx.attachSaved} {files.join(", ")}
             </p>
+          )}
+          {cases.length > 0 && (
+            <section aria-labelledby="hk-cases" className="space-y-2 rounded-xl border border-otl-gray-200 bg-bg-white p-4">
+              <h2 id="hk-cases" className="text-body-lg font-semibold">
+                {tx.casesTitle}
+              </h2>
+              <ul className="space-y-3">
+                {cases.slice(0, 5).map((c) => {
+                  const days = daysUntilFollowUp(c);
+                  const step = nextStepIfNoReply(c);
+                  const showStep = c.status === "escalated" || (c.status === "waiting" && days < 0);
+                  return (
+                    <li key={c.id} className="space-y-2 border-t border-otl-gray-200 pt-3 first:border-t-0 first:pt-0">
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="text-body-sm font-semibold">{c.perkara}</span>
+                        {c.totalRm > 0 && <span className="whitespace-nowrap text-body-sm font-semibold tabular-nums">{rm(c.totalRm)}</span>}
+                      </div>
+                      <p className={"text-body-xs " + (c.status === "paid" ? "text-txt-success" : days < 0 ? "text-txt-warning" : "text-txt-black-700")}>
+                        {c.status === "paid" ? tx.resolved : `${tx.dueIn(days)} · ${fmtDate(c.followUpAt)}`}
+                      </p>
+                      {showStep && (
+                        <p className="rounded-lg bg-bg-washed p-3 text-body-sm">
+                          <span className="font-semibold">{tx.nextStep}: </span>
+                          {lc === "bm" ? step.ms : step.en}{" "}
+                          {step.url && (
+                            <a href={step.url} target="_blank" rel="noopener noreferrer" className="font-semibold text-txt-primary underline">
+                              {tx.open} ›
+                            </a>
+                          )}
+                        </p>
+                      )}
+                      {c.status !== "paid" && (
+                        <div className="flex gap-2">
+                          <button type="button" onClick={() => setCaseStatus(c.id, "paid")} className="min-h-10 rounded-full border border-otl-gray-200 px-3 text-body-sm font-semibold">
+                            <Check className="mr-1 inline h-4 w-4" />
+                            {tx.paidBtn}
+                          </button>
+                          {c.status === "waiting" && (
+                            <button type="button" onClick={() => setCaseStatus(c.id, "escalated")} className="min-h-10 rounded-full border border-otl-gray-200 px-3 text-body-sm font-semibold">
+                              {tx.noReplyBtn}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
           <div className="flex flex-wrap items-center gap-2 text-body-sm text-txt-black-700">
             <span>{tx.tryLabel}</span>
@@ -811,6 +1006,16 @@ export default function TanyaPage() {
                 </div>
               )}
               <p className="text-center text-body-xs text-txt-black-500">{tx.yourTurn}</p>
+              {trackedId ? (
+                <p role="status" className="rounded-xl bg-bg-primary-50 p-3 text-center text-body-sm font-semibold text-txt-primary">
+                  <Check className="mr-1 inline h-4 w-4" />
+                  {tx.trackedOk} {fmtDate(cases.find((c) => c.id === trackedId)?.followUpAt ?? new Date().toISOString())}
+                </p>
+              ) : (
+                <button type="button" onClick={trackNow} className="min-h-12 w-full rounded-xl border-2 border-otl-primary-300 font-semibold text-txt-primary">
+                  {tx.trackBtn}
+                </button>
+              )}
             </section>
           )}
 

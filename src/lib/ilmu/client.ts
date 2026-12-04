@@ -2,7 +2,7 @@ import OpenAI from "openai";
 import { IlmuExecutionMode } from "@/lib/engines/types";
 
 export const ILMU_CONFIG = {
-  baseUrl: process.env.ILMU_API_BASE_URL || "https://api.ytlailabs.tech/v1",
+  baseUrl: process.env.ILMU_API_BASE_URL || "https://api.ilmu.ai/v1",
   apiKey: process.env.ILMU_API_KEY || "",
   chatModel: process.env.ILMU_CHAT_MODEL || "ilmu-v3.1",
   visionModel: process.env.ILMU_VISION_MODEL || "ilmu-vision-v1.3",

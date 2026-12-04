@@ -96,7 +96,11 @@ const HakkuContext = createContext<HakkuContextValue | null>(null);
 export function HakkuProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocale] = useState<AppLocale>("en");
   const [persona, setPersona] = useState<UserPersona>("freelancer");
-  const [ilmuMode, setIlmuMode] = useState<IlmuExecutionMode>("demo");
+  // First visit follows NEXT_PUBLIC_DEFAULT_ILMU_MODE, so a deployed site with a key runs ILMU live
+  // without anyone having to find the toggle. Without a key the server still falls back to demo.
+  const [ilmuMode, setIlmuMode] = useState<IlmuExecutionMode>(
+    process.env.NEXT_PUBLIC_DEFAULT_ILMU_MODE === "live" ? "live" : "demo"
+  );
   const [digitalIdProfile, setDigitalIdProfile] =
     useState<MyDigitalIdProfile>(DEFAULT_PROFILE);
   const [myDigitalIdDialogOpen, setMyDigitalIdDialogOpen] = useState(false);
