@@ -557,11 +557,13 @@ export default function HakkuDesk() {
   };
 
   // ---------- one entry point ----------
-  const handle = (raw: string, audio?: string) => {
+  const handle = (raw: string, audio?: string, displayLabel?: string) => {
     const text = raw.trim();
     if (!text || busy) return;
-    talkRef.current = detectTalkLang(text, talkRef.current ?? langRef.current);
-    user(text, audio);
+    if (!displayLabel) {
+      talkRef.current = detectTalkLang(text, talkRef.current ?? langRef.current);
+    }
+    user(displayLabel ?? text, audio);
     // Answering a pay question with "they want me to sign a contract…" means a new topic.
     if (mode === "complaint" && question && isContractQuestion(text) && !/\d/.test(text)) {
       setAgent(null);
@@ -645,7 +647,7 @@ export default function HakkuDesk() {
       return;
     }
     if (c.value !== undefined) {
-      handle(c.value);
+      handle(c.value, undefined, c.label);
       return;
     }
     handle(c.label);
