@@ -129,6 +129,8 @@ const UI_TEXT = {
     namesReady: "Ready",
     namesMissing: "Fill names",
     checkedLabel: "checked",
+    otherChip: "Other — Type my own",
+    otherHint: "Type your own answer below (exact amount, hours, or situation) and press Send.",
     st: {
       greet: "Greeting",
       listen: "Listen",
@@ -203,6 +205,8 @@ const UI_TEXT = {
     namesReady: "Lengkap",
     namesMissing: "Isi nama",
     checkedLabel: "disemak",
+    otherChip: "Lain-lain — Taip sendiri",
+    otherHint: "Taip jawapan anda sendiri di bawah (jumlah tepat, jam, atau situasi anda) dan tekan Hantar.",
     st: {
       greet: "Alu-aluan",
       listen: "Dengar",
@@ -260,6 +264,7 @@ export default function VirtualStaffApp() {
   const [inputVal, setInputVal] = useState("");
   const [dynamicPlaceholder, setDynamicPlaceholder] = useState("");
   const [inlineWarning, setInlineWarning] = useState("");
+  const [customPromptHint, setCustomPromptHint] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [report, setReport] = useState<StaffReportData | null>(null);
@@ -367,6 +372,7 @@ export default function VirtualStaffApp() {
     setChips(g.chips);
     setDynamicPlaceholder("");
     setInlineWarning("");
+    setCustomPromptHint(false);
     setReport(null);
     setEditedReport(null);
     setCheckedEvidence({});
@@ -400,6 +406,7 @@ export default function VirtualStaffApp() {
     setInputVal("");
     setChips([]);
     setInlineWarning("");
+    setCustomPromptHint(false);
     setActionResult("");
 
     const nextHistory: StaffHistoryItem[] = [...history, { role: "user", text: clean }];
@@ -1345,7 +1352,37 @@ export default function VirtualStaffApp() {
                       {c}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    className={`vs-chip vs-chip-other${customPromptHint ? " active" : ""}`}
+                    disabled={busy}
+                    aria-pressed={customPromptHint}
+                    onClick={() => {
+                      setCustomPromptHint(true);
+                      inputRef.current?.focus();
+                      inputRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                    }}
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 20h9" />
+                      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                    </svg>
+                    <span>{t.otherChip}</span>
+                  </button>
                 </div>
+                {customPromptHint ? (
+                  <div className="vs-other-hint">{t.otherHint}</div>
+                ) : null}
               </div>
             ) : null}
 
@@ -1356,7 +1393,7 @@ export default function VirtualStaffApp() {
                 submitUserMessage(inputVal);
               }}
             >
-              <div className="vs-box">
+              <div className={`vs-box${customPromptHint ? " vs-box-highlight" : ""}`}>
                 <input
                   ref={inputRef}
                   type="text"
