@@ -434,8 +434,8 @@
 .hkd .say::after{content:"";position:absolute;top:100%;left:calc(var(--tail,50%) - 11px);border:11px solid transparent;border-top-color:#fff;border-bottom:0;filter:drop-shadow(0 1px 0 #d3e0fb)}
 .hkd .say[aria-expanded=true]::after{display:none}
 .hkd .say b{display:block;font-size:12px;color:var(--blue);margin-bottom:2px}
-.hkd .say span{display:-webkit-box;-webkit-line-clamp:var(--lines,3);line-clamp:var(--lines,3);-webkit-box-orient:vertical;overflow:hidden}
-.hkd .say[aria-expanded=true] span{display:block;-webkit-line-clamp:unset;line-clamp:none}
+.hkd .say .saytxt{display:-webkit-box;-webkit-line-clamp:var(--lines,3);line-clamp:var(--lines,3);-webkit-box-orient:vertical;overflow:hidden}
+.hkd .say[aria-expanded=true] .saytxt{display:block;-webkit-line-clamp:unset;line-clamp:none}
 .hkd .say .more{display:block;font-style:normal;font-size:12px;font-weight:800;color:var(--blue);margin-top:2px}
 .hkd .heard{position:absolute;right:14px;bottom:14px;max-width:min(46%,380px);background:linear-gradient(135deg,#3e6bf0,#1f4fd8);color:#fff;border:2px solid #fff;border-radius:16px 16px 4px 16px;padding:7px 12px;font-size:14px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 10px 20px -12px rgba(0,0,0,.5);animation:hkd-pop .35s ease-out both;z-index:2}
 .hkd .heard b{font-size:12px;color:#cfdcff;margin-right:4px}
@@ -447,3 +447,15 @@
 .hkd .mic:disabled{opacity:.55;cursor:not-allowed}
 .hkd .hkd-sl{max-width:200px}
 @media(max-width:600px){.hkd .heard.rec{max-width:calc(100% - 28px);bottom:60px}.hkd .hkd-sl{max-width:72px}}
+
+/* voice controls: speed, hear again, play my recording */
+.hkd .hkd-rate{min-height:40px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--blue);font:800 14px "Plus Jakarta Sans",sans-serif;padding:0 8px;box-shadow:0 4px 12px -8px rgba(5,20,70,.4)}
+.hkd .say{cursor:default}
+.hkd .say .saytxt{cursor:pointer}
+.hkd .sayact{display:flex;gap:8px;align-items:center;margin-top:6px}
+.hkd .sayact button{border:0;background:var(--sky);color:var(--blue);font:800 12px "Plus Jakarta Sans",sans-serif;border-radius:999px;min-height:30px;padding:0 10px;cursor:pointer}
+.hkd .sayact .sayless{background:transparent;padding:0 4px}
+.hkd .heard.has-audio{padding-left:6px;display:flex;align-items:center;gap:6px}
+.hkd .heard .mine{flex:none;width:26px;height:26px;border-radius:50%;border:0;background:#fff;color:var(--blue);font-size:11px;cursor:pointer}
+@media(max-width:600px){.hkd .hkd-rate{min-height:36px;font-size:12px;padding:0 4px}}
+.hkd .heard .ht{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
