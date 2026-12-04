@@ -17,8 +17,13 @@ const schema = z
       .max(8_000_000)
       .regex(/^data:image\/(png|jpe?g|webp);base64,/)
       .optional(),
+    /** Pages of a scanned PDF, rendered to images in the browser (max 5). */
+    images: z
+      .array(z.string().max(4_000_000).regex(/^data:image\/(png|jpe?g|webp);base64,/))
+      .max(5)
+      .optional(),
   })
-  .refine((b) => (b.text && b.text.trim()) || b.imageBase64, { message: "text or imageBase64 is required" });
+  .refine((b) => (b.text && b.text.trim()) || b.imageBase64 || b.images?.length, { message: "text or an image is required" });
 
 const OCR_PROMPT =
   "Transcribe every word of this employment contract or offer letter exactly as written, keeping clause numbers and amounts. Replace any identity card (IC/MyKad) or passport number with [IC]. Return the text only.";
@@ -47,7 +52,8 @@ export async function POST(req: NextRequest) {
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Invalid contract request" }, { status: 400 });
-  const { mode, imageBase64 } = parsed.data;
+  const { mode } = parsed.data;
+  const pageImages = [parsed.data.imageBase64, ...(parsed.data.images ?? [])].filter((x): x is string => Boolean(x));
   let text = parsed.data.text?.trim() ?? "";
 
   const resolution = resolveEffectiveMode(mode);
@@ -60,15 +66,19 @@ export async function POST(req: NextRequest) {
 
   try {
     let model: string = ILMU_CONFIG.chatModel;
-    // 1) Read the photo.
-    if (imageBase64) {
-      const ocr = await client.chat.completions.create({
-        model: ILMU_CONFIG.visionModel,
-        temperature: 0,
-        messages: [{ role: "user", content: [{ type: "text", text: OCR_PROMPT }, { type: "image_url", image_url: { url: imageBase64 } }] }],
-      });
-      const read = ocr.choices[0]?.message?.content?.trim() ?? "";
-      text = [text, read].filter(Boolean).join("\n\n");
+    // 1) Read the photo (or each page of a scanned PDF).
+    if (pageImages.length) {
+      const reads = await Promise.all(
+        pageImages.map(async (url) => {
+          const ocr = await client.chat.completions.create({
+            model: ILMU_CONFIG.visionModel,
+            temperature: 0,
+            messages: [{ role: "user", content: [{ type: "text", text: OCR_PROMPT }, { type: "image_url", image_url: { url } }] }],
+          });
+          return ocr.choices[0]?.message?.content?.trim() ?? "";
+        })
+      );
+      text = [text, ...reads].filter(Boolean).join("\n\n");
       model = `${ILMU_CONFIG.visionModel} + ${ILMU_CONFIG.chatModel}`;
     }
     if (!text) return NextResponse.json(needsTextResponse({ executionMode: "live", modelUsed: ILMU_CONFIG.visionModel }));
