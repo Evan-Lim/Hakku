@@ -117,7 +117,7 @@ export function needsTextResponse(meta: Partial<Pick<ContractResponse, "executio
 export function isContractQuestion(text: string): boolean {
   if (text.length > 600) return true;
   const asksStampOrInvoice = /(invoice|invois|overdue|net\s*\d+|stamp\s*duty|duti\s*setem|e-duti\s*setem|印花税|\bstamp\b.{0,28}\b(?:contract|kontrak|lease|tenancy|sewa)\b|\bsetem\b.{0,28}\b(?:kontrak|sewa)\b)/i.test(text);
-  const explicitContractCheck = /(check.*contract|contract.*ok|before.*sign|about to sign|semak.*kontrak|tandatangan.*kontrak|签合约|签合同)/i.test(text);
+  const explicitContractCheck = /(check\s+(?:this|my|the|our|a)?\s*contract|contract\s+check|contract.{0,12}\bok\b|before.{0,15}sign|about to sign|semak\s+kontrak|tandatangan\s+kontrak|签合约|签合同)/i.test(text);
   if (asksStampOrInvoice && !explicitContractCheck) return false;
   return /\b(?:contract|agreement|offer letter|appointment letter|sign(?:ed|ing)?|kontrak|perjanjian|surat tawaran|surat lantikan|tandatangan)\b|合约|合同|签约|签名|签字|ஒப்பந்த/i.test(text);
 }
