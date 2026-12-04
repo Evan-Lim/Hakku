@@ -824,4 +824,31 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(f4.facts.hiredVia).toBe("direct_client");
     expect(f4.report!.confirmedTotalRm).toBe(3150);
   });
+
+  it("handles event/one-off part-time workers smoothly without an unhelpful error when typing 'i work for an event'", () => {
+    const evtAsk = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Part-time hourly rate below RM8.72/hr",
+      "Peninsular Malaysia (Act 265)",
+      "RM6/hr",
+      "i work for an event",
+    ]);
+    expect(evtAsk.action).toBe("ask");
+    expect(evtAsk.facts.partTimeScope).toBe("event");
+    expect(evtAsk.inputWarning).toBeUndefined();
+    expect(evtAsk.replyText).toContain("RM8.72/hr");
+    expect(evtAsk.quickChips).toContain("8 hours");
+
+    const evtDone = walkTurns([
+      "1. Worker — unpaid salary, OT, or part-time",
+      "Part-time hourly rate below RM8.72/hr",
+      "Peninsular Malaysia (Act 265)",
+      "RM6/hr",
+      "i work for an event",
+      "8 hours",
+      "Yes, boss sets shifts",
+    ]);
+    expect(evtDone.action).toBe("resolve");
+    expect(evtDone.report!.confirmedTotalRm).toBeCloseTo(21.76, 2);
+  });
 });
