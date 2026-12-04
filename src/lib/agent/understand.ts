@@ -3,6 +3,7 @@
 // but every number must still appear in the user's own words (see guardFactsAgainstText).
 
 import { MIN_HOURLY_WAGE_2026_RM } from "@/lib/engines/partTimeEngine";
+import { normalizeTypos } from "./typos";
 import type {
   AgentCaseType,
   AgentFactKey,
@@ -33,7 +34,8 @@ const CASE_PATTERNS: [AgentCaseType, RegExp][] = [
 ];
 
 export function classifyCase(text: string): AgentCaseType | null {
-  for (const [type, re] of CASE_PATTERNS) if (re.test(text)) return type;
+  const normalized = normalizeTypos(text);
+  for (const [type, re] of CASE_PATTERNS) if (re.test(normalized)) return type;
   return null;
 }
 
@@ -103,7 +105,8 @@ function detectJurisdiction(text: string): "sabah" | "sarawak" | undefined {
   return undefined;
 }
 
-export function mentionsUnpaidSalary(text: string): boolean {
+export function mentionsUnpaidSalary(rawText: string): boolean {
+  const text = normalizeTypos(rawText);
   if (/没发工资|没发薪水|没给工资|没给薪水|没付工资|没付薪水|拖欠工资|拖欠薪水|欠我.{0,12}(?:薪水|工资)|欠薪/i.test(text)) return true;
   if (/சம்பளம்.{0,20}(?:கொடுக்கவில்லை|செலுத்தவில்லை|நிலுவை)/i.test(text)) return true;
   const clauses = text.split(/[,.!;?\n]+/);
@@ -191,12 +194,13 @@ function counterparty(text: string): string | undefined {
 
 export function extractFacts(rawText: string, caseType: AgentCaseType | null): AgentFacts {
   const f: AgentFacts = {};
-  const t = expandShorthandK(dropNegatives(rawText.replace(/\s+/g, " ")));
+  const collapsed = expandShorthandK(dropNegatives(rawText.replace(/\s+/g, " ")));
+  const t = normalizeTypos(collapsed);
 
-  f.referenceIds = referenceIds(t);
-  f.payPeriod = payPeriod(t);
-  f.counterpartyName = counterparty(t);
-  f.jurisdiction = detectJurisdiction(t);
+  f.referenceIds = referenceIds(collapsed);
+  f.payPeriod = payPeriod(collapsed);
+  f.counterpartyName = counterparty(collapsed);
+  f.jurisdiction = detectJurisdiction(collapsed);
 
   if (caseType === "employee") {
     f.branch = branch(t);

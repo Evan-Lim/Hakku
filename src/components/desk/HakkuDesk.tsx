@@ -7,7 +7,7 @@
 // The user always checks and presses send. Hakku is not a government agency.
 
 import "./desk.css";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useHakku } from "@/lib/store/HakkuContext";
 import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
@@ -263,6 +263,7 @@ export default function HakkuDesk() {
   const [ilmuAsr, setIlmuAsr] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [calcDisplay, setCalcDisplay] = useState("RM 6,300");
   const [sayOpen, setSayOpen] = useState(false);
   const [heardOpen, setHeardOpen] = useState(false);
   const [heardClamped, setHeardClamped] = useState(false);
@@ -329,6 +330,11 @@ export default function HakkuDesk() {
   }, []);
   useEffect(() => {
     setSpeechLang((cur) => (cur === "auto" || cur === "ta" ? cur : L === "ms" ? "ms" : "en"));
+    setCaps((cur) =>
+      cur.length === 1 && cur[0].w === "h" && (cur[0].text === T.en.greet || cur[0].text === T.ms.greet)
+        ? [{ w: "h", text: T[L].greet }]
+        : cur
+    );
     try {
       localStorage.setItem("hakku-lang", L);
     } catch {
@@ -342,15 +348,17 @@ export default function HakkuDesk() {
   }, [asrLive]);
   const speechOptions: [SpeechLang, string][] = asrLive ? [["auto", t.autoLang], ["ta", "தமிழ்"]] : SPEECH.map(([id, name]) => [id, name]);
 
-  // Scene text in the SVG follows the language.
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    svg.querySelectorAll<SVGTextElement>("[data-t]").forEach((el) => {
-      const k = el.dataset.t as "sign" | "b3" | "askQ" | "writeH";
-      if (k === "sign" || k === "b3" || k === "askQ" || k === "writeH") el.textContent = t[k];
-    });
-  }, [t]);
+  // Keep SVG scene strings (wall sign, monitor labels, calc display) synchronized in React render.
+  const sceneMarkup = useMemo(() => {
+    const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const html = SCENE_SVG
+      .replace(/(data-t="sign">)[^<]*/, `$1${esc(t.sign)}`)
+      .replace(/(data-t="b3">)[^<]*/, `$1${esc(t.b3)}`)
+      .replace(/(data-t="askQ">)[^<]*/, `$1${esc(t.askQ)}`)
+      .replace(/(data-t="writeH">)[^<]*/, `$1${esc(t.writeH)}`)
+      .replace(/(id="calcTxt"[^>]*>)[^<]*/, `$1${esc(calcDisplay)}`);
+    return { __html: html };
+  }, [t.sign, t.b3, t.askQ, t.writeH, calcDisplay]);
 
   // Keep the helper centred whatever the screen shape (from v6).
   useEffect(() => {
@@ -482,6 +490,7 @@ export default function HakkuDesk() {
     setEmailTo("");
     setPasteText("");
     setVisited([]);
+    setCalcDisplay("RM 6,300");
     setRepOpen(false);
     setTab("ev");
     go("listen");
@@ -572,8 +581,7 @@ export default function HakkuDesk() {
     await sleep(2000);
     if (!ok()) return;
     go("calc", true);
-    const calcTxt = svgRef.current?.querySelector("#calcTxt");
-    if (calcTxt) calcTxt.textContent = rm(r.totalRm).replace("RM", "RM ");
+    setCalcDisplay(rm(r.totalRm).replace("RM", "RM "));
     say(r.totalRm > 0 ? S().owed(r.totalRm, r.conditionalRm) : S().noMoney);
     await sleep(2400);
     if (!ok()) return;
@@ -1287,7 +1295,7 @@ export default function HakkuDesk() {
 
         <section className="stage">
           <div ref={sceneRef} className={`scene${talking ? " talk" : ""}`} data-s={stage}>
-            <svg ref={svgRef} viewBox="0 0 900 340" preserveAspectRatio="xMidYMax slice" role="img" aria-label="The Hakku helper at a desk with a computer" dangerouslySetInnerHTML={{ __html: SCENE_SVG }} />
+            <svg ref={svgRef} viewBox="0 0 900 340" preserveAspectRatio="xMidYMax slice" role="img" aria-label="The Hakku helper at a desk with a computer" dangerouslySetInnerHTML={sceneMarkup} />
             <div className={`pill${working ? "" : " idle"}`}>
               <span className="dots">
                 <b />

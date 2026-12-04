@@ -21,6 +21,7 @@ const agentSchema = z.object({
 });
 
 const EXTRACT_PROMPT = `You extract facts from a Malaysian worker's or business owner's message (any language: Malay, English, Chinese, Tamil, Manglish).
+Handle common spelling typos naturally (e.g. "pert timme" -> caseType "part_time", "ovrtime" -> otHours, "salry" -> basicSalaryRm, "invoce" -> invoiceAmountRm).
 Return ONLY JSON: {"caseType": one of ${CASE_TYPES.join("|")} or null, "facts": {basicSalaryRm, fixedAllowanceRm, unpaidSalaryMonths, unpaidSalaryRm, firedWithoutNotice, yearsOfService, penaltyDeductionRm, smeWorkerSalaryRm, smeForeignWorker, otHours, otPaidRm, optedOutLindung, hourlyRateRm, hoursThisMonth, hoursPerDay, daysWorked, partTimeScope, jurisdiction, bossSetsShifts, suspensionDays, averageDailyEarningsRm, pendingPayoutRm, daysSinceWorkCompleted, invoiceAmountRm, hasPaymentTerm, counterpartyName}}.
 Only include a number if the user literally wrote it. Never compute, estimate or convert amounts. Omit unknown keys.`;
 
@@ -55,11 +56,13 @@ export async function POST(req: NextRequest) {
     const raw = extraction.choices[0]?.message?.content ?? "{}";
     const json = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1) || "{}") as { caseType?: AgentCaseType | null; facts?: AgentFacts };
     const llmFacts = guardFactsAgainstText(json.facts ?? {}, data.message);
-    // Deterministic keyword classification stays authoritative over LLM guess so "part time" never flips to full-time "employee".
+    // Deterministic specific roles (part_time, gig_rider, freelancer, sme) stay authoritative over
+    // the LLM guess; generic "employee" or null lets ILMU's more specific classification win.
+    const detType = classifyCase(data.message);
+    const llmType = CASE_TYPES.includes(json.caseType as AgentCaseType) ? (json.caseType as AgentCaseType) : undefined;
     const caseTypeHint =
       data.caseTypeHint ??
-      classifyCase(data.message) ??
-      (CASE_TYPES.includes(json.caseType as AgentCaseType) ? (json.caseType as AgentCaseType) : undefined);
+      (detType && detType !== "employee" ? detType : llmType ?? detType ?? undefined);
 
     // Facts from ILMU fill gaps; explicit answers from the UI always win.
     const answers = { ...Object.fromEntries(Object.entries(llmFacts).map(([k, v]) => [k, v as string | number | boolean])), ...(data.answers ?? {}) };
