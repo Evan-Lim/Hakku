@@ -459,3 +459,15 @@
 .hkd .heard .mine{flex:none;width:26px;height:26px;border-radius:50%;border:0;background:#fff;color:var(--blue);font-size:11px;cursor:pointer}
 @media(max-width:600px){.hkd .hkd-rate{min-height:36px;font-size:12px;padding:0 4px}}
 .hkd .heard .ht{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* user's bubble: tap to see the full transcript, and edit it */
+.hkd .heard{display:flex;align-items:center;gap:6px}
+.hkd .heard .ht{cursor:pointer;outline-offset:2px}
+.hkd .heard .hmore{flex:none;border:0;background:rgba(255,255,255,.25);color:#fff;border-radius:999px;width:24px;height:24px;font-size:12px;cursor:pointer}
+.hkd .heard.open{flex-wrap:wrap;align-items:flex-start;max-width:min(70%,560px);white-space:normal;border-radius:16px;padding:10px 12px;z-index:4}
+.hkd .heard.open .ht{white-space:normal;overflow:visible;flex:1 1 200px;font-size:15px;line-height:1.45}
+.hkd .heard.open .ht b{display:block;margin-bottom:2px}
+.hkd .heard .hact{display:flex;gap:6px;width:100%;justify-content:flex-end}
+.hkd .heard .hact button{border:0;background:#fff;color:var(--blue);font:800 12px "Plus Jakarta Sans",sans-serif;border-radius:999px;min-height:30px;padding:0 12px;cursor:pointer}
+@media(max-width:600px){.hkd .heard.open{max-width:calc(100% - 28px);bottom:60px}}
+.hkd .heard{pointer-events:auto}
