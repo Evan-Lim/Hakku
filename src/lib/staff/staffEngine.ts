@@ -88,6 +88,67 @@ function dropNegatives(text: string): string {
     .replace(/(^|[\s(:=])-\s?[0-9][0-9,]*(?:\.[0-9]+)?/g, "$1 ? ");
 }
 
+function expandShorthandAmounts(text: string): string {
+  return text.replace(
+    /(?<![A-Za-z0-9-])(?:(rm\s*)|(?<![A-Za-z]))(\d+(?:\.\d{1,2})?)k\b/gi,
+    (full, _rmPrefix, numStr) => {
+      const n = Number(numStr);
+      if (!Number.isFinite(n) || n < 0.5 || n > 500) return full;
+      return `RM${Math.round(n * 1000)}`;
+    }
+  );
+}
+
+type UserTone = "distressed" | "frustrated" | "uncertain" | "neutral";
+
+function detectUserTone(rawText: string): UserTone {
+  const t = rawText.toLowerCase();
+  if (
+    /(panic|panicking|desperate|scared|worried|crying|stressed|rent to pay|bills|urgent|emergency|tolong saya|stres|risau|bimbang|terdesak|tak tahu nak buat apa|baru kena buang|kena pecat)/i.test(
+      t
+    )
+  ) {
+    return "distressed";
+  }
+  if (
+    /(\bwtf\b|stupid|ridiculous|unfair|scam|cheat(?:ing)?|nonsense|fed up|pissed|angry|furious|geram|bengang|melampau|kurang ajar|tipu|bodoh|sakit hati|gila|!!!)/i.test(
+      t
+    )
+  ) {
+    return "frustrated";
+  }
+  if (
+    /(not sure|is this legal|is it legal|allowed to|can they|am i entitled|tak pasti|boleh ke|sah ke|betul ke|legal ke|patut ke|macam mana)/i.test(
+      t
+    )
+  ) {
+    return "uncertain";
+  }
+  return "neutral";
+}
+
+function applyTonePrefix(lang: StaffLang, tone: UserTone, replyText: string, hasWarning: boolean): string {
+  if (hasWarning || tone === "neutral") return replyText;
+  if (/^(I'm sorry|That sounds|Good question|Maaf anda|Memang mengecewakan|Soalan yang bagus)/i.test(replyText)) {
+    return replyText;
+  }
+  const prefixes: Record<Exclude<UserTone, "neutral">, Record<StaffLang, string>> = {
+    distressed: {
+      en: "I'm sorry you're going through this — take a breath, we'll sort out your exact rights step by step. ",
+      ms: "Maaf anda terpaksa lalui perkara ini — jangan risau, kita semak hak anda satu per satu dengan tenang. ",
+    },
+    frustrated: {
+      en: "That sounds really frustrating — let's pin down the exact numbers so you have solid grounds. ",
+      ms: "Memang mengecewakan bila berlaku begini — mari kita kira jumlah tepat supaya tuntutan anda kukuh. ",
+    },
+    uncertain: {
+      en: "Good question — let's check the exact Malaysian rule for your situation. ",
+      ms: "Soalan yang bagus — mari kita semak peraturan rasmi Malaysia untuk kes anda. ",
+    },
+  };
+  return `${prefixes[tone][lang]}${replyText}`;
+}
+
 const WORD_NUMBERS: Record<string, number> = {
   zero: 0,
   sifar: 0,
@@ -125,7 +186,7 @@ function toNum(s: string | undefined): number | undefined {
 }
 
 const UNPAID_WAGES_CUE_RE =
-  /(stop coming|jangan datang|fired|terminated|diberhentikan|dibuang kerja|buang kerja|without notice|tanpa notis|unpaid monthly|monthly salary|gaji tertunggak|ganti notis|months?\s+(?:of\s+)?(?:unpaid|not paid|never pay|owe[ds]?)|(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s+(?:bulan|months?).{0,30}(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar|belum dibayar)|(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar).{0,30}(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s*(?:bulan|months?))/i;
+  /(stop coming|jangan datang|fired|terminated|diberhentikan|dibuang kerja|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|without notice|tanpa notis|unpaid monthly|monthly salary|gaji tertunggak|ganti notis|months?\s+(?:of\s+)?(?:unpaid|not paid|never pay|owe[ds]?)|(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s+(?:bulan|months?).{0,30}(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar|belum dibayar)|(?:unpaid|not paid|never pay|haven'?t paid|hasn'?t paid|didn'?t pay|tak bayar|tak dibayar|tidak dibayar|belum bayar).{0,30}(?:dua|two|tiga|three|empat|four|satu|one|\d+)\s*(?:bulan|months?))/i;
 
 /** Classify into the 4 Hakku categories + whether category was unambiguously confirmed. */
 export function classifyStaffCategory(
@@ -134,14 +195,24 @@ export function classifyStaffCategory(
   prevFacts?: StaffCaseFacts
 ): { category: StaffCategory; confirmed: boolean; subIssue?: StaffSubIssue } {
   const t = rawText.toLowerCase().trim();
+  const wantsCategorySwitch =
+    /(?:actually|sorry|sebenarnya|maaf)[\s,]*(?:i'?m|i am|saya)?\s*(?:a\s+|an\s+|the\s+)?(?:boss|employer|majikan|sme|freelancer|pekerja bebas|rider|gig|worker|pekerja)/i.test(
+      t
+    );
 
-  // If already inside a confirmed category, keep it unless the user explicitly switches categories via numbered menu selection (1. / 2. / 3. / 4., NOT decimals like 4.5!)!
-  if (prevCategory && prevCategory !== "unclassified" && prevFacts?.categoryConfirmed && !/^[1-4]\.(?!\d)/.test(t)) {
+  // If already inside a confirmed category, keep it unless the user explicitly switches categories via numbered menu selection (1. / 2. / 3. / 4., NOT decimals like 4.5!) or explicit correction.
+  if (
+    prevCategory &&
+    prevCategory !== "unclassified" &&
+    prevFacts?.categoryConfirmed &&
+    !/^[1-4]\.(?!\d)/.test(t) &&
+    !wantsCategorySwitch
+  ) {
     return { category: prevCategory, confirmed: true, subIssue: prevFacts.subIssue };
   }
 
   // Explicit category button selections or crystal-clear cues
-  if (/^1\.(?!\d)|full[- ]?time worker|part[- ]?time.*worker|worker \/ employee|pekerja \/ staf|i'?m a worker|saya pekerja|worker\s*[—–-]/i.test(t)) {
+  if (/^1\.(?!\d)|full[- ]?time worker|part[- ]?time.*worker|worker \/ employee|pekerja \/ staf|i'?m a worker|saya pekerja|worker\s*[—–-]|sebenarnya.*(?:worker|pekerja)/i.test(t)) {
     const isUmbrellaWorkerChip = /(?:or|atau)\s*(?:part[- ]?time|kerja sambilan)/i.test(t);
     const sub: StaffSubIssue | undefined = isUmbrellaWorkerChip
       ? prevFacts?.subIssue
@@ -156,22 +227,27 @@ export function classifyStaffCategory(
   }
 
   if (
-    /^2\.(?!\d)|gig rider|rider gig|grab|food ?panda|lalamove|shopee ?food|airasia ride|maxim|p-hailing|penghantar|\brider\b/i.test(
+    /^2\.(?!\d)|gig rider|rider gig|grab(?:food|car|express|mart)?|food ?panda|lala ?move|shopee ?food|airasia ride|maxim|p-hailing|penghantar|\brider\b/i.test(
       t
     ) ||
     (!/\b(?:invoice|invois)\b/i.test(t) &&
       (/\b(?:in ?drive|goget)\b/i.test(t) ||
+        /(?:kena ban|banned|account blocked|account locked|akaun disekat|wallet frozen|cashout sangkut|duit sangkut)/i.test(t) ||
         /(?:suspend\w*|gantung|digantung).{0,32}(?:day|hari|per day|sehari|average|purata)/i.test(t)))
   ) {
     return { category: "gig_rider", confirmed: true, subIssue: "gig_payout_suspension" };
   }
 
-  if (/^3\.(?!\d)|freelancer|pekerja bebas|client invoice|invois klien|invois pelanggan|\binvoice\b|\binvois\b|\bklien\b|\bclient\b/i.test(t)) {
+  if (
+    /^3\.(?!\d)|freelancer|pekerja bebas|client invoice|invois klien|invois pelanggan|\binvoice\b|\binvois\b|\bklien\b|\bclient\b|client ghosted|client mia|klien senyap|klien lari|klien tak bayar|customer didn't pay|customer never pay|freelance job|buat projek|design job|video edit|website project/i.test(
+      t
+    )
+  ) {
     return { category: "freelancer", confirmed: true, subIssue: "freelance_invoice" };
   }
 
   if (
-    /^4\.(?!\d)|sme|business owner|pemilik pks|majikan|i'?m the boss|i am the boss|saya majikan|saya bos|my staff|staf saya|pekerja saya|foreign worker|pekerja asing|stamp duty|duti setem|tenancy|sewa kedai|employer|我是老板|老板|雇主|我的.*员工|外劳|外籍员工/i.test(
+    /^4\.(?!\d)|sme|business owner|pemilik pks|majikan|i'?m the boss|i am the boss|saya majikan|saya bos|my staff|staf saya|pekerja saya|hire staff|new staff|baru ambik staf|ambik pekerja|calculate epf|kira kwsp|kira perkeso|foreign worker|pekerja asing|stamp duty|duti setem|stamping fee|matikan setem|setem hasil|tenancy|sewa kedai|kedai sewa|shop lot|office rental|sewa ofis|employer|我是老板|老板|雇主|我的.*员工|外劳|外籍员工/i.test(
       t
     )
   ) {
@@ -203,7 +279,7 @@ export function classifyStaffCategory(
 
   // Rich worker descriptions clearly written from a worker perspective
   if (
-    /(my boss|bos saya|i haven't been paid|i worked|my basic|saya (?:bekerja|kerja)|gaji saya|gaji pokok|gaji asas|slip gaji|part[- ]?time|sambilan|sejam|per hour|boss sets shifts|bos tetap syif|diberhentikan|dibuang kerja|buang kerja|stop coming|jangan datang|tanpa notis|without notice)/i.test(
+    /(my boss|bos saya|i haven't been paid|i worked|i work at|kerja kat|my basic|saya (?:bekerja|kerja)|gaji saya|gaji pokok|gaji asas|slip gaji|part[- ]?time|sambilan|sejam|per hour|boss sets shifts|bos tetap syif|diberhentikan|dibuang kerja|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|bos suruh berhenti|tak payah datang|tahan gaji|hold my salary|delay gaji|gaji lambat|belum masuk gaji|never pay ot|no ot pay|takde ot|underpaid|gaji bawah 1700|potong gaji|cut my pay|stop coming|jangan datang|tanpa notis|without notice)/i.test(
       t
     )
   ) {
@@ -429,7 +505,7 @@ export function extractStaffFacts(
   if (categoryConfirmed) f.categoryConfirmed = true;
   if (subHint && subHint !== "unknown") f.subIssue = subHint;
 
-  const t = dropNegatives(rawText.replace(/\s+/g, " ").trim());
+  const t = expandShorthandAmounts(dropNegatives(rawText.replace(/\s+/g, " ").trim()));
   const lower = t.toLowerCase();
 
   // Which field are we currently expecting if user gives a short reply?
@@ -482,7 +558,7 @@ export function extractStaffFacts(
 
     // Termination without notice (supports custom yes/no replies & tenure years)
     const yesRe = /^(?:yes|ya|yep|yeah|betul|correct|true|fired)$/i;
-    const noRe = /^(?:0|no|tidak|tak|nope|takde|tiada|none|nothing|zero|that'?s all|done|ok|okay)$/i;
+    const noRe = /^(?:0|no|tidak|tak|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|none|nothing|zero|that'?s all|done|ok|okay)$/i;
     const isUmbrellaUnpaidOrTerm =
       /(unpaid.*salary|monthly salary|gaji.*tertunggak|gaji belum dibayar).*(?:\/|\bor\b|\batau\b).*(?:fired|terminat\w*|diberhentikan|dibuang kerja|without notice|tanpa notis)/i.test(
         lower
@@ -517,6 +593,9 @@ export function extractStaffFacts(
             f.yearsOfService = yrs;
             f.noticeWeeks = yrs >= 5 ? 8 : yrs >= 2 ? 6 : 4;
           }
+        } else if (/\b(?:setahun|one year|a year)\b/i.test(lower)) {
+          f.yearsOfService = 1;
+          f.noticeWeeks = 4;
         }
       }
     }
@@ -528,7 +607,7 @@ export function extractStaffFacts(
       f.terminatedWithoutNotice = false;
     } else if (
       !isUmbrellaUnpaidOrTerm &&
-      (/(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(
+      (/(stop coming|jangan datang|fired|terminated|diberhentikan|buang kerja|kena fired|kena sack|kena buang|kena pecat|kena terminate|suruh berhenti|tak payah datang|halau|tanpa notis|without notice|yes, fired|ya, diberhentikan)/i.test(
         lower
       ) ||
         (currentlyMissing === "terminatedWithoutNotice" && yesRe.test(lower)))
@@ -656,7 +735,7 @@ export function extractStaffFacts(
       f.otPaidRm = toNum(otPaidM[1]);
     } else if (
       currentlyMissing === "otPaidRm" &&
-      /(nothing paid|rm0|tiada bayaran|belum dibayar|none|nothing|zero|nope|takde|tiada|^no$|^tidak$)/i.test(lower)
+      /(nothing paid|rm0|tiada bayaran|belum dibayar|none|nothing|zero|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|^no$|^tidak$)/i.test(lower)
     ) {
       f.otPaidRm = 0;
     }
@@ -666,6 +745,8 @@ export function extractStaffFacts(
     if (moDigits) {
       const m = Number(moDigits[1]);
       if (m >= 1 && m <= 24) f.unpaidMonths = m;
+    } else if (currentlyMissing === "unpaidMonths" && /\bsebulan\b/i.test(lower)) {
+      f.unpaidMonths = 1;
     } else {
       const wordRe = new RegExp(`\\b(${Object.keys(WORD_NUMBERS).join("|")})\\s+(?:months?|bulan)\\b`, "i").exec(lower);
       if (wordRe) f.unpaidMonths = WORD_NUMBERS[wordRe[1].toLowerCase()];
@@ -691,8 +772,8 @@ export function extractStaffFacts(
   if (category === "gig_rider") {
     const isUmbrellaRiderChip = /(?:^2\.(?!\d)|gig rider|rider gig).*(?:or|\/|atau)/i.test(lower);
     if (!isUmbrellaRiderChip && (!f.riderIssue || currentlyMissing === "riderIssue")) {
-      const hasPayoutCue = /(payout|earnings|owes?|stuck|sangkut|missing|hilang|overdue|terhutang|bayaran lewat|belum (?:di)?bayar|tak (?:di)?bayar|tidak (?:di)?bayar|bayaran\s*rm)/i.test(lower);
-      const hasSuspCue = /(suspend\w*|gantung|digantung|deactivat)/i.test(lower);
+      const hasPayoutCue = /(payout|earnings|owes?|stuck|sangkut|cashout|duit sangkut|missing|hilang|overdue|terhutang|bayaran lewat|belum (?:di)?bayar|tak (?:di)?bayar|tidak (?:di)?bayar|bayaran\s*rm)/i.test(lower);
+      const hasSuspCue = /(suspend\w*|gantung|digantung|deactivat|kena ban|banned|account blocked|account locked|akaun disekat)/i.test(lower);
       if (/both|kedua-dua/i.test(lower) || (hasPayoutCue && hasSuspCue)) {
         f.riderIssue = "both";
       } else if (hasSuspCue) {
@@ -706,7 +787,9 @@ export function extractStaffFacts(
       /rm\s?(\d[\d,]*(?:\.\d{1,2})?)\s*(?:wrongful\s+)?(?:penalty|penalti|deduction|potongan|denda)\b/i.exec(lower);
     if (penM) f.wrongfulDeductionRm = toNum(penM[1]);
 
-    const suspM = /(?:suspend\w*|gantung|digantung)[^0-9]{0,16}(\d+)\s*(?:days?|hari)/i.exec(lower) ?? /(\d+)\s*(?:days?|hari)[^.]{0,16}(?:suspend\w*|gantung)/i.exec(lower);
+    const suspM =
+      /(?:suspend\w*|gantung|digantung|banned|kena ban|blocked|locked|disekat)[^0-9]{0,18}(\d+)\s*(?:days?|hari)/i.exec(lower) ??
+      /(\d+)\s*(?:days?|hari)[^.]{0,18}(?:suspend\w*|gantung|banned|kena ban|blocked|locked|disekat)/i.exec(lower);
     if (suspM) f.suspensionDays = Number(suspM[1]);
 
     const avgM = /rm\s?(\d+(?:\.\d{1,2})?)\s*(?:\/\s*(?:day|hari)|a day|per day|sehari|daily)/i.exec(lower) ?? /(?:average|purata)[^0-9]{0,12}rm\s?(\d+(?:\.\d{1,2})?)/i.exec(lower);
@@ -741,7 +824,7 @@ export function extractStaffFacts(
     const inSuspCtx = f.riderIssue === "suspension" || f.riderIssue === "both" || f.suspensionDays !== undefined;
     if (
       currentlyMissing === "suspensionAlreadyPaidRm" &&
-      /(nothing paid|rm0|tiada bayaran|no, nothing|none|nothing|zero|nope|takde|tiada|^no$|^tidak$)/i.test(lower)
+      /(nothing paid|rm0|tiada bayaran|no, nothing|none|nothing|zero|nope|takde|tiada|xde|kosong|tak bagi apa|tak dapat apa|nihil|^no$|^tidak$)/i.test(lower)
     ) {
       f.suspensionAlreadyPaidRm = 0;
     } else if (
@@ -921,7 +1004,13 @@ export function guardStaffFactsAgainstText(
       .filter(([word]) => new RegExp(`\\b${word}\\b`, "i").test(conversationText))
       .map(([, val]) => val)
   );
-  const allowed = (n: number) => numsInText.has(n) || wordNumsInText.has(n);
+  const kNums = new Set(
+    [...conversationText.matchAll(/(?<![A-Za-z0-9-])(?:rm\s*)?(\d+(?:\.\d{1,2})?)k\b/gi)]
+      .map((m) => Number(m[1]))
+      .filter((n) => Number.isFinite(n) && n >= 0.5 && n <= 500)
+      .map((n) => Math.round(n * 1000))
+  );
+  const allowed = (n: number) => numsInText.has(n) || wordNumsInText.has(n) || kNums.has(n);
 
   const numericKeys = new Set<keyof StaffCaseFacts>([
     "basicSalaryRm",
@@ -3009,6 +3098,7 @@ export function runStaffTurn(
 ): StaffTurnResponse {
   const lang: StaffLang = req.lang === "ms" ? "ms" : "en";
   const rawInput = (req.userInput ?? "").trim().slice(0, 4000);
+  const tone = detectUserTone(rawInput);
   const negativeFlag = hasNegativeNumber(rawInput);
 
   const prevCategory = req.category ?? "unclassified";
@@ -3019,20 +3109,22 @@ export function runStaffTurn(
     req.categoryOverride && req.categoryOverride !== "unclassified"
       ? req.categoryOverride
       : detected.category;
+  const switchedCategory = Boolean(prevCategory && prevCategory !== "unclassified" && category !== prevCategory);
+  const baseFacts: StaffCaseFacts = switchedCategory ? { categoryConfirmed: true } : req.facts ?? {};
   const confirmed =
     detected.confirmed ||
-    Boolean(req.facts?.categoryConfirmed) ||
+    Boolean(baseFacts.categoryConfirmed) ||
     (req.categoryOverride !== undefined && req.categoryOverride !== "unclassified");
   const subHint = req.subIssueOverride ?? detected.subIssue;
 
-  const facts = extractStaffFacts(rawInput, category, confirmed, subHint, req.facts);
+  const facts = extractStaffFacts(rawInput, category, confirmed, subHint, baseFacts);
   const collectedSummary = buildCollectedSummary(lang, category, facts);
   const progress = computeProgress(category, facts, collectedSummary.length);
   const missing = getMissingField(category, facts);
 
-  const factsChanged = JSON.stringify(facts) !== JSON.stringify(req.facts ?? {});
+  const factsChanged = JSON.stringify(facts) !== JSON.stringify(baseFacts);
   const stuckWarning =
-    !negativeFlag && prevMissing && missing && prevMissing === missing && !factsChanged
+    !negativeFlag && prevMissing && missing && prevMissing === missing && !factsChanged && !switchedCategory
       ? buildInvalidInputWarning(lang, prevMissing)
       : undefined;
   const inputWarning = negativeFlag ? NEGATIVE_WARNING[lang] : stuckWarning;
@@ -3051,7 +3143,7 @@ export function runStaffTurn(
       collectedSummary,
       progress,
       ...(inputWarning ? { inputWarning } : {}),
-      replyText: q.replyText,
+      replyText: applyTonePrefix(lang, tone, q.replyText, Boolean(inputWarning)),
       quickChips: q.quickChips,
       inputPlaceholder: buildPlaceholderForMissing(lang, missing),
       disclaimer: DISCLAIMER[lang],
@@ -3082,7 +3174,10 @@ export function runStaffTurn(
     collectedSummary,
     progress: { answered: progress.total, total: progress.total },
     ...(finalWarning ? { inputWarning: finalWarning } : {}),
-    replyText: resolved.replyText,
+    replyText:
+      tone === "distressed" || tone === "frustrated"
+        ? applyTonePrefix(lang, tone, resolved.replyText, Boolean(finalWarning))
+        : resolved.replyText,
     quickChips: [],
     inputPlaceholder:
       lang === "en"

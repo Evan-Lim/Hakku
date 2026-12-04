@@ -67,8 +67,11 @@ Return ONLY valid JSON:
     "location": "peninsular"|"sabah"|"sarawak",
     "employmentType": "full_time"|"part_time",
     "basicSalaryRm": number,
+    "unpaidAllowanceRm": number,
     "unpaidMonths": number,
     "terminatedWithoutNotice": boolean,
+    "yearsOfService": number,
+    "noticeWeeks": number,
     "otHours": number,
     "otType": "normal"|"rest"|"ph",
     "otPaidRm": number,
@@ -78,12 +81,18 @@ Return ONLY valid JSON:
     "epfNotDeducted": boolean,
     "hourlyRateRm": number,
     "hoursThisMonth": number,
+    "hoursPerDay": number,
+    "daysWorked": number,
+    "partTimeScope": "event"|"monthly",
     "bossSetsShifts": boolean,
     "riderIssue": "payout"|"suspension"|"both",
     "pendingPayoutRm": number,
     "daysSinceWorkCompleted": number,
     "suspensionDays": number,
     "averageDailyEarningsRm": number,
+    "inquiryOutcome": "no_reason"|"ongoing"|"no_fault",
+    "suspensionAlreadyPaidRm": number,
+    "wrongfulDeductionRm": number,
     "hiredVia": "direct_client"|"platform",
     "invoiceAmountRm": number,
     "hasPaymentTerm": boolean,
@@ -94,7 +103,8 @@ Return ONLY valid JSON:
     "stampMonthlyRm": number,
     "stampYears": number,
     "signedDaysAgo": number,
-    "counterpartyName": string
+    "counterpartyName": string,
+    "referenceIds": string[]
   }
 }
 CRITICAL: Only extract numbers literally written by the user. Never invent, compute, or estimate Ringgit amounts. Omit unknown keys.`;
@@ -211,15 +221,18 @@ export async function POST(req: NextRequest) {
       try {
         const phrasingPrompt =
           data.lang === "ms"
-            ? "Anda ialah Hakku, pembantu maya hak pekerja yang mesra. Tulis semula soalan susulan ini supaya kedengaran semula jadi dan prihatin dalam Bahasa Melayu (maks 2 ayat). Jangan ubah maksud atau sebarang angka RM."
-            : "You are Hakku, a warm Malaysian virtual workplace rights helper. Rewrite this follow-up question in 1-2 empathetic sentences without changing its exact meaning or any RM figures.";
+            ? "Anda ialah Hakku, pembantu maya hak pekerja yang mesra. Padankan nada pengguna (tenangkan jika panik/kecewa, mesra jika santai/Manglish) dan tulis semula soalan susulan ini dalam 1-2 ayat semula jadi dalam Bahasa Melayu. JANGAN ubah maksud atau sebarang angka RM."
+            : "You are Hakku, a warm Malaysian virtual workplace rights helper. Match the user's emotional tone (calming if panicked/angry, reassuring if unsure, approachable for Manglish) and rewrite this follow-up question in 1-2 natural sentences without changing its exact meaning or any RM figures.";
         const phrased = await client.chat.completions.create(
           {
             model: ILMU_CONFIG.chatModel,
             temperature: 0.2,
             messages: [
               { role: "system", content: phrasingPrompt },
-              { role: "user", content: result.replyText },
+              {
+                role: "user",
+                content: `Latest user message: ${scrubPiiText(data.userInput)}\nNext question to ask: ${result.replyText}`,
+              },
             ],
           },
           { signal: controller.signal }
