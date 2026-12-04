@@ -15,6 +15,9 @@ const asrRequestSchema = z.object({
   customSpokenHint: z.string().optional(),
 });
 
+const ASR_HINT =
+  "Malaysian speaker using bahasa rojak: Bahasa Melayu, English and 中文 mixed in one sentence. Keep English words in English and Malay words in Malay. Common words: HR, boss, bos, sign, contract, kontrak, offer letter, OT, overtime, gaji, salary, payslip, slip gaji, EPF, KWSP, SOCSO, PERKESO, resign, notice, probation, annual leave, MC, cuti, part-time, Grab, rider, tak, nak, faham, ok tak.";
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -35,15 +38,16 @@ export async function POST(req: NextRequest) {
             : audioBase64;
           const buffer = Buffer.from(cleanB64, "base64");
           const file = new File([buffer], "voice-note.webm", { type: "audio/webm" });
-          const transcription = await client.audio.transcriptions.create({
-            model: ILMU_CONFIG.asrModel,
-            file,
-          });
+          // Malaysians mix languages in one sentence ("HR suruh saya sign contract"); tell the
+          // model so English words stay English. If ILMU rejects the hint, transcribe without it.
+          const transcription = await client.audio.transcriptions
+            .create({ model: ILMU_CONFIG.asrModel, file, prompt: ASR_HINT })
+            .catch(() => client.audio.transcriptions.create({ model: ILMU_CONFIG.asrModel, file }));
           return NextResponse.json({
             executionMode: "live",
             modelUsed: ILMU_CONFIG.asrModel,
             transcript: transcription.text,
-            detectedLanguages: ["BM", "EN", "Manglish"],
+            detectedLanguages: ["BM", "EN", "中文", "Manglish"],
           });
         } catch (err) {
           console.warn("ILMU ASR fallback triggered:", err);

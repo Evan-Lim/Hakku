@@ -15,22 +15,29 @@ import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/li
 import { buildGmailComposeUrl, buildJtksmReportPack, isValidEmail, saveReportPack } from "@/lib/agent/handoff";
 import { createTrackedCase, daysUntilFollowUp, loadCases, nextStepIfNoReply, saveCases, sortCases, updateStatus, type TrackChannel, type TrackedCase } from "@/lib/agent/tracker";
 import type { AgentQuestion, AgentRequest, AgentResponse } from "@/lib/agent/types";
-import { callIlmuAsr, callIlmuStatus } from "@/lib/ilmu/browserBridge";
-import { createRecognizer, speak, stopSpeaking } from "@/components/agent/speech";
+import { callIlmuAsr, callIlmuStatus, callIlmuTts } from "@/lib/ilmu/browserBridge";
+import { createRecognizer, speak, speechLangFor, stopSpeaking } from "@/components/agent/speech";
 import { SCENE_SVG } from "./scene";
 
 type Lc = "en" | "ms";
 type Stage = "listen" | "ask" | "read" | "law" | "calc" | "write" | "confirm";
 type Mode = null | "contract" | "complaint";
-type Cap = { w: "h" | "u"; text: string };
-type Chip = { label: string; act?: "upload" | "sample" | "paste" | "signed" | "new"; value?: string };
+type Cap = { w: "h" | "u"; text: string; audio?: string };
+type Chip = { label: string; act?: "upload" | "sample" | "paste" | "signed" | "new" | "contract"; value?: string };
 type Doc = { id: number; name: string; size: number; kind: "contract" | "payslip" | "other"; url: string | null };
 type Pending = { kind: "gmail" | "copy" | "portal" | "lapor"; target: "hr" | "report" | "complaint" } | null;
-type SpeechLang = "ms" | "en" | "zh" | "ta";
+type SpeechLang = "auto" | "ms" | "en" | "zh" | "ta";
 
+const RATES = [0.75, 1, 1.25, 1.5];
 const STAGES: Stage[] = ["listen", "ask", "read", "law", "calc", "write", "confirm"];
 const SPEECH: [SpeechLang, string, string][] = [["ms", "BM", "ms-MY"], ["en", "EN", "en-MY"], ["zh", "中文", "zh-CN"], ["ta", "தமிழ்", "ta-IN"]];
 const rm = (n: number) => "RM" + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Enough to act on: 3+ Chinese characters, or 2+ words. A single "我" or "hello" is not. */
+const isMeaningful = (text: string) => {
+  const cjk = (text.match(/[\u3400-\u9fff]/g) ?? []).length;
+  const words = text.split(/\s+/).filter((w) => /[A-Za-z0-9\u0B80-\u0BFF]/.test(w)).length;
+  return cjk >= 3 || words >= 2;
+};
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
@@ -53,7 +60,8 @@ const T = {
     lawCheck: "Checking the Employment Act and the rules for your case.",
     owed: (n: number, c: number) => `By my count you're owed ${rm(n)} now${c > 0 ? `, and ${rm(c)} more may be owed later` : ""}.`,
     noMoney: "I didn't find money owed from what you told me, but I've written down what to do next.",
-    noMatch: "I can't work out a claim from that yet. Tell me your basic salary and what wasn't paid, for example \"20 hours of overtime, not paid\".",
+    noMatch: "I can't work out a claim from that yet. If it's about a contract, tap \"Check my contract\". If it's about pay, tell me your basic salary and what wasn't paid, for example \"20 hours of overtime, not paid\".",
+    checkContract: "Check my contract", replay: "Hear again", editMine: "Edit", showAll: "Show all", heardFull: "What Hakku heard", playMine: "Play my recording", speed: "Voice speed",
     reportReady: "Your report is on the right. Check every line, then choose how to send it. You always press send yourself.",
     pasteNudge: "Paste the contract text here, or upload a photo of it.",
     chips0: ["HR wants me to sign a contract. Is it OK?", "HR叫我签合约，这个ok吗？", "I worked 20 hours overtime last month but OT was not paid. My basic salary is RM2,000."],
@@ -80,6 +88,12 @@ const T = {
     due: (n: number) => (n > 1 ? `Follow up in ${n} days` : n === 1 ? "Follow up tomorrow" : n === 0 ? "Follow up today" : `Follow-up ${-n} day${n === -1 ? "" : "s"} late`),
     paid: "Sorted", noReply: "No reply yet", resolved: "Resolved", next: "Next step", open: "Open",
     micNo: "I can't use the microphone here, so please type.", speakIn: "Speak in",
+    autoLang: "Auto: BM · EN · 中文",
+    recHint: "I'm listening. I'll send it when you stop talking, or tap the mic to finish.",
+    transcribing: "Writing down what you said…",
+    noSpeech: "I didn't hear anything. Check your mic and try again.",
+    tooShort: (x: string) => `I only heard "${x}". Please say a bit more, or type it.`,
+    tellMore: "Tell me a bit more: what happened at work, or what should I check for you?",
     edit: "You can edit the text before sending.", disclaimer: "Guidance, not legal advice. Hakku is not a government agency.",
     sampleNote: "Sample contract with made-up names.", checked: "What Hakku read",
   },
@@ -101,7 +115,8 @@ const T = {
     lawCheck: "Menyemak Akta Kerja dan peraturan untuk kes anda.",
     owed: (n: number, c: number) => `Mengikut kiraan saya, anda patut menerima ${rm(n)} sekarang${c > 0 ? `, dan ${rm(c)} lagi mungkin perlu dibayar kemudian` : ""}.`,
     noMoney: "Saya tidak jumpa wang yang tertunggak daripada maklumat anda, tetapi saya sudah tulis langkah seterusnya.",
-    noMatch: "Saya belum dapat mengira tuntutan daripada maklumat itu. Beritahu gaji pokok anda dan apa yang tidak dibayar, contohnya \"kerja lebih masa 20 jam, tidak dibayar\".",
+    noMatch: "Saya belum dapat mengira tuntutan daripada maklumat itu. Jika ini tentang kontrak, tekan \"Semak kontrak saya\". Jika tentang gaji, beritahu gaji pokok anda dan apa yang tidak dibayar, contohnya \"kerja lebih masa 20 jam, tidak dibayar\".",
+    checkContract: "Semak kontrak saya", replay: "Dengar lagi", editMine: "Ubah", showAll: "Lihat semua", heardFull: "Apa yang Hakku dengar", playMine: "Main rakaman saya", speed: "Kelajuan suara",
     reportReady: "Laporan anda ada di sebelah kanan. Semak setiap baris, kemudian pilih cara menghantar. Anda sendiri yang tekan hantar.",
     pasteNudge: "Tampal teks kontrak di sini, atau muat naik gambarnya.",
     chips0: ["HR suruh saya tandatangan kontrak. Okey ke?", "HR叫我签合约，这个ok吗？", "Saya kerja lebih masa 20 jam bulan lepas tapi tak dibayar. Gaji pokok saya RM2,000."],
@@ -128,6 +143,12 @@ const T = {
     due: (n: number) => (n > 1 ? `Susulan dalam ${n} hari` : n === 1 ? "Susulan esok" : n === 0 ? "Susulan hari ini" : `Susulan lewat ${-n} hari`),
     paid: "Selesai", noReply: "Belum ada jawapan", resolved: "Selesai", next: "Langkah seterusnya", open: "Buka",
     micNo: "Mikrofon tidak boleh digunakan di sini, jadi sila taip.", speakIn: "Bercakap dalam",
+    autoLang: "Auto: BM · EN · 中文",
+    recHint: "Saya sedang mendengar. Saya hantar bila anda berhenti bercakap, atau tekan mikrofon untuk selesai.",
+    transcribing: "Sedang menulis apa yang anda cakap…",
+    noSpeech: "Saya tidak dengar apa-apa. Semak mikrofon dan cuba lagi.",
+    tooShort: (x: string) => `Saya hanya dengar "${x}". Sila cakap lebih sikit, atau taip.`,
+    tellMore: "Ceritakan lebih sikit: apa yang berlaku di tempat kerja, atau apa yang patut saya semak?",
     edit: "Anda boleh ubah teks sebelum menghantar.", disclaimer: "Panduan, bukan nasihat undang-undang. Hakku bukan agensi kerajaan.",
     sampleNote: "Kontrak contoh dengan nama rekaan.", checked: "Teks yang dibaca Hakku",
   },
@@ -175,6 +196,9 @@ export default function HakkuDesk() {
   const [caps, setCaps] = useState<Cap[]>([]);
   const [talking, setTalking] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
+  const [rate, setRate] = useState(1);
+  const rateRef = useRef(1);
+  rateRef.current = rate;
   const [sideOpen, setSideOpen] = useState(true);
   const [sideTab, setSideTab] = useState<"steps" | "cases">("steps");
   const [repOpen, setRepOpen] = useState(false);
@@ -199,10 +223,15 @@ export default function HakkuDesk() {
   const [toast, setToast] = useState("");
   const [cases, setCases] = useState<TrackedCase[]>([]);
   const [listening, setListening] = useState(false);
+  const [recSecs, setRecSecs] = useState(0);
+  const [transcribing, setTranscribing] = useState(false);
   const [speechLang, setSpeechLang] = useState<SpeechLang>("en");
   const [ilmuAsr, setIlmuAsr] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
   const [sayOpen, setSayOpen] = useState(false);
+  const [heardOpen, setHeardOpen] = useState(false);
+  const [heardClamped, setHeardClamped] = useState(false);
+  const heardRef = useRef<HTMLSpanElement>(null);
   const [sayClamped, setSayClamped] = useState(false);
   const sayRef = useRef<HTMLSpanElement>(null);
 
@@ -223,6 +252,8 @@ export default function HakkuDesk() {
     try {
       if (localStorage.getItem("hakku-lang") === "ms") setL("ms");
       if (localStorage.getItem("hakku-voice") === "off") setVoiceOn(false);
+      const r = Number(localStorage.getItem("hakku-rate"));
+      if (RATES.includes(r)) setRate(r);
     } catch {
       /* storage blocked */
     }
@@ -234,16 +265,25 @@ export default function HakkuDesk() {
         setIlmuAsr(s.credentialsConfigured && !s.staticExport && typeof MediaRecorder !== "undefined");
       })
       .catch(() => undefined);
-    return () => stopSpeaking();
+    return () => {
+      stopSpeaking();
+      audioRef.current?.pause();
+    };
   }, []);
   useEffect(() => {
-    setSpeechLang(L === "ms" ? "ms" : "en");
+    setSpeechLang((cur) => (cur === "auto" || cur === "ta" ? cur : L === "ms" ? "ms" : "en"));
     try {
       localStorage.setItem("hakku-lang", L);
     } catch {
       /* ignore */
     }
   }, [L]);
+
+  const asrLive = ilmuMode === "live" && ilmuAsr;
+  useEffect(() => {
+    setSpeechLang((cur) => (asrLive ? (cur === "ta" ? "ta" : "auto") : cur === "auto" ? (langRef.current === "ms" ? "ms" : "en") : cur));
+  }, [asrLive]);
+  const speechOptions: [SpeechLang, string][] = asrLive ? [["auto", t.autoLang], ["ta", "தமிழ்"]] : SPEECH.map(([id, name]) => [id, name]);
 
   // Scene text in the SVG follows the language.
   useEffect(() => {
@@ -288,8 +328,13 @@ export default function HakkuDesk() {
 
   useEffect(() => {
     setSayOpen(false);
+    setHeardOpen(false);
     const el = sayRef.current;
-    const id = window.requestAnimationFrame(() => setSayClamped(!!el && el.scrollHeight > el.clientHeight + 2));
+    const id = window.requestAnimationFrame(() => {
+      setSayClamped(!!el && el.scrollHeight > el.clientHeight + 2);
+      const h = heardRef.current;
+      setHeardClamped(!!h && h.scrollWidth > h.clientWidth + 2);
+    });
     return () => window.cancelAnimationFrame(id);
   }, [caps, L]);
 
@@ -304,16 +349,53 @@ export default function HakkuDesk() {
     setWorking(isWorking);
     setVisited((v) => (v.includes(s) ? v : [...v, s]));
   };
-  const say = useCallback((text: string) => {
-    setCaps((c) => [...c, { w: "h", text }]);
+  // Hakku's voice: ILMU TTS (Malaysian BM/English) when live; otherwise the device voice that
+  // matches the language of the text itself (not the UI language), so BM isn't read in English.
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const liveVoiceRef = useRef(false);
+  liveVoiceRef.current = ilmuMode === "live" && liveReady;
+  const speakOut = useCallback((text: string, force = false) => {
     setTalking(true);
     const end = () => setTalking(false);
-    if (voiceRef.current) {
-      void speak(text, langRef.current === "ms" ? "ms-MY" : "en-MY", end);
-    }
-    window.setTimeout(end, Math.min(7000, Math.max(1400, text.length * 55)));
+    window.setTimeout(end, Math.min(9000, Math.max(1400, (text.length * 55) / rateRef.current)));
+    if (!voiceRef.current && !force) return;
+    const lang = speechLangFor(text);
+    audioRef.current?.pause();
+    stopSpeaking();
+    // Device voices sound best a touch slower than "1×".
+    const device = () => void speak(text, lang, end, 0.95 * rateRef.current);
+    if (!liveVoiceRef.current || lang === "zh-CN") return device();
+    const mine = text;
+    callIlmuTts({ mode: "live", locale: lang === "ms-MY" ? "bm" : "en", text: text.slice(0, 1500) })
+      .then((r) => {
+        const url = (r as { audioDataUrl?: string }).audioDataUrl;
+        if ((r as { executionMode: string }).executionMode !== "live" || !url) return device();
+        if (!voiceRef.current && !force) return;
+        const a = new Audio(url);
+        a.playbackRate = rateRef.current;
+        audioRef.current = a;
+        a.onended = end;
+        a.play().catch(device);
+      })
+      .catch(() => {
+        if (mine) device();
+      });
   }, []);
-  const user = (text: string) => setCaps((c) => [...c, { w: "u", text }]);
+  const say = useCallback(
+    (text: string) => {
+      setCaps((c) => [...c, { w: "h", text }]);
+      speakOut(text);
+    },
+    [speakOut]
+  );
+  const user = (text: string, audio?: string) => setCaps((c) => [...c, { w: "u", text, audio }]);
+  const playMine = (url: string) => {
+    audioRef.current?.pause();
+    stopSpeaking();
+    const a = new Audio(url);
+    audioRef.current = a;
+    void a.play().catch(() => showToast(t.micNo));
+  };
 
   const commitCases = (next: TrackedCase[]) => {
     const s = sortCases(next);
@@ -325,6 +407,7 @@ export default function HakkuDesk() {
   const reset = useCallback(() => {
     run.current++;
     stopSpeaking();
+    audioRef.current?.pause();
     docs.forEach((d) => d.url && URL.revokeObjectURL(d.url));
     setDocs([]);
     setMode(null);
@@ -442,10 +525,17 @@ export default function HakkuDesk() {
   };
 
   // ---------- one entry point ----------
-  const handle = (raw: string) => {
+  const handle = (raw: string, audio?: string) => {
     const text = raw.trim();
     if (!text || busy) return;
-    user(text);
+    user(text, audio);
+    // Answering a pay question with "they want me to sign a contract…" means a new topic.
+    if (mode === "complaint" && question && isContractQuestion(text) && !/\d/.test(text)) {
+      setAgent(null);
+      setQuestion(null);
+      startContract();
+      return;
+    }
     if (mode === "complaint" && question) {
       const opt = question.options?.find((o) => o.label.toLowerCase() === text.toLowerCase() || o.value.toLowerCase() === text.toLowerCase());
       const next = { ...answers, [question.key]: opt ? opt.value : text };
@@ -466,6 +556,10 @@ export default function HakkuDesk() {
         if (window.innerWidth > 900) setRepOpen(true);
         setTab("ev");
       }
+      return;
+    }
+    if (mode === null && !isContractQuestion(text) && !isMeaningful(text)) {
+      say(t.tellMore);
       return;
     }
     if (isContractQuestion(text)) {
@@ -506,6 +600,13 @@ export default function HakkuDesk() {
       window.setTimeout(() => document.getElementById("hkd-signed")?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
       return;
     }
+    if (c.act === "contract") {
+      user(c.label);
+      setAgent(null);
+      setQuestion(null);
+      startContract();
+      return;
+    }
     if (c.act === "new") {
       reset();
       return;
@@ -520,10 +621,13 @@ export default function HakkuDesk() {
   const chips: Chip[] = (() => {
     if (busy) return [];
     if (mode === "complaint" && question) {
-      return (question.options ?? []).map((o) => ({ label: o.label, value: o.value }));
+      const opts: Chip[] = (question.options ?? []).map((o) => ({ label: o.label, value: o.value }));
+      // If Hakku can't tell what kind of case this is, the contract check is one tap away too.
+      return question.key === "caseType" ? [{ label: t.checkContract, act: "contract" }, ...opts] : opts;
     }
     if (mode === "contract" && !contract) return [{ label: t.upload, act: "upload" }, { label: t.sample, act: "sample" }, { label: t.paste, act: "paste" }];
     if (mode === "contract" && contract) return [...(contract.report ? [{ label: t.signedChip, act: "signed" as const }] : []), { label: t.newChip, act: "new" }];
+    if (mode === "complaint" && agent && !agent.report) return [{ label: t.checkContract, act: "contract" }, { label: t.newChip, act: "new" }];
     if (mode === "complaint" && agent) return [{ label: t.newChip, act: "new" }];
     return t.chips0.map((x) => ({ label: x }));
   })();
@@ -573,29 +677,77 @@ export default function HakkuDesk() {
       }
       return;
     }
-    const lang = SPEECH.find((s) => s[0] === speechLang) ?? SPEECH[0];
-    if (ilmuMode === "live" && ilmuAsr && speechLang !== "ta") {
+    const lang = SPEECH.find((s) => s[0] === speechLang) ?? SPEECH.find((s) => s[0] === (L === "ms" ? "ms" : "en"))!;
+    // Hand a transcript over: shown in the box first; only sent if it says enough.
+    const useTranscript = (raw: string, audio?: string) => {
+      const text = raw.trim();
+      if (!text) return showToast(t.noSpeech);
+      if (!isMeaningful(text) && !(mode === "complaint" && question)) {
+        setInput(text);
+        return showToast(t.tooShort(text));
+      }
+      setInput("");
+      handle(text, audio);
+    };
+    if (asrLive && speechLang !== "ta") {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const mr = new MediaRecorder(stream);
         const chunks: Blob[] = [];
+        // Stop by itself after ~1.5 s of silence (or 60 s), so people can just talk.
+        let heardVoice = false;
+        const started = Date.now();
+        let lastVoice = started;
+        let ctx: AudioContext | null = null;
+        let timer = 0;
+        try {
+          ctx = new AudioContext();
+          const an = ctx.createAnalyser();
+          an.fftSize = 1024;
+          ctx.createMediaStreamSource(stream).connect(an);
+          const buf = new Uint8Array(an.fftSize);
+          timer = window.setInterval(() => {
+            an.getByteTimeDomainData(buf);
+            let sum = 0;
+            for (const v of buf) sum += ((v - 128) / 128) ** 2;
+            const now = Date.now();
+            if (Math.sqrt(sum / buf.length) > 0.02) {
+              heardVoice = true;
+              lastVoice = now;
+            }
+            setRecSecs(Math.floor((now - started) / 1000));
+            const quietTooLong = heardVoice && now - lastVoice > 1500;
+            const nobodySpoke = !heardVoice && now - started > 8000;
+            if ((quietTooLong || nobodySpoke || now - started > 60000) && mr.state === "recording") mr.stop();
+          }, 100);
+        } catch {
+          heardVoice = true; // no analyser: rely on the tap to stop
+        }
         mr.ondataavailable = (e) => {
           if (e.data.size) chunks.push(e.data);
         };
         mr.onstop = async () => {
+          window.clearInterval(timer);
+          void ctx?.close().catch(() => undefined);
           stream.getTracks().forEach((x) => x.stop());
           recorder.current = null;
           setListening(false);
+          // Always let ILMU decide: a quiet mic must not lose what someone said.
+          setTranscribing(true);
           try {
-            const audioBase64 = await blobToBase64(new Blob(chunks, { type: mr.mimeType || "audio/webm" }));
+            const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
+            const audioBase64 = await blobToBase64(blob);
             const out = await callIlmuAsr({ mode: "live", persona: "worker", audioBase64 });
-            if ((out as { executionMode: string }).executionMode === "live" && out.transcript) handle(out.transcript);
+            if ((out as { executionMode: string }).executionMode === "live") useTranscript(out.transcript ?? "", URL.createObjectURL(blob));
             else showToast(t.micNo);
           } catch {
             showToast(t.micNo);
+          } finally {
+            setTranscribing(false);
           }
         };
         recorder.current = mr;
+        setRecSecs(0);
         mr.start();
         setListening(true);
         go("listen", true);
@@ -618,10 +770,7 @@ export default function HakkuDesk() {
     rec.onend = () => {
       recog.current = null;
       setListening(false);
-      if (heard.trim()) {
-        setInput("");
-        handle(heard);
-      }
+      if (heard.trim()) useTranscript(heard);
     };
     recog.current = rec;
     setListening(true);
@@ -846,7 +995,10 @@ export default function HakkuDesk() {
           onClick={() => {
             const v = !voiceOn;
             setVoiceOn(v);
-            if (!v) stopSpeaking();
+            if (!v) {
+              stopSpeaking();
+              audioRef.current?.pause();
+            }
             try {
               localStorage.setItem("hakku-voice", v ? "on" : "off");
             } catch {
@@ -860,6 +1012,28 @@ export default function HakkuDesk() {
           </svg>
           <span>{t.voice}</span>
         </button>
+        <select
+          className="hkd-rate"
+          aria-label={t.speed}
+          title={t.speed}
+          value={rate}
+          onChange={(e) => {
+            const r = Number(e.target.value);
+            setRate(r);
+            if (audioRef.current) audioRef.current.playbackRate = r;
+            try {
+              localStorage.setItem("hakku-rate", String(r));
+            } catch {
+              /* ignore */
+            }
+          }}
+        >
+          {RATES.map((r) => (
+            <option key={r} value={r}>
+              {r}×
+            </option>
+          ))}
+        </select>
         <button className="tbtn" type="button" aria-pressed={repOpen} onClick={() => setRepOpen((v) => !v)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
             <path d="M6 3h9l4 4v14H6z" />
@@ -956,15 +1130,74 @@ export default function HakkuDesk() {
             </div>
             <div className="caps" aria-live="polite">
               {lastH && (
-                <button key={`h${lastHIdx}`} type="button" className="say" aria-expanded={sayOpen} onClick={() => setSayOpen((v) => !v)}>
+                <div key={`h${lastHIdx}`} className="say" aria-expanded={sayOpen}>
                   <b>Hakku</b>
-                  <span ref={sayRef}>{lastH.text}</span>
-                  {sayClamped && !sayOpen && <i className="more">{L === "ms" ? "Baca lagi ▾" : "More ▾"}</i>}
-                </button>
+                  <span ref={sayRef} className="saytxt" onClick={() => setSayOpen((v) => !v)}>
+                    {lastH.text}
+                  </span>
+                  <span className="sayact">
+                    {(sayClamped || sayOpen) && (
+                      <button type="button" className="sayless" onClick={() => setSayOpen((v) => !v)}>
+                        {sayOpen ? (L === "ms" ? "Tutup ▴" : "Less ▴") : L === "ms" ? "Baca lagi ▾" : "More ▾"}
+                      </button>
+                    )}
+                    <button type="button" className="replay" onClick={() => speakOut(lastH.text, true)}>
+                      🔊 {t.replay}
+                    </button>
+                  </span>
+                </div>
               )}
-              {lastU && (
-                <div key={`u${lastUIdx}`} className="heard" title={lastU.text}>
-                  <b>{t.you}</b> {lastU.text}
+              {(listening || transcribing) && (
+                <div className="heard rec" role="status">
+                  <b>🎙 {listening ? `0:${String(recSecs).padStart(2, "0")}` : "…"}</b> {listening ? t.recHint : t.transcribing}
+                </div>
+              )}
+              {lastU && !listening && !transcribing && (
+                <div key={`u${lastUIdx}`} className={`heard${lastU.audio ? " has-audio" : ""}${heardOpen ? " open" : ""}`}>
+                  {lastU.audio && (
+                    <button type="button" className="mine" aria-label={t.playMine} title={t.playMine} onClick={() => playMine(lastU.audio!)}>
+                      ▶
+                    </button>
+                  )}
+                  <span
+                    ref={heardRef}
+                    className="ht"
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={heardOpen}
+                    title={heardOpen ? "" : t.showAll}
+                    onClick={() => (heardClamped || heardOpen) && setHeardOpen((v) => !v)}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === " ") && (heardClamped || heardOpen)) {
+                        e.preventDefault();
+                        setHeardOpen((v) => !v);
+                      }
+                    }}
+                  >
+                    <b>{heardOpen ? t.heardFull : t.you}</b> {lastU.text}
+                  </span>
+                  {heardClamped && !heardOpen && (
+                    <button type="button" className="hmore" aria-label={t.showAll} onClick={() => setHeardOpen(true)}>
+                      ▾
+                    </button>
+                  )}
+                  {heardOpen && (
+                    <span className="hact">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInput(lastU.text);
+                          setHeardOpen(false);
+                          window.setTimeout(() => (document.querySelector('.hkd input[aria-label="Message"]') as HTMLInputElement | null)?.focus(), 50);
+                        }}
+                      >
+                        ✏️ {t.editMine}
+                      </button>
+                      <button type="button" onClick={() => setHeardOpen(false)}>
+                        ▴
+                      </button>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -994,7 +1227,7 @@ export default function HakkuDesk() {
               </button>
               <input type="text" autoComplete="off" aria-label="Message" placeholder={t.ph} value={input} onChange={(e) => setInput(e.target.value)} />
               <select className="hkd-sl" aria-label={t.speakIn} value={speechLang} onChange={(e) => setSpeechLang(e.target.value as SpeechLang)}>
-                {SPEECH.map(([id, name]) => (
+                {speechOptions.map(([id, name]) => (
                   <option key={id} value={id}>
                     {name}
                   </option>
@@ -1005,7 +1238,7 @@ export default function HakkuDesk() {
               </button>
             </div>
             <div className="micw">
-              <button className={`mic${listening ? " on" : " idle"}`} type="button" aria-pressed={listening} aria-label={t.speakIn} onClick={() => void listen()}>
+              <button className={`mic${listening ? " on" : " idle"}`} type="button" aria-pressed={listening} aria-label={t.speakIn} disabled={transcribing || busy} onClick={() => void listen()}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
                   <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
                   <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
