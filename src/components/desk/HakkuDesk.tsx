@@ -26,7 +26,7 @@ type Stage = "listen" | "ask" | "read" | "law" | "calc" | "write" | "confirm";
 type Mode = null | "contract" | "complaint";
 type Cap = { w: "h" | "u"; text: string; audio?: string };
 type Chip = { label: string; act?: "upload" | "sample" | "paste" | "signed" | "new" | "contract"; value?: string };
-type Doc = { id: number; name: string; size: number; kind: "contract" | "payslip" | "other"; url: string | null };
+type Doc = { id: number; name: string; size: number; kind: "contract" | "payslip" | "other"; url: string | null; file?: File; textContent?: string };
 type Pending = { kind: "gmail" | "copy" | "portal" | "lapor"; target: "hr" | "report" | "complaint" } | null;
 type SpeechLang = "auto" | "ms" | "en" | "zh" | "ta";
 
@@ -47,7 +47,7 @@ const T = {
   en: {
     steps: "Steps", tag: "Your work rights helper", voice: "Voice reply", report: "Report",
     sideH: "Case steps", casesH: "My cases", sideHint: "What Hakku is doing now.", newc: "New case", send: "Send",
-    ph: "Ask Hakku anything about your job…", you: "You", sign: "not a government agency", b3: "Please check",
+    ph: "Ask Hakku anything about your job…", you: "You", sign: "not a government agency", b3: "Please check", askQ: "Quick question…", writeH: "COMPLAINT DRAFT",
     st: { listen: "Listen", ask: "Ask", read: "Read document", law: "Check the law", calc: "Calculate", write: "Write it up", confirm: "Your check" } as Record<Stage, string>,
     pill: { listen: "Listening", ask: "Waiting for you", read: "Reading your document", law: "Checking the law", calc: "Calculating", write: "Writing", confirm: "Waiting for your check" } as Record<Stage, string>,
     greet: "Hi, I'm Hakku. Ask me anything about your job: a contract you're about to sign, your pay, overtime or leave. Talk or type, in any language.",
@@ -90,6 +90,9 @@ const T = {
     due: (n: number) => (n > 1 ? `Follow up in ${n} days` : n === 1 ? "Follow up tomorrow" : n === 0 ? "Follow up today" : `Follow-up ${-n} day${n === -1 ? "" : "s"} late`),
     paid: "Sorted", noReply: "No reply yet", resolved: "Resolved", next: "Next step", open: "Open",
     micNo: "I can't use the microphone here, so please type.", speakIn: "Speak in",
+    micDenied: "Microphone access is blocked. Please allow mic permission in your browser.",
+    micSwitched: "ILMU voice is unavailable right now — switched to browser voice. Tap the mic again to speak.",
+    addedDoc: (n: string) => `${n} added to Documents.`,
     autoLang: "Auto: BM · EN · 中文",
     recHint: "I'm listening. I'll send it when you stop talking, or tap the mic to finish.",
     transcribing: "Writing down what you said…",
@@ -102,7 +105,7 @@ const T = {
   ms: {
     steps: "Langkah", tag: "Pembantu hak pekerja anda", voice: "Balasan suara", report: "Laporan",
     sideH: "Langkah kes", casesH: "Kes saya", sideHint: "Apa yang Hakku sedang buat.", newc: "Kes baharu", send: "Hantar",
-    ph: "Tanya Hakku apa sahaja tentang kerja anda…", you: "Anda", sign: "bukan agensi kerajaan", b3: "Sila semak",
+    ph: "Tanya Hakku apa sahaja tentang kerja anda…", you: "Anda", sign: "bukan agensi kerajaan", b3: "Sila semak", askQ: "Soalan ringkas…", writeH: "LAPORAN ADUAN",
     st: { listen: "Dengar", ask: "Tanya", read: "Baca dokumen", law: "Semak undang-undang", calc: "Kira", write: "Tulis", confirm: "Semakan anda" } as Record<Stage, string>,
     pill: { listen: "Sedang mendengar", ask: "Menunggu anda", read: "Membaca dokumen anda", law: "Menyemak undang-undang", calc: "Mengira", write: "Menulis", confirm: "Menunggu semakan anda" } as Record<Stage, string>,
     greet: "Hai, saya Hakku. Tanya apa sahaja tentang kerja anda: kontrak yang hendak ditandatangani, gaji, kerja lebih masa atau cuti. Bercakap atau taip, dalam apa-apa bahasa.",
@@ -145,6 +148,9 @@ const T = {
     due: (n: number) => (n > 1 ? `Susulan dalam ${n} hari` : n === 1 ? "Susulan esok" : n === 0 ? "Susulan hari ini" : `Susulan lewat ${-n} hari`),
     paid: "Selesai", noReply: "Belum ada jawapan", resolved: "Selesai", next: "Langkah seterusnya", open: "Buka",
     micNo: "Mikrofon tidak boleh digunakan di sini, jadi sila taip.", speakIn: "Bercakap dalam",
+    micDenied: "Akses mikrofon disekat. Sila benarkan kebenaran mikrofon dalam pelayar anda.",
+    micSwitched: "Suara ILMU tidak dapat dihubungi — ditukar ke suara pelayar. Tekan mikrofon sekali lagi untuk bercakap.",
+    addedDoc: (n: string) => `${n} ditambah ke Dokumen.`,
     autoLang: "Auto: BM · EN · 中文",
     recHint: "Saya sedang mendengar. Saya hantar bila anda berhenti bercakap, atau tekan mikrofon untuk selesai.",
     transcribing: "Sedang menulis apa yang anda cakap…",
@@ -194,7 +200,10 @@ function compressImage(file: File): Promise<string> {
       URL.revokeObjectURL(url);
       resolve(c.toDataURL("image/jpeg", 0.85));
     };
-    img.onerror = () => reject(new Error("image"));
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("image"));
+    };
     img.src = url;
   });
 }
@@ -253,6 +262,7 @@ export default function HakkuDesk() {
   const [speechLang, setSpeechLang] = useState<SpeechLang>("en");
   const [ilmuAsr, setIlmuAsr] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [sayOpen, setSayOpen] = useState(false);
   const [heardOpen, setHeardOpen] = useState(false);
   const [heardClamped, setHeardClamped] = useState(false);
@@ -293,13 +303,28 @@ export default function HakkuDesk() {
     if (window.innerWidth <= 900) setSideOpen(false);
     callIlmuStatus()
       .then((s) => {
-        setLiveReady(s.credentialsConfigured && !s.staticExport);
-        setIlmuAsr(s.credentialsConfigured && !s.staticExport && typeof MediaRecorder !== "undefined");
+        const ready = s.credentialsConfigured && s.liveReachable && !s.staticExport;
+        setLiveReady(ready);
+        setIlmuAsr(ready && typeof MediaRecorder !== "undefined");
       })
       .catch(() => undefined);
     return () => {
       stopSpeaking();
       audioRef.current?.pause();
+      if (recorder.current && recorder.current.state !== "inactive") {
+        try {
+          recorder.current.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (recog.current) {
+        try {
+          recog.current.stop();
+        } catch {
+          /* ignore */
+        }
+      }
     };
   }, []);
   useEffect(() => {
@@ -322,8 +347,8 @@ export default function HakkuDesk() {
     const svg = svgRef.current;
     if (!svg) return;
     svg.querySelectorAll<SVGTextElement>("[data-t]").forEach((el) => {
-      const k = el.dataset.t as "sign" | "b3";
-      if (k === "sign" || k === "b3") el.textContent = t[k];
+      const k = el.dataset.t as "sign" | "b3" | "askQ" | "writeH";
+      if (k === "sign" || k === "b3" || k === "askQ" || k === "writeH") el.textContent = t[k];
     });
   }, [t]);
 
@@ -490,8 +515,10 @@ export default function HakkuDesk() {
     if (r.needsText) {
       go("ask");
       say(S().needText);
+      setRepOpen(true);
       setTab("ev");
       setBusy(false);
+      window.setTimeout(() => document.getElementById("hkd-paste")?.focus(), 300);
       return;
     }
     go("law", true);
@@ -684,8 +711,27 @@ export default function HakkuDesk() {
   })();
 
   // ---------- files ----------
+  const checkDoc = async (d: Doc) => {
+    if (busy) return;
+    if (d.textContent) {
+      user(`📎 ${d.name}`);
+      await checkContractNow({ text: d.textContent });
+      return;
+    }
+    if (d.file && d.file.type.startsWith("image/")) {
+      try {
+        const data = await compressImage(d.file);
+        user(`📎 ${d.name}`);
+        void checkContractNow({ imageBase64: data });
+      } catch {
+        say(S().needText);
+      }
+    }
+  };
+
   const addFiles = async (list: File[]) => {
     let firstImage: File | null = null;
+    let firstTextDoc: { name: string; text: string } | null = null;
     const added: Doc[] = [];
     for (const f of list) {
       if (f.size > 10 * 1048576) {
@@ -693,14 +739,40 @@ export default function HakkuDesk() {
         continue;
       }
       const isImg = f.type.startsWith("image/");
-      added.push({ id: Date.now() + added.length, name: f.name, size: f.size, kind: mode === "complaint" ? guessKind(f.name) : guessKind(f.name) === "payslip" ? "payslip" : "contract", url: isImg ? URL.createObjectURL(f) : null });
+      const isTxt = f.type === "text/plain" || /\.txt$/i.test(f.name);
+      let textContent: string | undefined;
+      if (isTxt) {
+        try {
+          textContent = (await f.text()).trim();
+        } catch {
+          textContent = undefined;
+        }
+        if (textContent && !firstTextDoc) firstTextDoc = { name: f.name, text: textContent };
+      }
+      added.push({
+        id: Date.now() + added.length,
+        name: f.name,
+        size: f.size,
+        kind: mode === "complaint" ? guessKind(f.name) : guessKind(f.name) === "payslip" ? "payslip" : "contract",
+        url: isImg ? URL.createObjectURL(f) : null,
+        file: f,
+        textContent,
+      });
       if (isImg && !firstImage) firstImage = f;
     }
     if (!added.length) return;
     setDocs((d) => [...d, ...added]);
     setRepOpen(true);
     setTab("ev");
-    if (mode === "complaint") return;
+    if (mode === "complaint") {
+      showToast(t.addedDoc(added[0].name));
+      return;
+    }
+    if (firstTextDoc) {
+      user(`📎 ${firstTextDoc.name}`);
+      void checkContractNow({ text: firstTextDoc.text });
+      return;
+    }
     if (!firstImage) {
       say(S().pdfNote);
       return;
@@ -717,7 +789,7 @@ export default function HakkuDesk() {
   // ---------- mic ----------
   const listen = async () => {
     if (recorder.current) {
-      recorder.current.stop();
+      if (recorder.current.state !== "inactive") recorder.current.stop();
       return;
     }
     if (recog.current) {
@@ -753,6 +825,7 @@ export default function HakkuDesk() {
         let timer = 0;
         try {
           ctx = new AudioContext();
+          void ctx.resume().catch(() => undefined);
           const an = ctx.createAnalyser();
           an.fftSize = 1024;
           ctx.createMediaStreamSource(stream).connect(an);
@@ -789,44 +862,88 @@ export default function HakkuDesk() {
             const blob = new Blob(chunks, { type: mr.mimeType || "audio/webm" });
             const audioBase64 = await blobToBase64(blob);
             const out = await callIlmuAsr({ mode: "live", persona: "worker", audioBase64 });
-            if ((out as { executionMode: string }).executionMode === "live") useTranscript(out.transcript ?? "", URL.createObjectURL(blob));
-            else showToast(t.micNo);
+            if ((out as { executionMode: string }).executionMode === "live") {
+              useTranscript(out.transcript ?? "", URL.createObjectURL(blob));
+            } else {
+              setIlmuAsr(false);
+              showToast(createRecognizer(lang[2]) ? t.micSwitched : t.micNo);
+            }
           } catch {
-            showToast(t.micNo);
+            setIlmuAsr(false);
+            showToast(createRecognizer(lang[2]) ? t.micSwitched : t.micNo);
           } finally {
             setTranscribing(false);
           }
         };
         recorder.current = mr;
         setRecSecs(0);
-        mr.start();
+        mr.start(250);
         setListening(true);
         go("listen", true);
         return;
-      } catch {
+      } catch (err) {
         recorder.current = null;
+        if (err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) {
+          showToast(t.micDenied);
+          return;
+        }
       }
     }
-    const rec = createRecognizer(lang[2]);
+    const rec = createRecognizer(lang[2], true);
     if (!rec) {
       showToast(t.micNo);
       return;
     }
     let heard = "";
-    rec.onresult = (e) => {
-      heard = e.results[0]?.[0]?.transcript ?? "";
-      setInput(heard);
+    let errored = false;
+    const started = Date.now();
+    let recTimer = 0;
+    const clearRecTimer = () => {
+      if (recTimer) {
+        window.clearInterval(recTimer);
+        recTimer = 0;
+      }
     };
-    rec.onerror = () => showToast(t.micNo);
+    rec.onresult = (e) => {
+      const parts: string[] = [];
+      for (let i = 0; i < e.results.length; i++) {
+        const piece = e.results[i]?.[0]?.transcript;
+        if (piece) parts.push(piece);
+      }
+      heard = parts.join(" ").trim();
+      if (heard) setInput(heard);
+    };
+    rec.onerror = (e) => {
+      errored = true;
+      clearRecTimer();
+      recog.current = null;
+      setListening(false);
+      const code = e?.error;
+      if (code === "aborted") return;
+      if (code === "no-speech") showToast(t.noSpeech);
+      else if (code === "not-allowed" || code === "service-not-allowed") showToast(t.micDenied);
+      else showToast(t.micNo);
+    };
     rec.onend = () => {
+      clearRecTimer();
       recog.current = null;
       setListening(false);
       if (heard.trim()) useTranscript(heard);
+      else if (!errored) showToast(t.noSpeech);
     };
     recog.current = rec;
+    setRecSecs(0);
+    recTimer = window.setInterval(() => setRecSecs(Math.floor((Date.now() - started) / 1000)), 1000);
     setListening(true);
     go("listen", true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      clearRecTimer();
+      recog.current = null;
+      setListening(false);
+      showToast(t.micNo);
+    }
   };
 
   // ---------- sending ----------
@@ -1318,24 +1435,30 @@ export default function HakkuDesk() {
           {tab === "ev" ? (
             <div className="pane">
               <div className="rbody">
-                <label className="drop">
+                <label
+                  htmlFor="hkd-file-input"
+                  className={`drop${dragOver ? " over" : ""}`}
+                  onDragEnter={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragOver(true);
+                  }}
+                  onDragLeave={() => setDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOver(false);
+                    void addFiles(Array.from(e.dataTransfer.files ?? []));
+                  }}
+                >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M7 18a5 5 0 0 1-.6-10A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9" />
                     <path d="M12 12v8M8.5 15.5L12 12l3.5 3.5" />
                   </svg>
                   <b>{t.dropH}</b>
                   <span>{t.dropS}</span>
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    multiple
-                    accept="image/*,.pdf"
-                    hidden
-                    onChange={(e) => {
-                      void addFiles(Array.from(e.target.files ?? []));
-                      e.target.value = "";
-                    }}
-                  />
                 </label>
                 <h3 className="sh">{t.pasteH}</h3>
                 <textarea id="hkd-paste" className="hkd-ta" rows={5} value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
@@ -1360,6 +1483,11 @@ export default function HakkuDesk() {
                           <br />
                           <small>{d.name}</small>
                         </span>
+                        {(d.textContent || (d.file && d.file.type.startsWith("image/"))) && (
+                          <button type="button" className="hkd-doc-btn" disabled={busy} onClick={() => void checkDoc(d)}>
+                            {t.readThis}
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -1375,6 +1503,19 @@ export default function HakkuDesk() {
           )}
         </aside>
       </div>
+
+      <input
+        id="hkd-file-input"
+        ref={fileRef}
+        type="file"
+        multiple
+        accept="image/*,.pdf,.txt,text/plain"
+        hidden
+        onChange={(e) => {
+          void addFiles(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
 
       <div className={`modal${pending ? " show" : ""}`} role="dialog" aria-modal="true" aria-labelledby="hkd-mt">
         <div className="dlg">

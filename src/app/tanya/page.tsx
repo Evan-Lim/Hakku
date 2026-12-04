@@ -332,10 +332,11 @@ export default function TanyaPage() {
   const [transcribing, setTranscribing] = useState(false);
   const [micError, setMicError] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
+  const recog = useRef<ReturnType<typeof createRecognizer>>(null);
   useEffect(() => {
     let alive = true;
     callIlmuStatus()
-      .then((st) => alive && setIlmuAsr(st.credentialsConfigured && !st.staticExport && typeof MediaRecorder !== "undefined"))
+      .then((st) => alive && setIlmuAsr(st.credentialsConfigured && st.liveReachable && !st.staticExport && typeof MediaRecorder !== "undefined"))
       .catch(() => undefined);
     return () => {
       alive = false;
@@ -351,7 +352,15 @@ export default function TanyaPage() {
     setMicError(false);
     setMicHint(false);
     if (recorder.current) {
-      recorder.current.stop();
+      if (recorder.current.state !== "inactive") recorder.current.stop();
+      return;
+    }
+    if (recog.current) {
+      try {
+        recog.current.stop();
+      } catch {
+        /* ignore */
+      }
       return;
     }
     if (ilmuMode === "live" && ilmuAsr && speechLang !== "ta") {
@@ -370,15 +379,19 @@ export default function TanyaPage() {
             const out = await callIlmuAsr({ mode: "live", persona: "worker", audioBase64 });
             // Only a real ILMU transcript counts; a demo answer would put words in the user's mouth.
             if ((out as { executionMode: string }).executionMode === "live" && out.transcript) addSpoken(out.transcript);
-            else setMicError(true);
+            else {
+              setIlmuAsr(false);
+              setMicError(true);
+            }
           } catch {
+            setIlmuAsr(false);
             setMicError(true);
           } finally {
             setTranscribing(false);
           }
         };
         recorder.current = mr;
-        mr.start();
+        mr.start(250);
         setListening(true);
         return;
       } catch {
@@ -391,13 +404,24 @@ export default function TanyaPage() {
       return;
     }
     rec.onresult = (e) => addSpoken(e.results[0]?.[0]?.transcript ?? "");
-    rec.onend = () => setListening(false);
+    rec.onend = () => {
+      recog.current = null;
+      setListening(false);
+    };
     rec.onerror = () => {
+      recog.current = null;
       setListening(false);
       setMicError(true);
     };
+    recog.current = rec;
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch {
+      recog.current = null;
+      setListening(false);
+      setMicError(true);
+    }
   };
   // Checked after mount so the server and browser render the same HTML first.
   const [canListen, setCanListen] = useState(false);

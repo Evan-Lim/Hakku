@@ -126,6 +126,18 @@ describe("runAgent", () => {
 
     expect(classifyCase("我老板欠我两个月薪水")).toBe("employee");
   });
+
+  it("part-time standalone total hours vs OT hours extraction", () => {
+    const pt = runAgent({ message: "im a partime, worked 40 hours, paid RM7/hr" }, NOW);
+    expect(pt.caseType).toBe("part_time");
+    expect(pt.facts.hourlyRateRm).toBe(7);
+    expect(pt.facts.hoursThisMonth).toBe(40);
+    expect(pt.questions.map((q) => q.key)).toEqual(["bossSetsShifts"]);
+
+    const otFacts = extractFacts("part time RM10/hr, 8 hours OT not paid", "part_time");
+    expect(otFacts.otHours).toBe(8);
+    expect(otFacts.hoursThisMonth).toBeUndefined();
+  });
 });
 
 describe("partTimeEngine", () => {

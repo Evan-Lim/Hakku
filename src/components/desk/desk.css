@@ -419,6 +419,9 @@
 .hkd .hkd-btn{margin-top:8px;width:100%;min-height:46px;border:0;border-radius:12px;background:var(--blue);color:#fff;font-weight:800;font-size:15px}
 .hkd .hkd-btn:disabled{opacity:.4}
 .hkd .hkd-docs{margin-top:14px}
+.hkd .hkd-docs li{gap:10px}
+.hkd .hkd-doc-btn{flex:none;margin-left:auto;min-height:32px;padding:0 10px;border-radius:999px;border:0;background:var(--sky);color:var(--blue);font:700 12px "Plus Jakarta Sans",sans-serif;cursor:pointer;white-space:nowrap}
+.hkd .hkd-doc-btn:disabled{opacity:.45;cursor:not-allowed}
 .hkd .hkd-thumb{flex:none;width:36px;height:46px;border-radius:6px;background:var(--sky) center/cover no-repeat}
 .hkd .case{cursor:default}
 .hkd .hkd-next{font-size:12px;margin:6px 0 0;background:var(--soft);border-radius:8px;padding:6px 8px}

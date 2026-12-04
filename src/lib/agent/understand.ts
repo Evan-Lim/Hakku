@@ -292,6 +292,15 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
       f.bossSetsShifts = true;
     }
     derivePartTimeHours(f);
+    if (f.hoursThisMonth === undefined && f.hoursPerDay === undefined) {
+      const tNoOt = t
+        .replace(new RegExp(`(?:${OT})[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "gi"), " ")
+        .replace(new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:of\\s)?(?:${OT})`, "gi"), " ");
+      const standalone = toNum(
+        new RegExp(`${NUM}\\s*(?:${HOURS})(?!\\s*(?:\\/\\s*(?:day|hari|d|week|wk|minggu)|${DAY}|${WEEK}))`, "i").exec(tNoOt)?.[1]
+      );
+      if (standalone !== undefined) f.hoursThisMonth = standalone;
+    }
     if (/(bos|boss|老板|majikan|manager|முதலாளி)[^.]{0,30}(set|tetap|atur|arrange|编|排|shift|syif|roster|போடு|ஷிப்ட்)/i.test(t) || /(shift|syif|roster|排班|编更|ஷிப்ட்)/i.test(t)) {
       f.bossSetsShifts = true;
     }

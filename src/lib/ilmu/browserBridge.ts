@@ -30,21 +30,24 @@ async function postApiOrNull<T>(url: string, body: unknown): Promise<T | null> {
 
 export async function callIlmuStatus(): Promise<{
   credentialsConfigured: boolean;
+  liveReachable: boolean;
   staticExport: boolean;
 }> {
   if (IS_STATIC_EXPORT) {
-    return { credentialsConfigured: false, staticExport: true };
+    return { credentialsConfigured: false, liveReachable: false, staticExport: true };
   }
   try {
     const res = await fetch("/api/ilmu/status");
-    if (!res.ok) return { credentialsConfigured: false, staticExport: false };
+    if (!res.ok) return { credentialsConfigured: false, liveReachable: false, staticExport: false };
     const data = await res.json();
+    const credentialsConfigured = Boolean(data?.credentialsConfigured);
     return {
-      credentialsConfigured: Boolean(data?.credentialsConfigured),
+      credentialsConfigured,
+      liveReachable: Boolean(data?.liveReachable ?? data?.credentialsConfigured),
       staticExport: false,
     };
   } catch {
-    return { credentialsConfigured: false, staticExport: false };
+    return { credentialsConfigured: false, liveReachable: false, staticExport: false };
   }
 }
 

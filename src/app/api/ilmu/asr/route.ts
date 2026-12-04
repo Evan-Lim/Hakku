@@ -33,22 +33,37 @@ export async function POST(req: NextRequest) {
       const client = getIlmuClient();
       if (client) {
         try {
+          const mimeMatch = /^data:(audio\/[^;,]+)/i.exec(audioBase64);
+          const rawMime = mimeMatch?.[1]?.toLowerCase() ?? "audio/webm";
+          const mimeType = rawMime.split(";")[0].trim();
+          const ext =
+            mimeType === "audio/mp4" || mimeType === "audio/x-m4a"
+              ? "m4a"
+              : mimeType === "audio/ogg"
+                ? "ogg"
+                : mimeType === "audio/wav" || mimeType === "audio/x-wav"
+                  ? "wav"
+                  : mimeType === "audio/mpeg"
+                    ? "mp3"
+                    : "webm";
           const cleanB64 = audioBase64.includes(",")
             ? audioBase64.split(",")[1]
             : audioBase64;
           const buffer = Buffer.from(cleanB64, "base64");
-          const file = new File([buffer], "voice-note.webm", { type: "audio/webm" });
-          // Malaysians mix languages in one sentence ("HR suruh saya sign contract"); tell the
-          // model so English words stay English. If ILMU rejects the hint, transcribe without it.
-          const transcription = await client.audio.transcriptions
-            .create({ model: ILMU_CONFIG.asrModel, file, prompt: ASR_HINT })
-            .catch(() => client.audio.transcriptions.create({ model: ILMU_CONFIG.asrModel, file }));
-          return NextResponse.json({
-            executionMode: "live",
-            modelUsed: ILMU_CONFIG.asrModel,
-            transcript: transcription.text,
-            detectedLanguages: ["BM", "EN", "中文", "Manglish"],
-          });
+          if (buffer.length > 0) {
+            const file = new File([buffer], `voice-note.${ext}`, { type: mimeType });
+            // Malaysians mix languages in one sentence ("HR suruh saya sign contract"); tell the
+            // model so English words stay English. If ILMU rejects the hint, transcribe without it.
+            const transcription = await client.audio.transcriptions
+              .create({ model: ILMU_CONFIG.asrModel, file, prompt: ASR_HINT })
+              .catch(() => client.audio.transcriptions.create({ model: ILMU_CONFIG.asrModel, file }));
+            return NextResponse.json({
+              executionMode: "live",
+              modelUsed: ILMU_CONFIG.asrModel,
+              transcript: transcription.text,
+              detectedLanguages: ["BM", "EN", "中文", "Manglish"],
+            });
+          }
         } catch (err) {
           console.warn("ILMU ASR fallback triggered:", err);
         }
