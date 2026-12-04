@@ -22,6 +22,30 @@ function walkTurns(inputs: string[], lang: StaffLang = "en") {
 }
 
 describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
+  it("recalculates the chat and both drafts when a worker corrects an already confirmed hourly rate", () => {
+    const initial = runStaffTurn({
+      lang: "en",
+      userInput: "æˆ‘åœ¨é›ªå…°èŽªåšå…¼èŒï¼Œæ—¶è–ªRM7.20ï¼Œæ€»å…±36å°æ—¶ã€‚è€æ¿å®‰æŽ’ç­æ¬¡ã€‚",
+    });
+    expect(initial.action).toBe("resolve");
+    expect(initial.report?.confirmedTotalRm).toBe(54.72);
+
+    const corrected = runStaffTurn({
+      lang: "en",
+      category: initial.category,
+      facts: initial.facts,
+      userInput: "Correction: my hourly rate is RM7.60, not RM7.20. The 36 hours are correct.",
+    });
+
+    expect(corrected.action).toBe("resolve");
+    expect(corrected.facts).toMatchObject({ hourlyRateRm: 7.6, hoursThisMonth: 36 });
+    expect(corrected.narration?.calcText).toContain("RM40.32");
+    expect(corrected.report?.confirmedTotalRm).toBe(40.32);
+    expect(corrected.report?.detailsParagraphs.join(" ")).toContain("RM40.32");
+    expect(corrected.report?.politeStep1Message).toContain("RM40.32");
+    expect(JSON.stringify({ narration: corrected.narration, report: corrected.report })).not.toContain("RM54.72");
+  });
+
   it("greets warmly and shows all 4 Hakku categories in EN & BM", () => {
     const en = getStaffGreeting("en");
     const ms = getStaffGreeting("ms");
@@ -46,7 +70,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     // 2..8) Walk exact Aina-style detailed flow: RM1,650 basic, Peninsular, Normal 1.5x, 16h, RM140 paid, LINDUNG RM15.40 opt-out
     const finalTurn = walkTurns([
       "no pay ot",
-      "1. Full-time Worker — unpaid OT / payslip",
+      "1. Full-time Worker â€” unpaid OT / payslip",
       "Peninsular Malaysia (Act 265)",
       "Basic RM1,650",
       "Normal Workday OT (1.5x)",
@@ -78,7 +102,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(sabah.report!.confirmedTotalRm).toBe(6300);
 
     const driverPrompt = walkTurns([
-      "1. Full-time Worker — unpaid OT / payslip",
+      "1. Full-time Worker â€” unpaid OT / payslip",
       "Peninsular Malaysia (Act 265)",
       "Basic RM4,500",
     ]);
@@ -86,7 +110,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(driverPrompt.quickChips.some((c) => c.includes("Manual worker"))).toBe(true);
 
     const driverDone = walkTurns([
-      "1. Full-time Worker — unpaid OT / payslip",
+      "1. Full-time Worker â€” unpaid OT / payslip",
       "Peninsular Malaysia (Act 265)",
       "Basic RM4,500",
       "Manual worker / Lorry driver / Factory",
@@ -117,7 +141,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
   it("Category 2 (Gig Rider): asks payout, suspension days, inquiry status & separates confirmed vs possible RM", () => {
     const res = walkTurns([
-      "2. Gig Rider — late payout or account suspension",
+      "2. Gig Rider â€” late payout or account suspension",
       "Both late payout & account suspended",
       "Payout RM640 unpaid",
       "12 days ago",
@@ -136,7 +160,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
   it("Category 3 (Freelancer): separates direct client (Order 93) vs platform (Act 872) and respects Net 30 before due date", () => {
     const overdue = walkTurns([
-      "3. Freelancer — unpaid client invoice or payment terms",
+      "3. Freelancer â€” unpaid client invoice or payment terms",
       "Directly by the client",
       "Invoice RM2,400",
       "No written term (7-day default)",
@@ -149,7 +173,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(overdue.report!.provisions.join(" ")).not.toContain("Act 872");
 
     const net30 = walkTurns([
-      "3. Freelancer — unpaid client invoice or payment terms",
+      "3. Freelancer â€” unpaid client invoice or payment terms",
       "Directly by the client",
       "Invoice RM1,500",
       "Net 30 agreement",
@@ -163,8 +187,8 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
   it("Category 4 (SME Owner): calculates Foreign Worker 2% EPF/PERKESO & 45-day overdue Shop Lease Stamp Duty + s.47A", () => {
     const payroll = walkTurns([
-      "4. SME / Business Owner — staff EPF/PERKESO or stamp duty",
-      "Staff Payroll — foreign worker 2% EPF & PERKESO",
+      "4. SME / Business Owner â€” staff EPF/PERKESO or stamp duty",
+      "Staff Payroll â€” foreign worker 2% EPF & PERKESO",
       "Foreign worker (2% EPF + Cat 1 PERKESO)",
       "Salary RM1,751",
     ]);
@@ -174,7 +198,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(payroll.report!.confirmedTotalRm).toBeCloseTo(111.4, 2);
 
     const lease = walkTurns([
-      "4. SME / Business Owner — staff EPF/PERKESO or stamp duty",
+      "4. SME / Business Owner â€” staff EPF/PERKESO or stamp duty",
       "Shop / Office Lease Stamp Duty",
       "Rent RM4,500",
       "2 years lease",
@@ -188,21 +212,21 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
   it("fixes all QA catches: BM report parity, Sabah/Sarawak citations, umbrella branching, Chinese opener, 0 on extraChecked & inputWarning", () => {
     // 1) Umbrella Gig Rider & SME starter chips ask sub-topic cleanly
-    const gigStart = runStaffTurn({ lang: "en", userInput: "2. Gig Rider — late payout or suspension" });
+    const gigStart = runStaffTurn({ lang: "en", userInput: "2. Gig Rider â€” late payout or suspension" });
     expect(gigStart.action).toBe("ask");
     expect(gigStart.quickChips.some((c) => c.includes("Both"))).toBe(true);
 
-    const smeStart = runStaffTurn({ lang: "ms", userInput: "4. Majikan PKS — KWSP/PERKESO atau duti setem" });
+    const smeStart = runStaffTurn({ lang: "ms", userInput: "4. Majikan PKS â€” KWSP/PERKESO atau duti setem" });
     expect(smeStart.action).toBe("ask");
     expect(smeStart.quickChips.some((c) => c.includes("Duti Setem"))).toBe(true);
 
-    const bmRentAsk = walkTurns(["4. Majikan PKS — KWSP/PERKESO atau duti setem", "Duti Setem Perjanjian Sewa Kedai / Pejabat"], "ms");
+    const bmRentAsk = walkTurns(["4. Majikan PKS â€” KWSP/PERKESO atau duti setem", "Duti Setem Perjanjian Sewa Kedai / Pejabat"], "ms");
     expect(bmRentAsk.quickChips.every((c) => c.startsWith("Sewa "))).toBe(true);
 
     // 1b) BM Gig Rider chip "Tiada bayaran (RM0)" preserves RM640 pending payout
     const bmGig = walkTurns(
       [
-        "2. Rider Gig — bayaran lewat / gantung akaun",
+        "2. Rider Gig â€” bayaran lewat / gantung akaun",
         "Kedua-dua bayaran lewat & akaun digantung",
         "Bayaran RM640 belum dibayar",
         "12",
@@ -221,7 +245,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     // 2) Chinese mixed SME opener resolves with split PERKESO & accurate payroll title
     const chineseSme = runStaffTurn({
       lang: "en",
-      userInput: "我是老板，我的外劳员工工资 RM1,751，我要算 EPF 2% 和 PERKESO",
+      userInput: "æˆ‘æ˜¯è€æ¿ï¼Œæˆ‘çš„å¤–åŠ³å‘˜å·¥å·¥èµ„ RM1,751ï¼Œæˆ‘è¦ç®— EPF 2% å’Œ PERKESO",
     });
     expect(chineseSme.category).toBe("sme");
     expect(chineseSme.action).toBe("resolve");
@@ -251,7 +275,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     const sarawakZero = walkTurns(
       [
         "Kerja hari cuti umum 8 jam tidak dibayar OT",
-        "1. Pekerja Sepenuh Masa — OT tak dibayar / slip gaji",
+        "1. Pekerja Sepenuh Masa â€” OT tak dibayar / slip gaji",
         "Sarawak / Kuching (Cap. 76)",
         "1700",
         "8",
@@ -267,7 +291,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // 5) Executive >RM4,000 early branch + inputWarning on non-numeric hours
     const warnStep = walkTurns([
-      "1. Full-time Worker — unpaid OT / payslip",
+      "1. Full-time Worker â€” unpaid OT / payslip",
       "Penang",
       "Basic RM4,800",
       "Office / Executive work",
@@ -278,7 +302,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(warnStep.inputWarning).toBeTruthy();
 
     const execDone = walkTurns([
-      "1. Full-time Worker — unpaid OT / payslip",
+      "1. Full-time Worker â€” unpaid OT / payslip",
       "Penang",
       "Basic RM4,800",
       "Office / Executive work",
@@ -335,7 +359,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     // 1) W4: Worker umbrella BM chip + "KWSP tidak dicarum majikan" never hijacks Worker -> SME
     const w4 = walkTurns(
       [
-        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "1. Pekerja â€” gaji, OT, atau kerja sambilan",
         "OT tak dibayar / Gaji Minimum / Potongan slip gaji",
         "Miri, Sarawak",
         "4600",
@@ -355,7 +379,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // 2) W5: Worker umbrella EN chip + RM7.20/hr no Role leak + "sunday" warning
     const w5Warn = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Unpaid OT / Minimum Wage / Payslip deductions",
       "Penang",
       "5200",
@@ -379,7 +403,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // 3) G2 & G3: Foodpanda 5d in-window non-complaint + Lalamove "Platform found no fault" -> confirmed RM640
     const g2 = walkTurns(
-      ["2. Rider Gig — bayaran lewat / gantung akaun", "Bayaran pendapatan lewat / hilang", "Foodpanda bayaran RM410", "5"],
+      ["2. Rider Gig â€” bayaran lewat / gantung akaun", "Bayaran pendapatan lewat / hilang", "Foodpanda bayaran RM410", "5"],
       "ms"
     );
     expect(g2.report!.hidePortalButton).toBe(true);
@@ -389,7 +413,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(g2.report!.provisions.join(" ")).not.toContain("Seksyen 14");
 
     const g3 = walkTurns([
-      "2. Gig Rider — late payout or suspension",
+      "2. Gig Rider â€” late payout or suspension",
       "Account suspended",
       "Lalamove suspended 14 days",
       "120",
@@ -404,7 +428,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // 4) F2 (>RM5k Civil Letter of Demand) & F4 (Upwork platform stays in freelancer)
     const f2 = walkTurns([
-      "3. Freelancer — unpaid client invoice",
+      "3. Freelancer â€” unpaid client invoice",
       "Directly by the client",
       "8500",
       "Net 14",
@@ -415,7 +439,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(f2.report!.detailsParagraphs[0]).toContain("Because I was hired");
 
     const f4 = walkTurns([
-      "3. Freelancer — unpaid client invoice",
+      "3. Freelancer â€” unpaid client invoice",
       "Through a gig platform (Grab/Fiverr/Upwork)",
       "Upwork RM1,250",
       "none",
@@ -428,12 +452,12 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // 5) S5 (>RM3,000 check doesn't poison salary) & S2 (local payroll asks citizenship cleanly without false RM warning)
     const s5Prompt = walkTurns([
-      "4. SME Owner — EPF/PERKESO or stamp duty",
+      "4. SME Owner â€” EPF/PERKESO or stamp duty",
       "Employment Contract Stamp Duty (>RM3,000 check)",
     ]);
     expect(s5Prompt.facts.stampMonthlyRm).toBeUndefined();
     const s5Done = walkTurns([
-      "4. SME Owner — EPF/PERKESO or stamp duty",
+      "4. SME Owner â€” EPF/PERKESO or stamp duty",
       "Employment Contract Stamp Duty (>RM3,000 check)",
       "2600",
       "10",
@@ -444,8 +468,8 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     const s2Loc = walkTurns(
       [
-        "4. Majikan PKS — KWSP/PERKESO atau duti setem",
-        "Gaji Staf — KWSP, PERKESO & SIP (tempatan atau asing)",
+        "4. Majikan PKS â€” KWSP/PERKESO atau duti setem",
+        "Gaji Staf â€” KWSP, PERKESO & SIP (tempatan atau asing)",
         "Warganegara Malaysia (<60)",
       ],
       "ms"
@@ -469,7 +493,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     // R2-W2: Sabah Cap. 67 part-time RM10/hr x 60h -> no RM8.72 lock-in, no RM10->hours misparse, RM78 conditional EPF on RM600
     const w2 = walkTurns(
       [
-        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "1. Pekerja â€” gaji, OT, atau kerja sambilan",
         "Kadar gaji sambilan bawah RM8.72 sejam",
         "Kota Kinabalu",
         "RM10 sejam",
@@ -490,7 +514,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     // R2-W4: "4.5 jam" never hijacks Worker -> SME; overpaid RM100 -> RM0 shortfall verification
     const w4 = walkTurns(
       [
-        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "1. Pekerja â€” gaji, OT, atau kerja sambilan",
         "OT tak dibayar / Gaji Minimum / Potongan slip gaji",
         "Kuantan",
         "2200.50",
@@ -517,7 +541,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R2-G1 & R2-G4: non-complaint Gig framing when RM0 confirmed/due; no RM0.00 Step-1 ask
     const g1 = walkTurns([
-      "2. Gig Rider — late payout or suspension",
+      "2. Gig Rider â€” late payout or suspension",
       "Account suspended",
       "AirAsia Ride suspended 3 days",
       "110",
@@ -529,7 +553,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     const g4 = walkTurns(
       [
-        "2. Rider Gig — bayaran lewat / gantung akaun",
+        "2. Rider Gig â€” bayaran lewat / gantung akaun",
         "Akaun digantung",
         "Grab digantung 6 hari",
         "80",
@@ -544,7 +568,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R2-G3: 4d RM290 payout (in-window) + 16d suspension -> no "release RM0.00" & mentions 290/4d
     const g3 = walkTurns([
-      "2. Gig Rider — late payout or suspension",
+      "2. Gig Rider â€” late payout or suspension",
       "Both late payout & account suspended",
       "inDrive payout RM290 unpaid",
       "4",
@@ -572,7 +596,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R2-F3 ("7-day default", no "Net 7") & R2-F5 (INV-992 in politeStep1Message)
     const f3 = walkTurns([
-      "3. Freelancer — unpaid client invoice",
+      "3. Freelancer â€” unpaid client invoice",
       "Through a gig platform (Grab/Fiverr/Upwork)",
       "Fiverr RM900",
       "none",
@@ -591,8 +615,8 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R2-S1 (mixed local & foreign cohorts) & R2-S2 (<RM1,700 minimum wage breach warning)
     const s1 = walkTurns([
-      "4. SME Owner — EPF/PERKESO or stamp duty",
-      "Staff Payroll — EPF, PERKESO & EIS (local or foreign)",
+      "4. SME Owner â€” EPF/PERKESO or stamp duty",
+      "Staff Payroll â€” EPF, PERKESO & EIS (local or foreign)",
       "Both local & foreign",
       "2500",
     ]);
@@ -602,8 +626,8 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     const s2 = walkTurns(
       [
-        "4. Majikan PKS — KWSP/PERKESO atau duti setem",
-        "Gaji Staf — KWSP, PERKESO & SIP (tempatan atau asing)",
+        "4. Majikan PKS â€” KWSP/PERKESO atau duti setem",
+        "Gaji Staf â€” KWSP, PERKESO & SIP (tempatan atau asing)",
         "Pekerja asing (KWSP 2% + PERKESO Kat 1)",
         "1500",
       ],
@@ -628,7 +652,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     // R3-W5: Alor Setar resolves peninsular, negative -1700 recovers cleanly on 1700 -> RM135.10
     const w5 = walkTurns(
       [
-        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "1. Pekerja â€” gaji, OT, atau kerja sambilan",
         "OT tak dibayar / Gaji Minimum / Potongan slip gaji",
         "Alor Setar",
         "-1700",
@@ -647,7 +671,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R3-W4: >RM4,000 manual role with RM200 allowance itemizes OT + allowance in politeStep1Message
     const w4 = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Unpaid OT / Minimum Wage / Payslip deductions",
       "Melaka",
       "4200",
@@ -674,7 +698,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R3-G3: dual cleared no_fault demands RM360 suspension pay + RM600 payout = RM960
     const g3 = walkTurns([
-      "2. Gig Rider — late payout or suspension",
+      "2. Gig Rider â€” late payout or suspension",
       "Both late payout & account suspended",
       "Grab payout RM600 unpaid",
       "12",
@@ -688,7 +712,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(g3.report!.politeStep1Message).toContain("RM960.00");
 
     // R3-F4 & R3-F5: Day 0 BM copy ("siap hari ini") & platform freelancer phrasing ("via Fiverr")
-    const f4 = walkTurns(["3. Freelancer — invois klien tertunggak", "Terus oleh klien", "4900", "Net 14", "0"], "ms");
+    const f4 = walkTurns(["3. Freelancer â€” invois klien tertunggak", "Terus oleh klien", "4900", "Net 14", "0"], "ms");
     expect(f4.report!.politeStep1Message).toContain("siap hari ini");
 
     const f5 = walkTurns(["My Fiverr invoice for RM1,600 under Net 14 terms was delivered 19 days ago and is still unpaid"]);
@@ -698,7 +722,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R3-S3: <=RM3,000 exempt contract >30d explains s.47A RM0 instead of stale 30d advice
     const s3 = walkTurns([
-      "4. SME Owner — EPF/PERKESO or stamp duty",
+      "4. SME Owner â€” EPF/PERKESO or stamp duty",
       "Employment Contract Stamp Duty (>RM3,000 check)",
       "3000",
       "50",
@@ -713,7 +737,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     // R4-W1: "akauntan" above RM4,000 maps to non-manual office -> RM0 statutory OT
     const w1 = walkTurns(
       [
-        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "1. Pekerja â€” gaji, OT, atau kerja sambilan",
         "OT tak dibayar / Gaji Minimum / Potongan slip gaji",
         "Kota Bharu",
         "4800",
@@ -730,7 +754,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     // R4-W2: umbrella choice does not assume termination when worker answers "Masih bekerja"
     const w2 = walkTurns(
       [
-        "1. Pekerja — gaji, OT, atau kerja sambilan",
+        "1. Pekerja â€” gaji, OT, atau kerja sambilan",
         "Gaji belum dibayar / Dibuang kerja tanpa notis",
         "Bintulu",
         "2100",
@@ -746,7 +770,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R4-W4: interactive "Fired without notice" asks tenure and computes 6 weeks for exact 2 years
     const w4AskTenure = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Unpaid salary / Fired without notice",
       "Taiping",
       "3000",
@@ -757,7 +781,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(w4AskTenure.quickChips.some((c) => c.includes("6w notice"))).toBe(true);
 
     const w4 = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Unpaid salary / Fired without notice",
       "Taiping",
       "3000",
@@ -772,7 +796,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R4-W3: Labuan Cap. 67 + KWSP Third Schedule rounding (RM348.80 -> RM47.00 ER EPF)
     const w3 = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Part-time hourly rate below RM8.72/hr",
       "Labuan",
       "RM8.72/hr",
@@ -793,7 +817,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R4-G2: Day 5 payout + RM65 penalty does not use Suspension subject or RM0.00 payout request
     const g2 = walkTurns([
-      "2. Gig Rider — late payout or suspension",
+      "2. Gig Rider â€” late payout or suspension",
       "Late / missing payout",
       "ShopeeFood payout RM240 unpaid and wrongful penalty RM65",
       "5",
@@ -806,7 +830,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
     // R4-F2 & R4-F4: >RM5,000 pre-due avoids Order 93; BM "klien langsung" resolves in 1 turn
     const f2 = walkTurns([
-      "3. Freelancer — unpaid client invoice",
+      "3. Freelancer â€” unpaid client invoice",
       "Directly by the client",
       "Apex Builders Sdn Bhd RM9,500",
       "Net 30",
@@ -827,7 +851,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
   it("handles event/one-off part-time workers smoothly without an unhelpful error when typing 'i work for an event'", () => {
     const evtAsk = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Part-time hourly rate below RM8.72/hr",
       "Peninsular Malaysia (Act 265)",
       "RM6/hr",
@@ -840,7 +864,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(evtAsk.quickChips).toContain("8 hours");
 
     const evtDone = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Part-time hourly rate below RM8.72/hr",
       "Peninsular Malaysia (Act 265)",
       "RM6/hr",
@@ -854,7 +878,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
 
   it("asks how many days were worked when a part-time user replies '10 hours per day' and notes >8h/day OT", () => {
     const askDays = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Part-time hourly rate below RM8.72/hr",
       "Peninsular Malaysia (Act 265)",
       "RM6/hr",
@@ -866,7 +890,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(askDays.quickChips).toContain("3 days");
 
     const done3Days = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Part-time hourly rate below RM8.72/hr",
       "Peninsular Malaysia (Act 265)",
       "RM6/hr",
@@ -881,7 +905,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(done3Days.report!.detailsParagraphs.join(" ")).toContain("beyond 8 hours/day");
 
     const oneTurnCombo = walkTurns([
-      "1. Worker — unpaid salary, OT, or part-time",
+      "1. Worker â€” unpaid salary, OT, or part-time",
       "Part-time hourly rate below RM8.72/hr",
       "Peninsular Malaysia (Act 265)",
       "RM6/hr",
@@ -942,16 +966,16 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(switched.inputWarning).toBeUndefined();
   });
 
-  it("handles 5 Chinese and 5 Manglish multi-role scenarios including '我老板' worker vs '我是老板' SME disambiguation", () => {
-    // CN-1: Worker says "我老板..." -> must classify as worker OT, NOT sme!
-    const cn1 = walkTurns(["我老板在吉隆坡没给加班费，底薪RM1800，平时加班10小时，一分没给，没有其他问题"]);
+  it("handles 5 Chinese and 5 Manglish multi-role scenarios including 'æˆ‘è€æ¿' worker vs 'æˆ‘æ˜¯è€æ¿' SME disambiguation", () => {
+    // CN-1: Worker says "æˆ‘è€æ¿..." -> must classify as worker OT, NOT sme!
+    const cn1 = walkTurns(["æˆ‘è€æ¿åœ¨å‰éš†å¡æ²¡ç»™åŠ ç­è´¹ï¼Œåº•è–ªRM1800ï¼Œå¹³æ—¶åŠ ç­10å°æ—¶ï¼Œä¸€åˆ†æ²¡ç»™ï¼Œæ²¡æœ‰å…¶ä»–é—®é¢˜"]);
     expect(cn1.category).toBe("worker");
     expect(cn1.subIssue).toBe("unpaid_ot_minwage");
     expect(cn1.action).toBe("resolve");
     expect(cn1.report!.confirmedTotalRm).toBeCloseTo(129.81, 2);
 
     // CN-2: Distressed Chinese worker in Kuching (Cap. 76, zero 60A)
-    const cn2 = walkTurns(["救命！我在古晋打工三年，底薪RM2500，老板拖欠两个月工资还突然炒鱿鱼没给通知"]);
+    const cn2 = walkTurns(["æ•‘å‘½ï¼æˆ‘åœ¨å¤æ™‹æ‰“å·¥ä¸‰å¹´ï¼Œåº•è–ªRM2500ï¼Œè€æ¿æ‹–æ¬ ä¸¤ä¸ªæœˆå·¥èµ„è¿˜çªç„¶ç‚’é±¿é±¼æ²¡ç»™é€šçŸ¥"]);
     expect(cn2.category).toBe("worker");
     expect(cn2.subIssue).toBe("unpaid_wages_termination");
     expect(cn2.facts.location).toBe("sarawak");
@@ -959,15 +983,15 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(cn2.report!.provisions.join(" ")).not.toContain("60A");
 
     // CN-3 & CN-4 & CN-5: Chinese Gig, Freelancer, SME
-    const cn3 = walkTurns(["Grab外卖封号15天，日均RM100，没给原因，一分没给"]);
+    const cn3 = walkTurns(["Grabå¤–å–å°å·15å¤©ï¼Œæ—¥å‡RM100ï¼Œæ²¡ç»™åŽŸå› ï¼Œä¸€åˆ†æ²¡ç»™"]);
     expect(cn3.category).toBe("gig_rider");
     expect(cn3.report!.conditionalTotalRm).toBe(750);
 
-    const cn4 = walkTurns(["我接私活给直接客户做设计，发票RM4200，账期14天，交稿20天了还没付钱"]);
+    const cn4 = walkTurns(["æˆ‘æŽ¥ç§æ´»ç»™ç›´æŽ¥å®¢æˆ·åšè®¾è®¡ï¼Œå‘ç¥¨RM4200ï¼Œè´¦æœŸ14å¤©ï¼Œäº¤ç¨¿20å¤©äº†è¿˜æ²¡ä»˜é’±"]);
     expect(cn4.category).toBe("freelancer");
     expect(cn4.report!.confirmedTotalRm).toBe(4200);
 
-    const cn5 = walkTurns(["我是老板，店租一个月RM3000，租约2年，签了45天怎么算印花税？"]);
+    const cn5 = walkTurns(["æˆ‘æ˜¯è€æ¿ï¼Œåº—ç§Ÿä¸€ä¸ªæœˆRM3000ï¼Œç§Ÿçº¦2å¹´ï¼Œç­¾äº†45å¤©æ€Žä¹ˆç®—å°èŠ±ç¨Žï¼Ÿ"]);
     expect(cn5.category).toBe("sme");
     expect(cn5.subIssue).toBe("sme_stamp_duty");
     expect(cn5.report!.confirmedTotalRm).toBe(492);
