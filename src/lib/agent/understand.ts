@@ -68,11 +68,11 @@ function money(text: string, keywords: string, gap = 24): number | undefined {
   return toNum((before ?? after)?.[1]);
 }
 
-export const OT = "\\bOT\\b|overtime|lebih masa|加班|கூடுதல் நேர";
-const HOURS = "jam|hours?|hrs?|h\\b|小时|小時|மணி";
-const DAYS = "hari|days?|天|日|நாள்";
-const UNIT_WORDS = "jam|hours?|hrs?|小时|小時|மணி|hari|days?|天|日|நாள்";
-const UNPAID = "unpaid|not paid|never paid|no pay|tak bayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|没给|沒給|没有给|没付|未付|கொடுக்கவில்லை|செலுத்தவில்லை";
+export const OT = "\\bOT\\b|overtime|lebih masa|加班|கூடுதல் நேர(?:\\s*வேலை|ம்)?";
+const HOURS = "jam|hours?|hrs?|h\\b|小时|小時|மணி(?:\\s*நேரம்)?";
+const DAYS = "hari|days?|天|日|நாட்கள்|நாள்";
+const UNIT_WORDS = "jam|hours?|hrs?|小时|小時|மணி|hari|days?|天|日|நாட்கள்|நாள்";
+const UNPAID = "unpaid|not paid|never paid|no pay|tak bayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|没给|沒給|没有给|没付|未付|拖欠|欠薪|未发|கொடுக்கவில்லை|செலுத்தவில்லை";
 const MONTHS_UNIT = "months?|mos?|bulan|个月|個月|மாதம்";
 const WORD_NUMS: Record<string, number> = {
   one: 1, satu: 1, sebulan: 1, 一: 1,
@@ -111,10 +111,11 @@ export function mentionsUnpaidSalary(text: string): boolean {
     if (HAS_OT_CLAUSE.test(c)) return false;
     return (
       /(?:salary|wages?|gaji)\b[^.]{0,36}\b(?:not paid|never paid|unpaid|hasn'?t been paid|haven'?t been paid|pending|delayed|overdue|withheld|missing|tak bayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|tertunggak)/i.test(c) ||
+      /\b(?:unpaid|pending|overdue|withheld|delayed)\s+(?:salary|wages?|gaji)\b/i.test(c) ||
       /(?:didn'?t|did not|hasn'?t|haven'?t|never|tak|tidak|belum)\s+(?:di)?bayar\s+(?:my\s+|me\s+|his\s+|her\s+)?(?:salary|wages?|gaji)/i.test(c) ||
-      /(?:didn'?t|did not|hasn'?t|haven'?t|never)\s+pay\s+(?:my\s+|me\s+)?(?:salary|wages?|for\s)/i.test(c) ||
+      /(?:didn'?t|did not|hasn'?t|haven'?t|never)\s+(?:pay|paid)\s+(?:my\s+|me\s+)?(?:salary|wages?|RM|for\s)/i.test(c) ||
       /(?:haven'?t|hasn'?t|not)\s+(?:been\s+)?paid\s+(?:for\s+)?(?:\d+|one|two|three|four|five|six|last)\s+months?/i.test(c) ||
-      /(?:bos|boss|majikan|employer|company|syarikat)\s+(?:tak|tidak|belum|didn'?t|did not|hasn'?t|haven'?t|never)\s+(?:pay|bayar|dibayar)/i.test(c) ||
+      /(?:bos|boss|majikan|employer|company|syarikat)\s+(?:tak|tidak|belum|didn'?t|did not|hasn'?t|haven'?t|never)\s+(?:pay|paid|bayar|dibayar)/i.test(c) ||
       /(?:owes?|owing|owed|tertunggak)\s+(?:me\s+)?(?:(?:\d+|one|two|three|four|five|six)\s+months?'?\s+)?(?:salary|wages?|gaji)/i.test(c)
     );
   });
@@ -208,20 +209,32 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
     f.unpaidSalaryMonths = extractUnpaidMonths(t);
     if (f.unpaidSalaryMonths === undefined && mentionsUnpaidSalary(t)) {
       const explicitRm = first(
-        toNum(new RegExp(`(?:owes?\\s+me|tertunggak|belum dibayar|not paid|didn'?t pay(?:\\s+me)?|欠我)\\s*(?:RM\\s?)${NUM}`, "i").exec(t)?.[1]),
+        toNum(new RegExp(`(?:owes?\\s+me|tertunggak|belum dibayar|not paid|didn'?t pay(?:\\s+me)?|hasn'?t paid(?:\\s+me)?|haven'?t paid(?:\\s+me)?|欠我)\\s*(?:RM\\s?)${NUM}`, "i").exec(t)?.[1]),
         toNum(new RegExp(`(?<![A-Za-z])RM\\s?${NUM}[^0-9.]{0,16}(?:${UNPAID}|tertunggak)`, "i").exec(t)?.[1])
       );
-      if (explicitRm !== undefined && explicitRm !== f.basicSalaryRm) f.unpaidSalaryRm = explicitRm;
+      if (explicitRm !== undefined) {
+        const explicitBasicMention = /\b(?:basic|gaji pokok|gaji asas)\b|底薪/i.test(t);
+        if (!explicitBasicMention && explicitRm === f.basicSalaryRm) {
+          delete f.basicSalaryRm;
+        }
+        if (explicitRm !== f.basicSalaryRm) {
+          f.unpaidSalaryRm = explicitRm;
+        }
+      }
     }
     const otHrs =
       new RegExp(`(?:${OT})[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1] ??
       new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:of\\s)?(?:${OT})`, "i").exec(t)?.[1];
     f.otHours = toNum(otHrs);
+    const hasOtMention = new RegExp(OT, "i").test(t);
     const PAID_WORDS = "dapat|dibayar|paid|got|only|cuma|bayar|gave|bagi|只拿|只给|只有|பெற்ற";
-    f.otPaidRm = first(
-      money(t, "for (?:the )?(?:OT|overtime)|OT pay|bayaran OT|加班费", 8),
-      toNum(new RegExp(`(?:${PAID_WORDS})${gapRe(14)}(?<![A-Za-z])RM\\s?${NUM}(?!\\s*(?:\\/|per\\s+(?:hr|hour|jam)\\b|sejam))`, "i").exec(t)?.[1])
-    );
+    if (hasOtMention) {
+      f.otPaidRm = first(
+        money(t, "for (?:the )?(?:OT|overtime)|OT pay|bayaran OT|加班费", 8),
+        toNum(new RegExp(`(?:${PAID_WORDS})${gapRe(14)}(?<![A-Za-z])RM\\s?${NUM}(?![0-9.,]|\\s*(?:\\/|per\\s+(?:hr|hour|jam)\\b|sejam))`, "i").exec(t)?.[1])
+      );
+      if (f.otPaidRm === undefined && f.otHours !== undefined && new RegExp(`(?:${OT})[^.]{0,40}(?:${UNPAID})|(?:${UNPAID})[^.]{0,30}(?:${OT})`, "i").test(t)) f.otPaidRm = 0;
+    }
     if (/(?:fired|dismissed|terminated|sacked|diberhentikan|buang kerja|kena pecat|被炒|炒鱿鱼|被辞退|被解雇)[^.]{0,40}(?:no notice|without notice|tanpa notis|today|immediately|serta-merta|无通知|没给通知)/i.test(t) || /(?:without notice|no notice|tanpa notis|无通知|没给通知)/i.test(t)) {
       f.firedWithoutNotice = true;
       const yrM = /(\d+(?:\.\d+)?)\s*(?:years?|yrs?|tahun|年)/i.exec(t) ?? (/\b(?:one year|a year|setahun)\b/i.test(t) ? ["1", "1"] : null);
@@ -262,21 +275,24 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
       new RegExp(`(?:${OT})[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1] ??
       new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:of\\s)?(?:${OT})`, "i").exec(t)?.[1];
     f.otHours = toNum(ptOtHrs);
+    const hasPtOtMention = new RegExp(OT, "i").test(t);
     const PAID_WORDS = "dapat|dibayar|paid|got|only|cuma|bayar|gave|bagi|只拿|只给|只有|பெற்ற";
-    f.otPaidRm = first(
-      money(t, "for (?:the )?(?:OT|overtime)|OT pay|bayaran OT|加班费", 8),
-      toNum(new RegExp(`(?:${PAID_WORDS})${gapRe(14)}(?<![A-Za-z])RM\\s?${NUM}(?!\\s*(?:\\/|per\\s+(?:hr|hour|jam)\\b|sejam))`, "i").exec(t)?.[1])
-    );
-    const statesNoOt =
-      /\b(?:no\s+pay\s+ot|no\s+ot|tiada\s+ot|tak\s*(?:de\s*|bayar\s*)?ot|without\s+ot)\b/i.test(t) ||
-      new RegExp(`(?:${OT})[^.]{0,36}(?:${UNPAID})|(?:${UNPAID})[^.]{0,36}(?:${OT})`, "i").test(t);
-    if (f.otPaidRm === undefined && statesNoOt) f.otPaidRm = 0;
+    if (hasPtOtMention) {
+      f.otPaidRm = first(
+        money(t, "for (?:the )?(?:OT|overtime)|OT pay|bayaran OT|加班费", 8),
+        toNum(new RegExp(`(?:${PAID_WORDS})${gapRe(14)}(?<![A-Za-z])RM\\s?${NUM}(?![0-9.,]|\\s*(?:\\/|per\\s+(?:hr|hour|jam)\\b|sejam))`, "i").exec(t)?.[1])
+      );
+      const statesNoOt =
+        /\b(?:no\s+pay\s+ot|no\s+ot|tiada\s+ot|tak\s*(?:de\s*|bayar\s*)?ot|without\s+ot)\b/i.test(t) ||
+        new RegExp(`(?:${OT})[^.]{0,36}(?:${UNPAID})|(?:${UNPAID})[^.]{0,36}(?:${OT})`, "i").test(t);
+      if (f.otPaidRm === undefined && statesNoOt) f.otPaidRm = 0;
+    }
     if (/\b(?:event|roadshow|booth|expo|exhibition|acara|festival|konsert|concert)\b|活动/i.test(t)) {
       f.partTimeScope = "event";
       f.bossSetsShifts = true;
     }
     derivePartTimeHours(f);
-    if (/(bos|boss|老板|majikan|manager)[^.]{0,30}(set|tetap|atur|arrange|编|排|shift|syif|roster)/i.test(t) || /(shift|syif|roster|排班|编更)/i.test(t)) {
+    if (/(bos|boss|老板|majikan|manager|முதலாளி)[^.]{0,30}(set|tetap|atur|arrange|编|排|shift|syif|roster|போடு|ஷிப்ட்)/i.test(t) || /(shift|syif|roster|排班|编更|ஷிப்ட்)/i.test(t)) {
       f.bossSetsShifts = true;
     }
     if (/freelanc/i.test(t)) f.calledFreelance = true;
@@ -290,16 +306,20 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
     if (penM) f.penaltyDeductionRm = toNum(penM[1]);
     f.suspensionDays =
       toNum(new RegExp(`(?:gantung|suspend|deactivat|停|இடைநிறுத்த)[^0-9]{0,24}${NUM}\\s*(?:${DAYS})`, "i").exec(t)?.[1]) ??
-      toNum(new RegExp(`${NUM}\\s*(?:${DAYS})[^.]{0,20}(?:gantung|suspend|停)`, "i").exec(t)?.[1]);
+      toNum(new RegExp(`${NUM}\\s*(?:${DAYS})[^.]{0,20}(?:gantung|suspend|停|இடைநிறுத்த)`, "i").exec(t)?.[1]);
     f.averageDailyEarningsRm =
       toNum(new RegExp(`(?<![A-Za-z])RM\\s?${NUM}\\s*(?:\\/\\s?(?:day|hari)|sehari|a day|per day|daily|每天|一天)`, "i").exec(t)?.[1]) ??
-      money(t, "purata|average|daily|每天|一天", 14);
+      money(t, "purata|average|daily|每天|一天|தினசரி", 16);
     const rawPending = first(
       money(t, "payout|bayaran|pendapatan|earnings|tertunggak|pending|stuck|sangkut|belum dapat|未付|还没给|没给|欠", 22),
       toNum(new RegExp(`(?<![A-Za-z])RM\\s?${NUM}[^0-9.]{0,20}(?:${UNPAID})`, "i").exec(t)?.[1]),
       toNum(new RegExp(`(?:hasn'?t paid|haven'?t paid|did not pay|didn'?t pay|owes? me|${UNPAID})[^0-9]{0,12}(?<![A-Za-z])RM\\s?${NUM}`, "i").exec(t)?.[1])
     );
-    if (rawPending !== undefined && (f.penaltyDeductionRm === undefined || rawPending !== f.penaltyDeductionRm)) {
+    if (
+      rawPending !== undefined &&
+      (f.penaltyDeductionRm === undefined || rawPending !== f.penaltyDeductionRm) &&
+      (f.averageDailyEarningsRm === undefined || rawPending !== f.averageDailyEarningsRm)
+    ) {
       f.pendingPayoutRm = rawPending;
     }
     f.daysSinceWorkCompleted = toNum(
@@ -326,7 +346,7 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
   }
 
   if (caseType === "sme") {
-    if (/(lease|tenancy|sewa|rent|租)/i.test(t)) {
+    if (/\b(?:lease|tenancy|sewa|rent)\b|租/i.test(t)) {
       f.stampInstrument = "tenancy_workspace";
       f.stampMonthlyRm = money(t, "rent|sewa|a month|per month|sebulan|monthly|租金|月租", 20);
       f.stampYears = toNum(/([0-9]{1,2})[- ]?(?:year|tahun|年)/i.exec(t)?.[1]);
@@ -392,7 +412,7 @@ export function missingFacts(caseType: AgentCaseType | null, facts: AgentFacts, 
   if (caseType === "gig_rider") {
     const suspended = facts.suspensionDays !== undefined || /(suspend|gantung|deactivat|停|இடைநிறுத்த|block|sekat)/i.test(text);
     const hasPenalty = facts.penaltyDeductionRm !== undefined || /(?:penalty|penalti|denda|potong(?:an)?|deduct\w*|fined|扣款|罚款)/i.test(text);
-    const payout = !hasPenalty && (facts.pendingPayoutRm !== undefined || /(payout|bayaran|earnings|pendapatan|hasn'?t paid|tak bayar|belum bayar|unpaid|没给|未付)/i.test(text));
+    const payout = !hasPenalty && (facts.pendingPayoutRm !== undefined || /(payout|bayaran|tertunggak|hasn'?t paid|tak bayar|belum bayar|unpaid|owes?\s+(?:me\s+)?RM|pending\s*(?:payout|earnings)|pendapatan\s*(?:tertunggak|belum)|没给|未付)/i.test(text));
     if (hasPenalty) req.push("penaltyDeductionRm");
     if (suspended || (!payout && !hasPenalty)) req.push("suspensionDays", "averageDailyEarningsRm");
     if (payout) req.push("pendingPayoutRm", "daysSinceWorkCompleted");
