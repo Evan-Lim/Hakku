@@ -13,9 +13,10 @@ import { useHakku } from "@/lib/store/HakkuContext";
 import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
 import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/lib/agent/contract";
 import { detectTalkLang, type TalkLang } from "@/lib/agent/language";
+import { classifyCase } from "@/lib/agent/understand";
 import { buildGmailComposeUrl, buildJtksmReportPack, isValidEmail, saveReportPack } from "@/lib/agent/handoff";
 import { createTrackedCase, daysUntilFollowUp, loadCases, nextStepIfNoReply, saveCases, sortCases, updateStatus, type TrackChannel, type TrackedCase } from "@/lib/agent/tracker";
-import type { AgentQuestion, AgentRequest, AgentResponse } from "@/lib/agent/types";
+import type { AgentCaseType, AgentQuestion, AgentRequest, AgentResponse } from "@/lib/agent/types";
 import { callIlmuAsr, callIlmuStatus, callIlmuTts } from "@/lib/ilmu/browserBridge";
 import { createRecognizer, speak, speechLangFor, stopSpeaking } from "@/components/agent/speech";
 import { SCENE_SVG } from "./scene";
@@ -518,7 +519,10 @@ export default function HakkuDesk() {
     setMode("complaint");
     setBusy(true);
     go("listen", true);
-    const [r] = await Promise.all([callHakkuAgent({ message: msg, answers: ans, mode: ilmuMode }), sleep(900)]);
+    const [r] = await Promise.all([
+      callHakkuAgent({ message: msg, answers: ans, caseTypeHint: ans?.caseType as AgentCaseType | undefined, mode: ilmuMode }),
+      sleep(900),
+    ]);
     if (!ok()) return;
     setAgent(r);
     setReportText(null);
@@ -572,6 +576,18 @@ export default function HakkuDesk() {
       return;
     }
     if (mode === "complaint" && question) {
+      if (question.key !== "caseType" && question.kind !== "yes_no" && !displayLabel) {
+        const correctedRole = classifyCase(text);
+        if (correctedRole && correctedRole !== agent?.caseType) {
+          const merged = `${message}. ${text}`;
+          const nextAnswers: AgentRequest["answers"] = { caseType: correctedRole };
+          setMessage(merged);
+          setAnswers(nextAnswers);
+          setQuestion(null);
+          void runAgentStep(merged, nextAnswers);
+          return;
+        }
+      }
       const opt = question.options?.find((o) => o.label.toLowerCase() === text.toLowerCase() || o.value.toLowerCase() === text.toLowerCase());
       const next = { ...answers, [question.key]: opt ? opt.value : text };
       setAnswers(next);

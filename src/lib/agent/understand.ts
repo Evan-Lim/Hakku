@@ -26,10 +26,10 @@ export function detectLanguage(text: string): AgentLanguage {
 
 const CASE_PATTERNS: [AgentCaseType, RegExp][] = [
   ["sme", /(my staff|staf saya|pekerja saya|payroll|i'?m the employer|i am the employer|saya majikan|\bsme owner\b|\bbusiness owner\b|\bhiring\b|my workers|my employees?|my shop|kedai saya|pemilik|i own|owner of|syarikat saya|my company|my foreign worker|pekerja asing saya|stamp duty|duti setem|e-duti setem|setem kontrak|stamp (?:the |my |a |an |our )?(?:lease|contract|tenancy|employment contract)|员工工资|外劳|我的员工|我是老板|聘请|印花税|ஊதியப் பட்டியல்|என் கடை)/i],
-  ["part_time", /(part[- ]?time|part[- ]?timer|sambilan|event crew|event helper|kerja event|casual worker|兼职|兼職|临时工|活动兼职|பகுதி நேர|per hour|an hour|sejam|时薪|一小时|\/\s?(hr|hour|jam)\b)/i],
+  ["part_time", /((?:part[- ]?t?ime(?:r)?|\bpt\s+(?:worker|staff|job|shift)\b)|sambilan|event crew|event helper|kerja event|casual worker|兼职|兼職|临时工|活动兼职|பகுதி நேர|per hour|an hour|sejam|时薪|一小时|\/\s?(?:hr|hour|jam)\b)/i],
   ["gig_rider", /(rider|grab|food ?panda|lalamove|shopee ?food|airasia ride|maxim|goget|in[- ]?drive|suspend|digantung|gantung|deactivat|delivery rider|food delivery|parcel delivery|penghantaran|骑手|外卖|停号|账号被停|被停|ரைடர்|டெலிவரி|இடைநிறுத்த)/i],
   ["freelancer", /(invoice|invois|client|klien|freelanc|project|projek|gig platform|platform gig|graphic design|designer|photograph|videograph|tutor|translat|copywrit|developer|commission(?:ed)? work|发票|客户|接案|விலைப்பட்டியல்|வாடிக்கையாளர்)/i],
-  ["employee", /(gaji|salary|payslip|slip|\bot\b|overtime|lebih masa|epf|kwsp|socso|perkeso|lindung|deduct|potong|工资|薪水|月薪|欠薪|加班|底薪|சம்பள|கூடுதல் நேர)/i],
+  ["employee", /(gaji|salary|payslip|slip|\bot\b|overtime|lebih masa|fired|dismissed|terminated|sacked|diberhentikan|buang kerja|kena pecat|without notice|no notice|tanpa notis|被炒|炒鱿鱼|被辞退|被解雇|epf|kwsp|socso|perkeso|lindung|deduct|potong|工资|薪水|月薪|欠薪|加班|底薪|சம்பள|கூடுதல் நேர)/i],
 ];
 
 export function classifyCase(text: string): AgentCaseType | null {
@@ -231,7 +231,7 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
     f.restDayHours = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:rest day|hari rehat|休息日)`, "i").exec(t)?.[1] ?? new RegExp(`(?:rest day|hari rehat|休息日)[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]);
     f.publicHolidayHours = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:public holiday|cuti umum|\\bPH\\b|公共假期)`, "i").exec(t)?.[1] ?? new RegExp(`(?:public holiday|cuti umum|\\bPH\\b|公共假期)[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]);
     if (/(driver|pemandu|lorry|lori|truck|manual|operator|kilang|factory|construction|binaan|labourer|buruh|司机|工厂)/i.test(t)) f.manualOrDriver = true;
-    if (/(never|not|tak|tidak|no)\s+(?:\w+\s){0,2}(?:deduct|potong|caruman|contribut)[^.]{0,15}(?:epf|kwsp)|(?:epf|kwsp)[^.]{0,20}(?:not|never|tak|tidak|no)\s+(?:\w+\s)?(?:deduct|paid|potong|dibayar|dicarum)/i.test(t)) f.epfNotDeducted = true;
+    if (/(never|not|tak|tidak|no)\s+(?:\w+\s){0,2}(?:deduct|potong|caruman|contribut)[^.]{0,15}(?:epf|kwsp)|(?:epf|kwsp)[^.]{0,20}(?:not|never|tak|tidak|no)\s+(?:\w+\s)?(?:deduct|paid|potong|dibayar|dicarum)|(?:no|tiada|takde|without)\s+(?:epf|kwsp)/i.test(t)) f.epfNotDeducted = true;
     if (/(lindung|skbbk)/i.test(t)) {
       f.optedOutLindung = /(opt(?:ed|s)?[- ]?out|tarik diri|menarik diri|keluar daripada|退出|விலகி)/i.test(t);
       f.lindungDeductedRm = money(t, "lindung(?: 24 jam)?|skbbk", 18);
@@ -311,7 +311,8 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
 
   if (caseType === "freelancer") {
     f.invoiceAmountRm = toNum(/(?<![A-Za-z])RM\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i.exec(t)?.[1]) ?? numAfter(t, "invoice|invois|发票|விலைப்பட்டியல்", 28);
-    f.daysSinceWorkCompleted = numBefore(t, DAYS);
+    f.daysSinceWorkCompleted =
+      toNum(new RegExp(`${NUM}\\s*(?:${DAYS})\\s*(?:lepas|ago|lalu|前)`, "i").exec(t)?.[1]) ?? numBefore(t, DAYS);
     const term = /(?:net|payment term|terms?|within|dalam tempoh|bayar dalam|due in|付款期)\s*(?:of\s)?([0-9]{1,3})\s*(?:days?|hari|天)?/i.exec(t) ?? /\bnet\s?([0-9]{1,3})\b/i.exec(t);
     const noTerm = /\b(?:no|without|tiada|takde|tak ada|belum|didn'?t agree)\s+(?:agreed\s+)?(?:payment\s+terms?|due\s+date|tempoh\s+bayaran)/i.test(t);
     if (!noTerm && /(net\s?\d+|payment term|tarikh bayar|due date|due in|付款期|agreed (?:to pay|payment)|pay within|bayar dalam)/i.test(t)) {
