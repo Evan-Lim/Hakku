@@ -41,6 +41,9 @@ const letters = "abcdefghij";
 export function citationMs(c: string) {
   return c
     .replace(/Employment Act 1955/g, "Akta Kerja 1955")
+    .replace(/Sabah Labour Ordinance \(Cap\. 67\)/g, "Ordinan Buruh (Sabah Bab 67)")
+    .replace(/Sarawak Labour Ordinance \(Cap\. 76\)/g, "Ordinan Buruh (Sarawak Bab 76)")
+    .replace(/Employment \(Part-Time Employees\) Regulations 2010/g, "Peraturan-Peraturan Kerja (Pekerja Separa Masa) 2010")
     .replace(/Minimum Wages Order \(2025\/2026\)|Minimum Wages Order/g, "Perintah Gaji Minimum 2024, P.U.(A) 376/2024")
     .replace(/EPF Act 1991/g, "Akta KWSP 1991")
     .replace(/SOCSO Act 1969 & EIS Act 2017/g, "Akta Keselamatan Sosial Pekerja 1969 & Akta Sistem Insurans Pekerjaan 2017")

@@ -21,7 +21,7 @@ const agentSchema = z.object({
 });
 
 const EXTRACT_PROMPT = `You extract facts from a Malaysian worker's or business owner's message (any language: Malay, English, Chinese, Tamil, Manglish).
-Return ONLY JSON: {"caseType": one of ${CASE_TYPES.join("|")} or null, "facts": {basicSalaryRm, fixedAllowanceRm, otHours, otPaidRm, optedOutLindung, hourlyRateRm, hoursThisMonth, bossSetsShifts, suspensionDays, averageDailyEarningsRm, pendingPayoutRm, daysSinceWorkCompleted, invoiceAmountRm, hasPaymentTerm, counterpartyName}}.
+Return ONLY JSON: {"caseType": one of ${CASE_TYPES.join("|")} or null, "facts": {basicSalaryRm, fixedAllowanceRm, unpaidSalaryMonths, unpaidSalaryRm, firedWithoutNotice, yearsOfService, penaltyDeductionRm, smeWorkerSalaryRm, smeForeignWorker, otHours, otPaidRm, optedOutLindung, hourlyRateRm, hoursThisMonth, hoursPerDay, daysWorked, partTimeScope, jurisdiction, bossSetsShifts, suspensionDays, averageDailyEarningsRm, pendingPayoutRm, daysSinceWorkCompleted, invoiceAmountRm, hasPaymentTerm, counterpartyName}}.
 Only include a number if the user literally wrote it. Never compute, estimate or convert amounts. Omit unknown keys.`;
 
 const POLISH_PROMPT = `Anda penyunting surat rasmi kerajaan Malaysia. Perbaiki bahasa surat aduan ini supaya menggunakan Bahasa Melayu rasmi yang betul dan sopan.
@@ -55,7 +55,11 @@ export async function POST(req: NextRequest) {
     const raw = extraction.choices[0]?.message?.content ?? "{}";
     const json = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1) || "{}") as { caseType?: AgentCaseType | null; facts?: AgentFacts };
     const llmFacts = guardFactsAgainstText(json.facts ?? {}, data.message);
-    const caseTypeHint = data.caseTypeHint ?? (CASE_TYPES.includes(json.caseType as AgentCaseType) ? (json.caseType as AgentCaseType) : classifyCase(data.message) ?? undefined);
+    // Deterministic keyword classification stays authoritative over LLM guess so "part time" never flips to full-time "employee".
+    const caseTypeHint =
+      data.caseTypeHint ??
+      classifyCase(data.message) ??
+      (CASE_TYPES.includes(json.caseType as AgentCaseType) ? (json.caseType as AgentCaseType) : undefined);
 
     // Facts from ILMU fill gaps; explicit answers from the UI always win.
     const answers = { ...Object.fromEntries(Object.entries(llmFacts).map(([k, v]) => [k, v as string | number | boolean])), ...(data.answers ?? {}) };

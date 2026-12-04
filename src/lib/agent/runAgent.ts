@@ -12,7 +12,7 @@
 import { STATUTORY_CONSTANTS_2026 } from "@/data/statutory-2026/rules";
 import { auditEmployeePayroll } from "@/lib/engines/payrollEngine";
 import { auditGigCase } from "@/lib/engines/gigEngine";
-import { auditPartTimePay } from "@/lib/engines/partTimeEngine";
+import { auditPartTimePay, MIN_HOURLY_WAGE_2026_RM } from "@/lib/engines/partTimeEngine";
 import { calculateStampDuty2026 } from "@/lib/engines/stampDutyEngine";
 import type { GigCaseInput, PayrollEmployeeInput } from "@/lib/engines/types";
 import type { AgentCaseType, AgentFacts, AgentFinding, AgentLanguage, AgentRequest, AgentResponse, AgentStep, PortalId } from "./types";
@@ -38,51 +38,105 @@ function steps(stage: "clarify" | "handoff"): AgentStep[] {
   return ids.map((id) => ({ id, status: id === "handoff" ? "needs_input" : "done" }));
 }
 
+function labourOrdinanceName(j?: AgentFacts["jurisdiction"], bm = false): string {
+  if (j === "sabah") return bm ? "Ordinan Buruh (Sabah Bab 67)" : "Sabah Labour Ordinance (Cap. 67)";
+  if (j === "sarawak") return bm ? "Ordinan Buruh (Sarawak Bab 76)" : "Sarawak Labour Ordinance (Cap. 76)";
+  return bm ? "Akta Kerja 1955" : "Employment Act 1955 (Act 265)";
+}
+
 function employeeFindings(f: AgentFacts): AgentFinding[] {
-  const otCovered = (f.basicSalaryRm ?? 0) <= STATUTORY_CONSTANTS_2026.ea1955OtWageCeilingRm || f.manualOrDriver === true;
-  const base: PayrollEmployeeInput = {
-    id: "agent", name: "Pengadu", citizenship: "citizen", ageGroup: "under_60",
-    basicSalaryRm: f.basicSalaryRm ?? 0, fixedAllowanceRm: f.fixedAllowanceRm ?? 0, commissionOrBonusRm: 0,
-    // Rest-day and public-holiday hours are paid by the day under s.60(3) and s.60D(3), not at 1.5×,
-    // so they're never folded into the normal-day OT figure.
-    normalDailyHours: 8, normalOtHours: f.otHours ?? 0, restDayHours: 0, publicHolidayHours: 0,
-    lindung24JamOptOut: f.optedOutLindung ?? false,
-  };
-  // Pass 1: what the law expects. Pass 2: compare against what the user says was paid;
-  // anything the user didn't mention is assumed correct so we never invent a shortfall.
-  const expected = auditEmployeePayroll(base).expected;
-  const lindungIfEnrolled = auditEmployeePayroll({ ...base, lindung24JamOptOut: false }).expected.lindung24JamEmployeeRm;
-  const declared = {
-    basicPaidRm: base.basicSalaryRm, allowancePaidRm: base.fixedAllowanceRm,
-    otPaidRm: f.otPaidRm ?? expected.otPayRm,
-    epfEmployeeDeductedRm: expected.epfEmployeeRm, epfEmployerContributedRm: expected.epfEmployerRm,
-    socsoEmployeeDeductedRm: expected.socsoEmployeeRm, socsoEmployerContributedRm: expected.socsoEmployerRm,
-    eisEmployeeDeductedRm: expected.eisEmployeeRm, eisEmployerContributedRm: expected.eisEmployerRm,
-    lindung24JamDeductedRm: f.optedOutLindung ? f.lindungDeductedRm ?? lindungIfEnrolled : expected.lindung24JamEmployeeRm,
-    netPaidRm: expected.netPayRm,
-  };
-  const audit = auditEmployeePayroll({ ...base, declaredPayslip: declared });
-  const POTENTIAL = new Set(["MIN_WAGE_BELOW_1700", "LINDUNG_24JAM_MISMATCH"]);
-  const out: AgentFinding[] = audit.findings
-    .filter((x) => x.severity !== "pass" && x.varianceRm > 0)
-    .map((x) => {
+  const out: AgentFinding[] = [];
+  const ordEn = labourOrdinanceName(f.jurisdiction, false);
+  const ordMs = labourOrdinanceName(f.jurisdiction, true);
+  if ((f.unpaidSalaryMonths ?? 0) > 0 && (f.basicSalaryRm ?? 0) > 0) {
+    const months = f.unpaidSalaryMonths!;
+    const monthly = (f.basicSalaryRm ?? 0) + (f.fixedAllowanceRm ?? 0);
+    const owed = round2(monthly * months);
+    const sec = f.jurisdiction === "sabah" ? "s.108" : f.jurisdiction === "sarawak" ? "s.109" : "s.19";
+    out.push({
+      level: "verified",
+      titleMs: `Gaji tidak dibayar (${months} bulan)`,
+      titleEn: `Unpaid salary (${months} ${months === 1 ? "month" : "months"})`,
+      amountRm: owed,
+      workingMs: `Gaji bulanan anda ialah ${rmText(monthly)} dan belum dibayar bagi ${months} bulan (${rmText(monthly)} × ${months} = ${rmText(owed)}). Di bawah ${sec} ${ordMs}, gaji mesti dibayar tidak lewat daripada hari ke-7 selepas tempoh gaji berakhir.`,
+      workingEn: `Your monthly pay is ${rmText(monthly)} and ${months} ${months === 1 ? "month has" : "months have"} not been paid (${rmText(monthly)} × ${months} = ${rmText(owed)}). Under ${sec} of the ${ordEn}, wages must be paid within 7 days after the wage period ends.`,
+      citation: `${ordEn}, ${sec}`,
+    });
+  } else if ((f.unpaidSalaryRm ?? 0) > 0) {
+    const owed = round2(f.unpaidSalaryRm!);
+    const sec = f.jurisdiction === "sabah" ? "s.108" : f.jurisdiction === "sarawak" ? "s.109" : "s.19";
+    out.push({
+      level: "verified",
+      titleMs: "Gaji tidak dibayar",
+      titleEn: "Unpaid salary",
+      amountRm: owed,
+      workingMs: `Anda menyatakan majikan belum membayar gaji berjumlah ${rmText(owed)}. Di bawah ${sec} ${ordMs}, gaji mesti dibayar tidak lewat daripada hari ke-7 selepas tempoh gaji berakhir.`,
+      workingEn: `You reported unpaid wages of ${rmText(owed)}. Under ${sec} of the ${ordEn}, wages must be paid within 7 days after the wage period ends.`,
+      citation: `${ordEn}, ${sec}`,
+    });
+  }
+
+  if ((f.firedWithoutNotice) && (f.basicSalaryRm ?? 0) > 0) {
+    const yrs = f.yearsOfService ?? 0;
+    const weeks = yrs >= 5 ? 8 : yrs >= 2 ? 6 : 4;
+    const monthly = (f.basicSalaryRm ?? 0) + (f.fixedAllowanceRm ?? 0);
+    const noticePay = round2(((monthly * 12) / 52) * weeks);
+    const sec = f.jurisdiction === "sabah" ? "s.10" : f.jurisdiction === "sarawak" ? "s.11" : "s.12";
+    out.push({
+      level: "verified",
+      titleMs: `Ganti notis pemberhentian tanpa notis (${weeks} minggu)`,
+      titleEn: `Termination notice pay in lieu (${weeks} weeks)`,
+      amountRm: noticePay,
+      workingMs: `Dengan tempoh perkhidmatan ${yrs} tahun, tempoh notis statutori ialah ${weeks} minggu (${rmText(monthly)} × 12 ÷ 52 × ${weeks} minggu = ${rmText(noticePay)}) di bawah ${sec} ${ordMs}.`,
+      workingEn: `With ${yrs} years of service, the statutory notice period is ${weeks} weeks (${rmText(monthly)} × 12 ÷ 52 × ${weeks} weeks = ${rmText(noticePay)}) under ${sec} of the ${ordEn}.`,
+      citation: `${ordEn}, ${sec}`,
+    });
+  }
+  if ((f.basicSalaryRm ?? 0) > 0) {
+    const otCovered = (f.basicSalaryRm ?? 0) <= STATUTORY_CONSTANTS_2026.ea1955OtWageCeilingRm || f.manualOrDriver === true;
+    const base: PayrollEmployeeInput = {
+      id: "agent", name: "Pengadu", citizenship: "citizen", ageGroup: "under_60",
+      basicSalaryRm: f.basicSalaryRm ?? 0, fixedAllowanceRm: f.fixedAllowanceRm ?? 0, commissionOrBonusRm: 0,
+      // Rest-day and public-holiday hours are paid by the day under s.60(3) and s.60D(3), not at 1.5×,
+      // so they're never folded into the normal-day OT figure.
+      normalDailyHours: 8, normalOtHours: f.otHours ?? 0, restDayHours: 0, publicHolidayHours: 0,
+      lindung24JamOptOut: f.optedOutLindung ?? false,
+    };
+    // Pass 1: what the law expects. Pass 2: compare against what the user says was paid;
+    // anything the user didn't mention is assumed correct so we never invent a shortfall.
+    const expected = auditEmployeePayroll(base).expected;
+    const lindungIfEnrolled = auditEmployeePayroll({ ...base, lindung24JamOptOut: false }).expected.lindung24JamEmployeeRm;
+    const declared = {
+      basicPaidRm: base.basicSalaryRm, allowancePaidRm: base.fixedAllowanceRm,
+      otPaidRm: f.otPaidRm ?? expected.otPayRm,
+      epfEmployeeDeductedRm: expected.epfEmployeeRm, epfEmployerContributedRm: expected.epfEmployerRm,
+      socsoEmployeeDeductedRm: expected.socsoEmployeeRm, socsoEmployerContributedRm: expected.socsoEmployerRm,
+      eisEmployeeDeductedRm: expected.eisEmployeeRm, eisEmployerContributedRm: expected.eisEmployerRm,
+      lindung24JamDeductedRm: f.optedOutLindung ? f.lindungDeductedRm ?? lindungIfEnrolled : expected.lindung24JamEmployeeRm,
+      netPaidRm: expected.netPayRm,
+    };
+    const audit = auditEmployeePayroll({ ...base, declaredPayslip: declared });
+    const POTENTIAL = new Set(["MIN_WAGE_BELOW_1700", "LINDUNG_24JAM_MISMATCH"]);
+    for (const x of audit.findings.filter((item) => item.severity !== "pass" && item.varianceRm > 0)) {
       const isOt = x.code === "OT_VARIANCE";
       if (isOt && !otCovered) {
-        return {
+        out.push({
           level: "conditional" as const,
           titleMs: "Kerja lebih masa: semak sama ada Akta Kerja terpakai", titleEn: "Overtime: check whether the Employment Act applies",
           amountRm: round2(x.varianceRm),
           workingMs: `Gaji pokok anda ${rmText(f.basicSalaryRm ?? 0)} melebihi RM4,000. Kadar OT statutori hanya terpakai di atas RM4,000 jika anda pekerja manual atau pemandu (Jadual Pertama, perenggan 2). Jika tidak, kadar OT ikut kontrak anda. Kiraan statutori ialah ${rmText(x.varianceRm)} lebih daripada yang dibayar.`,
           workingEn: `Your basic pay of ${rmText(f.basicSalaryRm ?? 0)} is above RM4,000. The statutory OT rate only applies above RM4,000 if you do manual work or drive (First Schedule, para 2). Otherwise your contract sets the OT rate. The statutory figure would be ${rmText(x.varianceRm)} more than you were paid.`,
-          citation: "Employment Act 1955 (Act 265), First Schedule para 2 & s.60A",
-        };
+          citation: `${ordEn}, First Schedule para 2 & s.60A`,
+        });
+      } else {
+        out.push({
+          level: POTENTIAL.has(x.code) ? ("potential" as const) : ("verified" as const),
+          titleMs: x.titleBm, titleEn: x.titleEn, amountRm: round2(x.varianceRm),
+          workingMs: x.detailBm, workingEn: x.detailEn, citation: `${x.citation.act}, ${x.citation.section}`,
+        });
       }
-      return {
-        level: POTENTIAL.has(x.code) ? ("potential" as const) : ("verified" as const),
-        titleMs: x.titleBm, titleEn: x.titleEn, amountRm: round2(x.varianceRm),
-        workingMs: x.detailBm, workingEn: x.detailEn, citation: `${x.citation.act}, ${x.citation.section}`,
-      };
-    });
+    }
+  }
   if ((f.restDayHours ?? 0) > 0 || (f.publicHolidayHours ?? 0) > 0) {
     out.push({
       level: "conditional", titleMs: "Kerja pada hari rehat / cuti umum", titleEn: "Rest-day and public-holiday work", amountRm: 0,
@@ -108,12 +162,39 @@ function employeeFindings(f: AgentFacts): AgentFinding[] {
 function partTimeFindings(f: AgentFacts): AgentFinding[] {
   const r = auditPartTimePay({ hourlyRateRm: f.hourlyRateRm ?? 0, hoursThisMonth: f.hoursThisMonth ?? 0, bossSetsShifts: f.bossSetsShifts ?? false, epfDeducted: false });
   const out: AgentFinding[] = [];
-  if (r.isBelowMinimum) out.push({
+  const ordEn = labourOrdinanceName(f.jurisdiction, false);
+  const ordMs = labourOrdinanceName(f.jurisdiction, true);
+  if ((f.hoursThisMonth ?? 0) > 0 && r.isBelowMinimum) out.push({
     level: "verified", titleMs: "Gaji sejam di bawah kadar minimum", titleEn: "Hourly pay below the minimum", amountRm: r.shortfallRm,
     workingMs: `Kadar bayaran ialah ${rmText(f.hourlyRateRm ?? 0)} sejam, sedangkan kadar minimum ialah ${rmText(r.minimumHourlyRm)}. Ini bermakna terdapat kekurangan ${rmText(r.hourlyShortfallRm)} bagi setiap jam, iaitu ${rmText(r.shortfallRm)} bagi ${f.hoursThisMonth} jam bekerja bulan ini.`,
     workingEn: `You are paid ${rmText(f.hourlyRateRm ?? 0)} an hour, but the minimum is ${rmText(r.minimumHourlyRm)}. That is ${rmText(r.hourlyShortfallRm)} too little for every hour, which comes to ${rmText(r.shortfallRm)} for the ${f.hoursThisMonth} hours you worked this month.`,
     citation: "Perintah Gaji Minimum 2024, P.U.(A) 376/2024",
   });
+  if ((f.otHours ?? 0) > 0) {
+    const floor = MIN_HOURLY_WAGE_2026_RM;
+    const rate = Math.max(f.hourlyRateRm ?? 0, floor);
+    const usedFloor = (f.hourlyRateRm ?? 0) < floor;
+    const expectedOt = round2(rate * 1.5 * f.otHours!);
+    const paidOt = Math.max(0, f.otPaidRm ?? 0);
+    const shortfall = round2(Math.max(0, expectedOt - paidOt));
+    if (shortfall > 0) {
+      const otCite =
+        f.jurisdiction === "sabah"
+          ? "Sabah Labour Ordinance (Cap. 67), s.104"
+          : f.jurisdiction === "sarawak"
+            ? "Sarawak Labour Ordinance (Cap. 76), s.105"
+            : "Employment (Part-Time Employees) Regulations 2010 & Employment Act 1955 (Act 265), s.60A";
+      out.push({
+        level: "verified",
+        titleMs: "Bayaran kerja lebih masa (OT) pekerja sambilan tidak dibayar",
+        titleEn: "Part-time overtime (1.5×) underpaid or unpaid",
+        amountRm: shortfall,
+        workingMs: `Kerja lebih daripada 8 jam sehari dibayar pada kadar 1.5× gaji sejam${usedFloor ? ` (menggunakan kadar minimum ${rmText(floor)}/jam)` : ` (${rmText(rate)}/jam)`}: ${rmText(rate)} × 1.5 × ${f.otHours} jam = ${rmText(expectedOt)}${paidOt > 0 ? `, ditolak ${rmText(paidOt)} yang dibayar = ${rmText(shortfall)}` : ""}.`,
+        workingEn: `Hours beyond 8 hours/day are paid at 1.5× your hourly rate${usedFloor ? ` (using the ${rmText(floor)}/hr legal minimum)` : ` (${rmText(rate)}/hr)`}: ${rmText(rate)} × 1.5 × ${f.otHours} hrs = ${rmText(expectedOt)}${paidOt > 0 ? ` minus ${rmText(paidOt)} paid = ${rmText(shortfall)}` : ""}.`,
+        citation: otCite,
+      });
+    }
+  }
   if (r.missingStatutoryContributions) {
     const wages = r.paidRm;
     const epfEr = round2(wages * 0.13);
@@ -123,17 +204,29 @@ function partTimeFindings(f: AgentFacts): AgentFinding[] {
       level: "potential", titleMs: "Caruman KWSP dan PERKESO mungkin tidak dibuat", titleEn: "EPF and SOCSO may be missing", amountRm: 0,
       workingMs: `Majikan menetapkan syif dan cara kerja, maka hubungan ini berkemungkinan besar hubungan pekerja dan majikan${freelanceMs}. Ini bermakna caruman KWSP dan PERKESO sepatutnya dibuat.${wages > 0 ? ` Bagi upah ${rmText(wages)} bulan ini, bahagian majikan untuk KWSP ialah lebih kurang ${rmText(epfEr)} (13%).` : ""}`,
       workingEn: `Your employer decides your shifts and how you work, so you are most likely an employee${freelanceEn}. That means EPF and SOCSO should be paid for you.${wages > 0 ? ` On ${rmText(wages)} of wages this month, the employer's EPF share would be about ${rmText(epfEr)} (13%).` : ""}`,
-      citation: "Akta Kerja 1955; Akta KWSP 1991; Akta Keselamatan Sosial Pekerja 1969",
+      citation: `${ordMs}; Akta KWSP 1991; Akta Keselamatan Sosial Pekerja 1969`,
     });
   }
-  // Part-Time Employees Regulations 2010: part-time = 30%–70% of a comparable full-time employee's hours.
-  const fullTimeMonthly = 45 * 52 / 12;
-  if ((f.hoursThisMonth ?? 0) > 0 && (f.hoursThisMonth ?? 0) < fullTimeMonthly * 0.3) out.push({
-    level: "info", titleMs: "Jam kerja di bawah 30% pekerja sepenuh masa", titleEn: "Fewer than 30% of full-time hours", amountRm: 0,
-    workingMs: `${f.hoursThisMonth} jam sebulan adalah di bawah 30% jam pekerja sepenuh masa (lebih kurang ${Math.round(fullTimeMonthly * 0.3)} jam). Peraturan Pekerja Sambilan 2010 meliputi 30%–70%, jadi hak cuti dan faedah anda bergantung pada kontrak. Kadar gaji minimum sejam masih terpakai.`,
-    workingEn: `${f.hoursThisMonth} hours a month is under 30% of full-time hours (about ${Math.round(fullTimeMonthly * 0.3)} hours). The Part-Time Employees Regulations 2010 cover 30%–70%, so leave and benefits depend on your contract. The hourly minimum wage still applies.`,
-    citation: "Employment (Part-Time Employees) Regulations 2010",
-  });
+  if (f.partTimeScope === "event") {
+    out.push({
+      level: "info",
+      titleMs: "Kerja acara / syif sementara dilindungi gaji minimum & OT",
+      titleEn: "Event / temporary shift work is still covered",
+      amountRm: 0,
+      workingMs: `Walaupun untuk acara singkat, pekerja sambilan atau kasual tetap dilindungi gaji minimum ${rmText(MIN_HOURLY_WAGE_2026_RM)}/jam dan bayaran 1.5× OT selepas 8 jam sehari di bawah ${ordMs}.`,
+      workingEn: `Even for short events, casual or part-time workers are covered by the ${rmText(MIN_HOURLY_WAGE_2026_RM)}/hr minimum wage and 1.5× OT after 8 hours/day under the ${ordEn}.`,
+      citation: `Perintah Gaji Minimum 2024; ${ordEn}`,
+    });
+  } else {
+    // Part-Time Employees Regulations 2010: part-time = 30%–70% of a comparable full-time employee's hours.
+    const fullTimeMonthly = 45 * 52 / 12;
+    if ((f.hoursThisMonth ?? 0) > 0 && (f.hoursThisMonth ?? 0) < fullTimeMonthly * 0.3) out.push({
+      level: "info", titleMs: "Jam kerja di bawah 30% pekerja sepenuh masa", titleEn: "Fewer than 30% of full-time hours", amountRm: 0,
+      workingMs: `${f.hoursThisMonth} jam sebulan adalah di bawah 30% jam pekerja sepenuh masa (lebih kurang ${Math.round(fullTimeMonthly * 0.3)} jam). Peraturan Pekerja Sambilan 2010 meliputi 30%–70%, jadi hak cuti dan faedah anda bergantung pada kontrak. Kadar gaji minimum sejam masih terpakai.`,
+      workingEn: `${f.hoursThisMonth} hours a month is under 30% of full-time hours (about ${Math.round(fullTimeMonthly * 0.3)} hours). The Part-Time Employees Regulations 2010 cover 30%–70%, so leave and benefits depend on your contract. The hourly minimum wage still applies.`,
+      citation: "Employment (Part-Time Employees) Regulations 2010",
+    });
+  }
   return out;
 }
 
@@ -181,6 +274,18 @@ function gigFindings(caseType: AgentCaseType, f: AgentFacts): AgentFinding[] {
     }
   }
 
+  if ((f.penaltyDeductionRm ?? 0) > 0) {
+    const pen = round2(f.penaltyDeductionRm!);
+    out.push({
+      level: "verified",
+      titleMs: "Potongan penalti tidak sah daripada bayaran gig",
+      titleEn: "Wrongful platform penalty deduction",
+      amountRm: pen,
+      workingMs: `Platform membuat potongan penalti sebanyak ${rmText(pen)} daripada bayaran anda. Di bawah Akta Pekerja Gig 2025 (Akta 872), terma bayaran dan potongan mestilah telus dalam perjanjian bertulis serta mengikut proses yang adil.`,
+      workingEn: `The platform deducted ${rmText(pen)} as a penalty from your payout. Under the Gig Workers Act 2025 (Act 872), fee and deduction terms must follow clear written terms and fair inquiry rules.`,
+      citation: "Akta Pekerja Gig 2025 (Akta 872), s.11 & s.14",
+    });
+  }
   if (rider && input.isSuspended) {
     const daily = f.averageDailyEarningsRm ?? 0;
     const days = f.suspensionDays ?? 0;
@@ -211,6 +316,43 @@ function gigFindings(caseType: AgentCaseType, f: AgentFacts): AgentFinding[] {
 }
 
 function smeFindings(f: AgentFacts, now: Date): AgentFinding[] {
+  if (f.smeWorkerSalaryRm !== undefined && f.smeWorkerSalaryRm > 0) {
+    const isForeign = Boolean(f.smeForeignWorker);
+    const belowFloor = f.smeWorkerSalaryRm < STATUTORY_CONSTANTS_2026.minimumWageRm;
+    const wageUsed = Math.max(f.smeWorkerSalaryRm, STATUTORY_CONSTANTS_2026.minimumWageRm);
+    const expected = auditEmployeePayroll({
+      id: "sme-check",
+      name: "Pekerja",
+      citizenship: isForeign ? "foreign" : "citizen",
+      ageGroup: "under_60",
+      basicSalaryRm: wageUsed,
+      fixedAllowanceRm: 0,
+      commissionOrBonusRm: 0,
+      normalDailyHours: 8,
+      normalOtHours: 0,
+      restDayHours: 0,
+      publicHolidayHours: 0,
+      lindung24JamOptOut: false,
+    }).expected;
+    const epfRate = isForeign ? "2% wajib mulai Okt 2025" : wageUsed <= 5000 ? "13% majikan / 11% pekerja" : "12% majikan / 11% pekerja";
+    const eisNoteMs = isForeign ? "SIP (EIS): RM0.00 (pekerja asing dikecualikan)" : `SIP (EIS): ${rmText(expected.eisEmployerRm)} majikan + ${rmText(expected.eisEmployeeRm)} pekerja`;
+    const eisNoteEn = isForeign ? "EIS: RM0.00 (foreign workers exempt)" : `EIS: ${rmText(expected.eisEmployerRm)} employer + ${rmText(expected.eisEmployeeRm)} employee`;
+    return [{
+      level: "info",
+      titleMs: isForeign
+        ? `Semakan caruman pekerja asing (gaji ${rmText(f.smeWorkerSalaryRm)})`
+        : `Semakan caruman pekerja tempatan (gaji ${rmText(f.smeWorkerSalaryRm)})`,
+      titleEn: isForeign
+        ? `Foreign worker statutory payroll check (${rmText(f.smeWorkerSalaryRm)})`
+        : `Local employee statutory payroll check (${rmText(f.smeWorkerSalaryRm)})`,
+      amountRm: 0,
+      workingMs: `${belowFloor ? `Nota: gaji asas mesti sekurang-kurangnya ${rmText(STATUTORY_CONSTANTS_2026.minimumWageRm)}. ` : ""}KWSP (${epfRate}): ${rmText(expected.epfEmployerRm)} majikan + ${rmText(expected.epfEmployeeRm)} pekerja. PERKESO Kat 1 + Lindung 24 Jam (0.75%): ${rmText(expected.socsoEmployerRm)} majikan + ${rmText(expected.socsoEmployeeRm + expected.lindung24JamEmployeeRm)} pekerja. ${eisNoteMs}.`,
+      workingEn: `${belowFloor ? `Note: basic salary floor is ${rmText(STATUTORY_CONSTANTS_2026.minimumWageRm)}. ` : ""}EPF (${isForeign ? "2% Oct 2025 mandate" : wageUsed <= 5000 ? "13% ER / 11% EE" : "12% ER / 11% EE"}): ${rmText(expected.epfEmployerRm)} employer + ${rmText(expected.epfEmployeeRm)} employee. SOCSO Cat 1 + Lindung 24 Jam (0.75%): ${rmText(expected.socsoEmployerRm)} employer + ${rmText(expected.socsoEmployeeRm + expected.lindung24JamEmployeeRm)} employee. ${eisNoteEn}.`,
+      citation: isForeign
+        ? "EPF Act 1991 (2025 Amendment, Part F); SOCSO Act 1969; EIS Act 2017"
+        : "EPF Act 1991, Third Schedule; SOCSO Act 1969; EIS Act 2017",
+    }];
+  }
   if (!f.stampInstrument || f.stampMonthlyRm === undefined) return [];
   const r = calculateStampDuty2026({
     instrumentType: f.stampInstrument, monthlyWageOrRentRm: f.stampMonthlyRm, tenancyYears: f.stampYears ?? 1,
