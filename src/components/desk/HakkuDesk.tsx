@@ -15,8 +15,8 @@ import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/li
 import { buildGmailComposeUrl, buildJtksmReportPack, isValidEmail, saveReportPack } from "@/lib/agent/handoff";
 import { createTrackedCase, daysUntilFollowUp, loadCases, nextStepIfNoReply, saveCases, sortCases, updateStatus, type TrackChannel, type TrackedCase } from "@/lib/agent/tracker";
 import type { AgentQuestion, AgentRequest, AgentResponse } from "@/lib/agent/types";
-import { callIlmuAsr, callIlmuStatus } from "@/lib/ilmu/browserBridge";
-import { createRecognizer, speak, stopSpeaking } from "@/components/agent/speech";
+import { callIlmuAsr, callIlmuStatus, callIlmuTts } from "@/lib/ilmu/browserBridge";
+import { createRecognizer, speak, speechLangFor, stopSpeaking } from "@/components/agent/speech";
 import { SCENE_SVG } from "./scene";
 
 type Lc = "en" | "ms";
@@ -254,7 +254,10 @@ export default function HakkuDesk() {
         setIlmuAsr(s.credentialsConfigured && !s.staticExport && typeof MediaRecorder !== "undefined");
       })
       .catch(() => undefined);
-    return () => stopSpeaking();
+    return () => {
+      stopSpeaking();
+      audioRef.current?.pause();
+    };
   }, []);
   useEffect(() => {
     setSpeechLang((cur) => (cur === "auto" || cur === "ta" ? cur : L === "ms" ? "ms" : "en"));
@@ -330,14 +333,36 @@ export default function HakkuDesk() {
     setWorking(isWorking);
     setVisited((v) => (v.includes(s) ? v : [...v, s]));
   };
+  // Hakku's voice: ILMU TTS (Malaysian BM/English) when live; otherwise the device voice that
+  // matches the language of the text itself (not the UI language), so BM isn't read in English.
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const liveVoiceRef = useRef(false);
+  liveVoiceRef.current = ilmuMode === "live" && liveReady;
   const say = useCallback((text: string) => {
     setCaps((c) => [...c, { w: "h", text }]);
     setTalking(true);
     const end = () => setTalking(false);
-    if (voiceRef.current) {
-      void speak(text, langRef.current === "ms" ? "ms-MY" : "en-MY", end);
-    }
     window.setTimeout(end, Math.min(7000, Math.max(1400, text.length * 55)));
+    if (!voiceRef.current) return;
+    const lang = speechLangFor(text);
+    audioRef.current?.pause();
+    stopSpeaking();
+    const device = () => void speak(text, lang, end);
+    if (!liveVoiceRef.current || lang === "zh-CN") return device();
+    const mine = text;
+    callIlmuTts({ mode: "live", locale: lang === "ms-MY" ? "bm" : "en", text: text.slice(0, 1500) })
+      .then((r) => {
+        const url = (r as { audioDataUrl?: string }).audioDataUrl;
+        if ((r as { executionMode: string }).executionMode !== "live" || !url) return device();
+        if (!voiceRef.current) return;
+        const a = new Audio(url);
+        audioRef.current = a;
+        a.onended = end;
+        a.play().catch(device);
+      })
+      .catch(() => {
+        if (mine) device();
+      });
   }, []);
   const user = (text: string) => setCaps((c) => [...c, { w: "u", text }]);
 
@@ -351,6 +376,7 @@ export default function HakkuDesk() {
   const reset = useCallback(() => {
     run.current++;
     stopSpeaking();
+    audioRef.current?.pause();
     docs.forEach((d) => d.url && URL.revokeObjectURL(d.url));
     setDocs([]);
     setMode(null);
@@ -920,7 +946,10 @@ export default function HakkuDesk() {
           onClick={() => {
             const v = !voiceOn;
             setVoiceOn(v);
-            if (!v) stopSpeaking();
+            if (!v) {
+              stopSpeaking();
+              audioRef.current?.pause();
+            }
             try {
               localStorage.setItem("hakku-voice", v ? "on" : "off");
             } catch {
