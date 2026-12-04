@@ -80,7 +80,6 @@ const UI_TEXT = {
     voiceOff: "Voice: Off",
     voiceOn: "Voice: On",
     report: "Report",
-    sign: "not a government agency",
     b3: "Please check",
     sideH: "Case steps",
     sideHint: "Watch or tap each step.",
@@ -155,7 +154,6 @@ const UI_TEXT = {
     voiceOff: "Suara: Mati",
     voiceOn: "Suara: Hidup",
     report: "Laporan",
-    sign: "bukan agensi kerajaan",
     b3: "Sila semak",
     sideH: "Langkah kes",
     sideHint: "Lihat atau tekan langkah.",
@@ -978,22 +976,14 @@ export default function VirtualStaffApp() {
               />
               <text
                 x="192"
-                y="74"
+                y="80"
                 textAnchor="middle"
-                fontSize="16"
+                dominantBaseline="central"
+                fontSize="19"
                 fontWeight="800"
                 fill="#1f4fd8"
               >
                 Hakku
-              </text>
-              <text
-                x="192"
-                y="96"
-                textAnchor="middle"
-                fontSize="11"
-                fill="#4f5f85"
-              >
-                {t.sign}
               </text>
               <path
                 d="M386 300 Q386 196 450 192 Q514 196 514 300 Z"
