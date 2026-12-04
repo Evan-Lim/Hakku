@@ -316,6 +316,24 @@ function gigFindings(caseType: AgentCaseType, f: AgentFacts): AgentFinding[] {
 }
 
 function smeFindings(f: AgentFacts, now: Date): AgentFinding[] {
+  if (f.stampInstrument && f.stampMonthlyRm !== undefined) {
+    const r = calculateStampDuty2026({
+      instrumentType: f.stampInstrument, monthlyWageOrRentRm: f.stampMonthlyRm, tenancyYears: f.stampYears ?? 1,
+      duplicateCopies: 0, signedDaysAgo: 0, alreadyStamped: false, asOf: now.toISOString(),
+    });
+    if (r.isExempt) return [{
+      level: "info", titleMs: "Dikecualikan daripada duti setem", titleEn: "Exempt from stamp duty", amountRm: 0,
+      workingMs: r.exemptionReasonBm, workingEn: r.exemptionReasonEn, citation: "Stamp Act 1949, First Schedule Item 4",
+    }];
+    const lease = f.stampInstrument === "tenancy_workspace";
+    return [{
+      level: "verified", titleMs: lease ? "Duti setem perjanjian sewa" : "Duti setem kontrak pekerjaan", titleEn: lease ? "Stamp duty on the lease" : "Stamp duty on the employment contract",
+      amountRm: r.principalDutyRm,
+      workingMs: `${r.findings[0]?.detailBm ?? ""} Setem dalam 30 hari dari tarikh tandatangan melalui MyTax e-Duti Setem. Salinan tambahan dikenakan duti yang sama, maksimum RM10 setiap satu. Jika lewat, penalti s.47A dikenakan berasingan.`,
+      workingEn: `${r.findings[0]?.detailEn ?? ""} Stamp it within 30 days of signing on MyTax e-Duti Setem. Each extra copy pays the same duty, up to RM10 each. If late, an s.47A penalty applies separately.`,
+      citation: lease ? "Stamp Act 1949, First Schedule Item 49(a) & Item 34" : "Stamp Act 1949, First Schedule Item 4 & Item 34",
+    }];
+  }
   if (f.smeWorkerSalaryRm !== undefined && f.smeWorkerSalaryRm > 0) {
     const isForeign = Boolean(f.smeForeignWorker);
     const belowFloor = f.smeWorkerSalaryRm < STATUTORY_CONSTANTS_2026.minimumWageRm;
@@ -353,23 +371,7 @@ function smeFindings(f: AgentFacts, now: Date): AgentFinding[] {
         : "EPF Act 1991, Third Schedule; SOCSO Act 1969; EIS Act 2017",
     }];
   }
-  if (!f.stampInstrument || f.stampMonthlyRm === undefined) return [];
-  const r = calculateStampDuty2026({
-    instrumentType: f.stampInstrument, monthlyWageOrRentRm: f.stampMonthlyRm, tenancyYears: f.stampYears ?? 1,
-    duplicateCopies: 0, signedDaysAgo: 0, alreadyStamped: false, asOf: now.toISOString(),
-  });
-  if (r.isExempt) return [{
-    level: "info", titleMs: "Dikecualikan daripada duti setem", titleEn: "Exempt from stamp duty", amountRm: 0,
-    workingMs: r.exemptionReasonBm, workingEn: r.exemptionReasonEn, citation: "Stamp Act 1949, First Schedule Item 4",
-  }];
-  const lease = f.stampInstrument === "tenancy_workspace";
-  return [{
-    level: "verified", titleMs: lease ? "Duti setem perjanjian sewa" : "Duti setem kontrak pekerjaan", titleEn: lease ? "Stamp duty on the lease" : "Stamp duty on the employment contract",
-    amountRm: r.principalDutyRm,
-    workingMs: `${r.findings[0]?.detailBm ?? ""} Setem dalam 30 hari dari tarikh tandatangan melalui MyTax e-Duti Setem. Salinan tambahan dikenakan duti yang sama, maksimum RM10 setiap satu. Jika lewat, penalti s.47A dikenakan berasingan.`,
-    workingEn: `${r.findings[0]?.detailEn ?? ""} Stamp it within 30 days of signing on MyTax e-Duti Setem. Each extra copy pays the same duty, up to RM10 each. If late, an s.47A penalty applies separately.`,
-    citation: lease ? "Stamp Act 1949, First Schedule Item 49(a) & Item 34" : "Stamp Act 1949, First Schedule Item 4 & Item 34",
-  }];
+  return [];
 }
 
 const CATEGORY_MS: Record<AgentCaseType, string> = {

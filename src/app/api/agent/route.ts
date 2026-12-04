@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getIlmuClient, ILMU_CONFIG, resolveEffectiveMode } from "@/lib/ilmu/client";
 import { runAgent } from "@/lib/agent/runAgent";
-import { classifyCase, guardFactsAgainstText } from "@/lib/agent/understand";
+import { classifyCase, extractFacts, guardFactsAgainstText } from "@/lib/agent/understand";
 import { checkAmountsPreserved } from "@/lib/agent/report";
 import type { AgentCaseType, AgentFacts } from "@/lib/agent/types";
 
@@ -64,8 +64,23 @@ export async function POST(req: NextRequest) {
       data.caseTypeHint ??
       (detType && detType !== "employee" ? detType : llmType ?? detType ?? undefined);
 
-    // Facts from ILMU fill gaps; explicit answers from the UI always win.
-    const answers = { ...Object.fromEntries(Object.entries(llmFacts).map(([k, v]) => [k, v as string | number | boolean])), ...(data.answers ?? {}) };
+    // Facts from ILMU only fill gaps where deterministic extractFacts found nothing;
+    // explicit UI follow-up answers always win.
+    const detFacts = extractFacts(data.message, caseTypeHint ?? null) as Record<string, unknown>;
+    const genericParty = /^(?:client|clinet|klien|boss|bos|majikan|employer|company|syarikat|platform|pelanggan|hr|manager|老板|客户)$/i;
+    const safeLlmFacts: Record<string, string | number | boolean> = {};
+    for (const [k, v] of Object.entries(llmFacts)) {
+      if (v === undefined || v === null) continue;
+      if (detFacts[k] !== undefined) continue;
+      if (k === "hoursPerDay" && (detFacts.hoursThisMonth !== undefined || (typeof v === "number" && (v <= 0 || v > 24)))) continue;
+      if (k === "optedOutLindung" && !/lindung|skbbk/i.test(data.message)) continue;
+      if (k === "penaltyDeductionRm" && caseTypeHint === "employee" && detFacts.lindungDeductedRm !== undefined && v === detFacts.lindungDeductedRm) continue;
+      if (k === "smeWorkerSalaryRm" && detFacts.stampInstrument !== undefined) continue;
+      if (k === "jurisdiction" && v !== "sabah" && v !== "sarawak") continue;
+      if (k === "counterpartyName" && (typeof v !== "string" || genericParty.test(v.trim()))) continue;
+      safeLlmFacts[k] = v as string | number | boolean;
+    }
+    const answers = { ...safeLlmFacts, ...(data.answers ?? {}) };
     const result = runAgent({ ...data, caseTypeHint, answers });
     const live = { ...result, executionMode: "live" as const, modelUsed: ILMU_CONFIG.chatModel };
 

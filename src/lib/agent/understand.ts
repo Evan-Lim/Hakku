@@ -74,7 +74,7 @@ export const OT = "\\bOT\\b|overtime|lebih masa|加班|கூடுதல் ந
 const HOURS = "jam|hours?|hrs?|h\\b|小时|小時|மணி(?:\\s*நேரம்)?";
 const DAYS = "hari|days?|天|日|நாட்கள்|நாள்";
 const UNIT_WORDS = "jam|hours?|hrs?|小时|小時|மணி|hari|days?|天|日|நாட்கள்|நாள்";
-const UNPAID = "unpaid|not paid|never paid|no pay|tak bayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|没给|沒給|没有给|没付|未付|拖欠|欠薪|未发|கொடுக்கவில்லை|செலுத்தவில்லை";
+const UNPAID = "unpaid|not paid|never paid|never pay(?:ing)?|didn'?t pay|did not pay|not pay(?:ing)?|no pay|tak bayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|没给|沒給|没有给|没付|未付|拖欠|欠薪|未发|கொடுக்கவில்லை|செலுத்தவில்லை";
 const MONTHS_UNIT = "months?|mos?|bulan|个月|個月|மாதம்";
 const WORD_NUMS: Record<string, number> = {
   one: 1, satu: 1, sebulan: 1, 一: 1,
@@ -227,8 +227,11 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
       }
     }
     const otHrs =
-      new RegExp(`(?:${OT})[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1] ??
-      new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:of\\s)?(?:${OT})`, "i").exec(t)?.[1];
+      new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:(?:of|normal|regular|extra|tambahan)\\s+){0,2}(?:${OT})`, "i").exec(t)?.[1] ??
+      new RegExp(
+        `(?:${OT})(?:(?!rest day|hari rehat|public holiday|cuti umum|\\band\\b)[^0-9\\n.,]){0,20}${NUM}\\s*(?:${HOURS})(?!\\s*(?:on\\s+|for\\s+|at\\s+)?(?:my\\s+)?(?:rest day|hari rehat|public holiday|cuti umum|\\bPH\\b))`,
+        "i"
+      ).exec(t)?.[1];
     f.otHours = toNum(otHrs);
     const hasOtMention = new RegExp(OT, "i").test(t);
     const PAID_WORDS = "dapat|dibayar|paid|got|only|cuma|bayar|gave|bagi|只拿|只给|只有|பெற்ற";
@@ -251,7 +254,14 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
     if (/(never|not|tak|tidak|no)\s+(?:\w+\s){0,2}(?:deduct|potong|caruman|contribut)[^.]{0,15}(?:epf|kwsp)|(?:epf|kwsp)[^.]{0,20}(?:not|never|tak|tidak|no)\s+(?:\w+\s)?(?:deduct|paid|potong|dibayar|dicarum)|(?:no|tiada|takde|without)\s+(?:epf|kwsp)/i.test(t)) f.epfNotDeducted = true;
     if (/(lindung|skbbk)/i.test(t)) {
       f.optedOutLindung = /(opt(?:ed|s)?[- ]?out|tarik diri|menarik diri|keluar daripada|退出|விலகி)/i.test(t);
-      f.lindungDeductedRm = money(t, "lindung(?: 24 jam)?|skbbk", 18);
+      f.lindungDeductedRm = first(
+        toNum(/(?:lindung(?:\s*24\s*jam)?|skbbk)[^.\n]{0,28}(?:deduct\w*|potong\w*|扣)[^0-9\n]{0,10}(?<![A-Za-z])RM\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i.exec(t)?.[1]),
+        toNum(/(?:deduct\w*|potong\w*|扣)[^0-9\n]{0,10}(?<![A-Za-z])RM\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)[^.\n]{0,24}(?:lindung|skbbk)/i.exec(t)?.[1]),
+        money(t, "lindung(?: 24 jam)?|skbbk", 18)
+      );
+      if (f.lindungDeductedRm !== undefined && f.lindungDeductedRm === f.basicSalaryRm) {
+        delete f.lindungDeductedRm;
+      }
     }
   }
 
@@ -260,13 +270,16 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
       toNum(new RegExp(`(?:(?<![A-Za-z])RM)?\\s?${NUM}\\s*(?:\\/\\s*(?:hr|hour|jam)|sejam|per hour|an hour|一小时|每小时)`, "i").exec(t)?.[1]) ??
       numAfter(t, "时薪|hourly|kadar sejam", 8);
     const MONTH = "sebulan|a month|per month|this month|bulan ni|bulan ini|一个月|这个月|这个月份|本月|மாதம்";
-    const WEEK = "a week|per week|seminggu|一周|每周|வாரம்";
+    const WEEK = "a week|per week|seminggu|every week|each week|weekly|一周|每周|வாரம்";
     const DAY = "a day|per day|daily|sehari|每天|一天";
     const monthly = toNum(
       new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:${MONTH})`, "i").exec(t)?.[1] ??
         new RegExp(`(?:${MONTH})[^0-9]{0,8}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]
     );
-    const weekly = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:${WEEK})`, "i").exec(t)?.[1]);
+    const weekly = toNum(
+      new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:${WEEK})`, "i").exec(t)?.[1] ??
+        new RegExp(`(?:${WEEK})[^0-9]{0,8}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]
+    );
     f.hoursThisMonth = monthly ?? (weekly !== undefined ? Math.round(weekly * 4.33 * 100) / 100 : undefined);
     f.hoursPerDay = toNum(
       new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:\\/\\s*(?:day|hari|d)|${DAY})`, "i").exec(t)?.[1] ??
@@ -287,9 +300,23 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
         toNum(new RegExp(`(?:${PAID_WORDS})${gapRe(14)}(?<![A-Za-z])RM\\s?${NUM}(?![0-9.,]|\\s*(?:\\/|per\\s+(?:hr|hour|jam)\\b|sejam))`, "i").exec(t)?.[1])
       );
       const statesNoOt =
-        /\b(?:no\s+pay\s+ot|no\s+ot|tiada\s+ot|tak\s*(?:de\s*|bayar\s*)?ot|without\s+ot)\b/i.test(t) ||
+        /\b(?:no\s+pay\s+ot|no\s+ot|tiada\s+ot|tak\s*(?:de\s*|bayar\s*)?ot|without\s+ot|never\s+pay(?:ing)?\s+ot|never\s+paid\s+ot|didn'?t\s+pay\s+ot|not\s+pay(?:ing)?\s+ot)\b/i.test(t) ||
         new RegExp(`(?:${OT})[^.]{0,36}(?:${UNPAID})|(?:${UNPAID})[^.]{0,36}(?:${OT})`, "i").test(t);
       if (f.otPaidRm === undefined && statesNoOt) f.otPaidRm = 0;
+    }
+    if (
+      f.otHours !== undefined &&
+      f.daysWorked !== undefined &&
+      f.hoursPerDay === undefined &&
+      f.daysWorked >= 2 &&
+      f.otHours <= 8
+    ) {
+      const multiDayOt =
+        new RegExp(`(?:${OT})[^.]{0,30}${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:(?:a|per)\\s+day\\s+)?(?:for|selama|x|×|\\*)\\s*${NUM}\\s*(?:${DAYS})`, "i").test(t) ||
+        new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:of\\s+)?(?:${OT})[^.]{0,20}(?:(?:a|per)\\s+day\\s+)?(?:for|selama|x|×|\\*)\\s*${NUM}\\s*(?:${DAYS})`, "i").test(t);
+      if (multiDayOt) {
+        f.otHours = Math.round(f.otHours * f.daysWorked * 100) / 100;
+      }
     }
     if (/\b(?:event|roadshow|booth|expo|exhibition|acara|festival|konsert|concert)\b|活动/i.test(t)) {
       f.partTimeScope = "event";
