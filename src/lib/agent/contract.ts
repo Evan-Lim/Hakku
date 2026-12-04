@@ -116,7 +116,7 @@ export function needsTextResponse(meta: Partial<Pick<ContractResponse, "executio
 /** Does this message talk about a contract / offer letter (any of our languages)? */
 export function isContractQuestion(text: string): boolean {
   if (text.length > 600) return true;
-  const asksStampOrInvoice = /(invoice|invois|overdue|net\s*\d+|stamp\s*duty|duti\s*setem|e-duti\s*setem|印花税)/i.test(text);
+  const asksStampOrInvoice = /(invoice|invois|overdue|net\s*\d+|stamp\s*duty|duti\s*setem|e-duti\s*setem|印花税|\bstamp\b.{0,28}\b(?:contract|kontrak|lease|tenancy|sewa)\b|\bsetem\b.{0,28}\b(?:kontrak|sewa)\b)/i.test(text);
   const explicitContractCheck = /(check.*contract|contract.*ok|before.*sign|about to sign|semak.*kontrak|tandatangan.*kontrak|签合约|签合同)/i.test(text);
   if (asksStampOrInvoice && !explicitContractCheck) return false;
   return /\b(?:contract|agreement|offer letter|appointment letter|sign(?:ed|ing)?|kontrak|perjanjian|surat tawaran|surat lantikan|tandatangan)\b|合约|合同|签约|签名|签字|ஒப்பந்த/i.test(text);
