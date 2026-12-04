@@ -61,6 +61,71 @@ describe("runAgent", () => {
     expect(checkAmountsPreserved("Jumlah RM97.60.", [97.6])).toBe(true);
     expect(checkAmountsPreserved("Jumlah RM100.00.", [97.6])).toBe(false);
   });
+
+  it("part-time unpaid OT never asks for full-timer basic salary", () => {
+    const q1 = runAgent({ message: "part time no pay ot" }, NOW);
+    expect(q1.caseType).toBe("part_time");
+    expect(q1.questions.map((q) => q.key)).not.toContain("basicSalaryRm");
+    expect(q1.questions[0]?.key).toBe("hourlyRateRm");
+
+    const q2 = runAgent({ message: "part time no pay ot", answers: { hourlyRateRm: 10 } }, NOW);
+    expect(q2.questions.map((q) => q.key)).toEqual(["otHours"]);
+
+    const done = runAgent({ message: "part time no pay ot", answers: { hourlyRateRm: 10, otHours: 8 } }, NOW);
+    expect(done.totalRm).toBe(120);
+    expect(done.report?.body).toContain("RM120.00");
+  });
+
+  it("event crew daily hours, Sabah Cap. 67 jurisdiction, and OT floor rate", () => {
+    const r = runAgent({ message: "part time RM6/hr, 10 hours per day for 3 days for an event in KK, no OT" }, NOW);
+    expect(r.caseType).toBe("part_time");
+    expect(r.facts.jurisdiction).toBe("sabah");
+    expect(r.facts.partTimeScope).toBe("event");
+    expect(r.facts.hoursThisMonth).toBe(30);
+    expect(r.facts.otHours).toBe(6);
+    expect(r.totalRm).toBe(160.08);
+    expect(r.findings.some((f) => f.citation.includes("Sabah Labour Ordinance (Cap. 67)"))).toBe(true);
+    expect(r.findings.some((f) => f.titleEn.includes("30%"))).toBe(false);
+  });
+
+  it("plain unpaid salary: EN, multi-turn, BM, ZH, shorthand k, and OT-only regression check", () => {
+    const en = runAgent({ message: "My boss didn't pay my salary for 2 months. My basic salary is RM2,500." }, NOW);
+    expect(en.caseType).toBe("employee");
+    expect(en.facts.unpaidSalaryMonths).toBe(2);
+    expect(en.totalRm).toBe(5000);
+    expect(en.findings.some((f) => f.citation.includes("s.19"))).toBe(true);
+
+    const askBasic = runAgent({ message: "Salary not paid for 2 months" }, NOW);
+    expect(askBasic.questions.map((q) => q.key)).toEqual(["basicSalaryRm"]);
+    const answered = runAgent({ message: "Salary not paid for 2 months", answers: { basicSalaryRm: 2500 } }, NOW);
+    expect(answered.totalRm).toBe(5000);
+
+    const ms = runAgent({ message: "Gaji saya RM2.2k tapi bos tak bayar 2 bulan" }, NOW);
+    expect(ms.totalRm).toBe(4400);
+
+    const zh = runAgent({ message: "老板欠我两个月薪水，月薪RM3,000" }, NOW);
+    expect(zh.language).toBe("zh");
+    expect(zh.caseType).toBe("employee");
+    expect(zh.totalRm).toBe(6000);
+
+    const otOnly = runAgent({ message: "I worked 20 hours overtime last month but OT was not paid. My basic salary is RM2,000." }, NOW);
+    expect(otOnly.facts.unpaidSalaryMonths).toBeUndefined();
+    expect(otOnly.caseType).toBe("employee");
+  });
+
+  it("GoGet standalone and Chinese 我是老板 SME 月租 extraction", () => {
+    const goget = runAgent({ message: "GoGet belum bayar RM400 kerja siap 12 hari lalu" }, NOW);
+    expect(goget.caseType).toBe("gig_rider");
+    expect(goget.totalRm).toBe(400);
+
+    const sme = runAgent({ message: "我是老板，要算3年店面租约印花税，月租RM4,000" }, NOW);
+    expect(sme.caseType).toBe("sme");
+    expect(sme.facts.stampMonthlyRm).toBe(4000);
+    expect(sme.facts.stampYears).toBe(3);
+    expect(sme.totalRm).toBe(576);
+
+    expect(classifyCase("我老板欠我两个月薪水")).toBe("employee");
+  });
 });
 
 describe("partTimeEngine", () => {
