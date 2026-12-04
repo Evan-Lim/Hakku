@@ -440,3 +440,10 @@
 .hkd .heard{position:absolute;right:14px;bottom:14px;max-width:min(46%,380px);background:linear-gradient(135deg,#3e6bf0,#1f4fd8);color:#fff;border:2px solid #fff;border-radius:16px 16px 4px 16px;padding:7px 12px;font-size:14px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 10px 20px -12px rgba(0,0,0,.5);animation:hkd-pop .35s ease-out both;z-index:2}
 .hkd .heard b{font-size:12px;color:#cfdcff;margin-right:4px}
 @media(max-width:600px){.hkd .say{font-size:15px;padding:8px 12px 10px}.hkd .heard{max-width:calc(100% - 200px);font-size:13px}}
+
+/* recording bubble: wraps so the hint is readable; the mic can't be pressed while Hakku is busy */
+.hkd .heard.rec{white-space:normal;max-width:min(60%,440px);background:#fff;color:var(--ink);border-color:var(--blue)}
+.hkd .heard.rec b{color:#d92d20;font-variant-numeric:tabular-nums}
+.hkd .mic:disabled{opacity:.55;cursor:not-allowed}
+.hkd .hkd-sl{max-width:200px}
+@media(max-width:600px){.hkd .heard.rec{max-width:calc(100% - 28px);bottom:60px}.hkd .hkd-sl{max-width:72px}}
