@@ -55,6 +55,8 @@ export interface AgentFacts {
   /** Overtime / rest-day / public-holiday detail for employees. */
   restDayHours?: number;
   publicHolidayHours?: number;
+  /** The user said the rest-day / public-holiday work was not paid. */
+  specialDayUnpaid?: boolean;
   /** Job is manual work or driving (EA First Schedule para 2): OT rules apply above RM4,000. */
   manualOrDriver?: boolean;
   epfNotDeducted?: boolean;

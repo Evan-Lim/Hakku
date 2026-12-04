@@ -30,7 +30,7 @@ const CASE_PATTERNS: [AgentCaseType, RegExp][] = [
   ["part_time", /((?:part[- ]?t?ime(?:r)?|\bpt\s+(?:worker|staff|job|shift)\b)|sambilan|event crew|event helper|kerja event|casual worker|兼职|兼職|临时工|活动兼职|பகுதி நேர|per hour|an hour|sejam|时薪|一小时|\/\s?(?:hr|hour|jam)\b)/i],
   ["gig_rider", /(rider|grab|food ?panda|lalamove|shopee ?food|airasia ride|maxim|goget|in[- ]?drive|suspend|digantung|gantung|deactivat|delivery rider|food delivery|parcel delivery|penghantaran|骑手|外卖|停号|账号被停|被停|ரைடர்|டெலிவரி|இடைநிறுத்த)/i],
   ["freelancer", /(invoice|invois|client|klien|freelanc|project|projek|gig platform|platform gig|graphic design|designer|photograph|videograph|tutor|translat|copywrit|developer|commission(?:ed)? work|发票|客户|接案|விலைப்பட்டியல்|வாடிக்கையாளர்)/i],
-  ["employee", /(gaji|salary|payslip|slip|\bot\b|overtime|lebih masa|fired|dismissed|terminated|sacked|diberhentikan|buang kerja|kena pecat|without notice|no notice|tanpa notis|被炒|炒鱿鱼|被辞退|被解雇|epf|kwsp|socso|perkeso|lindung|deduct|potong|工资|薪水|月薪|欠薪|加班|底薪|சம்பள|கூடுதல் நேர)/i],
+  ["employee", /(cashier|juruwang|clerk|kerani|waiter|waitress|pelayan|admin staff|full[- ]?time|sepenuh masa|全职|全職|收银员|文员|服务员|gaji|salary|payslip|slip|\bot\b|overtime|lebih masa|fired|dismissed|terminated|sacked|diberhentikan|buang kerja|kena pecat|without notice|no notice|tanpa notis|被炒|炒鱿鱼|被辞退|被解雇|epf|kwsp|socso|perkeso|lindung|deduct|potong|工资|薪水|月薪|欠薪|加班|底薪|சம்பள|கூடுதல் நேர)/i],
 ];
 
 export function classifyCase(text: string): AgentCaseType | null {
@@ -65,16 +65,34 @@ function numBefore(text: string, units: string): number | undefined {
 function money(text: string, keywords: string, gap = 24): number | undefined {
   const before = new RegExp(`(?<![A-Za-z])RM\\s?${NUM}${gapRe(gap)}(?:${keywords})`, "i").exec(text);
   const after = new RegExp(`(?:${keywords})${gapRe(gap)}(?<![A-Za-z])RM\\s?${NUM}`, "i").exec(text);
-  // Both sides have an amount: the one written closer to the keyword wins.
-  if (before && after) return toNum((before[0].length <= after[0].length ? before : after)[1]);
+  // Both sides have an amount: the one written closer to the keyword wins, unless the earlier
+  // amount sits in another clause ("only got RM100, salary RM1,800" → RM1,800).
+  if (before && after) {
+    // NUM may swallow a trailing comma ("RM100,"), so check that too.
+    const beforeGap = before[1].slice(-1) + before[0].slice(before[0].indexOf(before[1]) + before[1].length);
+    if (/[,;.，。；]/.test(beforeGap)) return toNum(after[1]);
+    return toNum((before[0].length <= after[0].length ? before : after)[1]);
+  }
   return toNum((before ?? after)?.[1]);
+}
+
+/** Salary amount next to a salary word, skipping "potong gaji RM200" / "deducted salary RM200" / "扣薪水RM200". */
+function salaryAmount(text: string): number | undefined {
+  const re = new RegExp(`(salary|gaji|earning|earn|pay is|சம்பளம்|工资|薪水|月薪)${gapRe(24)}(?<![A-Za-z])RM\\s?${NUM}`, "gi");
+  for (const m of text.matchAll(re)) {
+    const pre = text.slice(Math.max(0, (m.index ?? 0) - 14), m.index ?? 0);
+    if (/(potong|dipotong|tolak|deduct\w*|cut|kurang|minus|扣|罚|denda)\s*(?:my\s*|saya\s*|我)?$/i.test(pre)) continue;
+    const v = toNum(m[2]);
+    if (v !== undefined) return v;
+  }
+  return money(text, "salary|gaji|earning|earn|pay is|சம்பளம்|工资|薪水|月薪");
 }
 
 export const OT = "\\bOT\\b|overtime|lebih masa|加班|கூடுதல் நேர(?:\\s*வேலை|ம்)?";
 const HOURS = "jam|hours?|hrs?|h\\b|小时|小時|மணி(?:\\s*நேரம்)?";
 const DAYS = "hari|days?|天|日|நாட்கள்|நாள்";
 const UNIT_WORDS = "jam|hours?|hrs?|小时|小時|மணி|hari|days?|天|日|நாட்கள்|நாள்";
-const UNPAID = "unpaid|not paid|never paid|never pay(?:ing)?|didn'?t pay|did not pay|not pay(?:ing)?|no pay|tak bayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|没给|沒給|没有给|没付|未付|拖欠|欠薪|未发|கொடுக்கவில்லை|செலுத்தவில்லை";
+const UNPAID = "unpaid|not paid|never paid|doesn'?t pay|does not pay|don'?t pay|never pays?|wasn'?t paid|weren'?t paid|was not paid|not been paid|haven'?t been paid|never pay(?:ing)?|didn'?t pay|did not pay|not pay(?:ing)?|no pay|tak bayar|x bayar|tk bayar|tak byr|x byr|x dibayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|没给|沒給|没有给|没付|未付|拖欠|欠薪|未发|கொடுக்கவில்லை|செலுத்தவில்லை";
 const MONTHS_UNIT = "months?|mos?|bulan|个月|個月|மாதம்";
 const WORD_NUMS: Record<string, number> = {
   one: 1, satu: 1, sebulan: 1, 一: 1,
@@ -83,6 +101,7 @@ const WORD_NUMS: Record<string, number> = {
   four: 4, empat: 4, 四: 4,
   five: 5, lima: 5, 五: 5,
   six: 6, enam: 6, 六: 6,
+  ஒரு: 1, இரண்டு: 2, மூன்று: 3, நான்கு: 4, ஐந்து: 5, ஆறு: 6,
 };
 const WORD_NUM_RE = Object.keys(WORD_NUMS).join("|");
 const HAS_OT_CLAUSE = new RegExp(`(?:${OT}|rest day|hari rehat|public holiday|cuti umum|epf|kwsp|socso|perkeso)`, "i");
@@ -136,7 +155,7 @@ function extractUnpaidMonths(text: string): number | undefined {
   }
   const wordM =
     new RegExp(`\\b(${WORD_NUM_RE})\\s*(?:${MONTHS_UNIT})`, "i").exec(text) ??
-    new RegExp(`(${WORD_NUM_RE})(?:个月|個月| bulan)`, "i").exec(text);
+    new RegExp(`(${WORD_NUM_RE})(?:个月|個月| bulan|\\s*மாத)`, "i").exec(text);
   if (wordM) {
     const val = WORD_NUMS[wordM[1].toLowerCase()] ?? WORD_NUMS[wordM[1]];
     if (val) return val;
@@ -206,8 +225,10 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
     f.branch = branch(t);
     f.basicSalaryRm = first(
       money(t, "basic|gaji pokok|gaji asas|底薪|基本工资|அடிப்படை சம்பளம்"),
-      money(t, "salary|gaji|earning|earn|pay is|சம்பளம்|工资|薪水|月薪"),
-      numAfter(t, "basic|gaji pokok|gaji asas|底薪|基本工资|அடிப்படை சம்பளம்|சம்பளம்")
+      salaryAmount(t),
+      numAfter(t, "basic|gaji pokok|gaji asas|底薪|基本工资|அடிப்படை சம்பளம்|சம்பளம்"),
+      // "gaji 1700", "salary 2000", "月薪2500" written without RM (too small = not a salary, e.g. "gaji 2 bulan")
+      ((n) => (n !== undefined && n >= 500 && n <= 100000 ? n : undefined))(numAfter(t, "gaji|salary|salari|月薪|薪水|工资|人工", 6))
     );
     f.fixedAllowanceRm = money(t, "elaun|allowance|津贴|படி");
     f.unpaidSalaryMonths = extractUnpaidMonths(t);
@@ -229,7 +250,7 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
     const otHrs =
       new RegExp(`${NUM}\\s*(?:${HOURS})\\s*(?:(?:of|normal|regular|extra|tambahan)\\s+){0,2}(?:${OT})`, "i").exec(t)?.[1] ??
       new RegExp(
-        `(?:${OT})(?:(?!rest day|hari rehat|public holiday|cuti umum|\\band\\b)[^0-9\\n.,]){0,20}${NUM}\\s*(?:${HOURS})(?!\\s*(?:on\\s+|for\\s+|at\\s+)?(?:my\\s+)?(?:rest day|hari rehat|public holiday|cuti umum|\\bPH\\b))`,
+        `(?:${OT})(?:(?!rest day|hari rehat|public holiday|cuti umum|\\band\\b)[^0-9\\n.]){0,20}${NUM}\\s*(?:${HOURS})(?!\\s*(?:on\\s+|for\\s+|at\\s+)?(?:my\\s+)?(?:rest day|hari rehat|public holiday|cuti umum|\\bPH\\b))`,
         "i"
       ).exec(t)?.[1];
     f.otHours = toNum(otHrs);
@@ -249,7 +270,26 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
     }
     if (f.otPaidRm === undefined && f.otHours !== undefined && new RegExp(`(?:${OT})[^.]{0,40}(?:${UNPAID})|(?:${UNPAID})[^.]{0,30}(?:${OT})`, "i").test(t)) f.otPaidRm = 0;
     f.restDayHours = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:rest day|hari rehat|休息日)`, "i").exec(t)?.[1] ?? new RegExp(`(?:rest day|hari rehat|休息日)[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]);
-    f.publicHolidayHours = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:public holiday|cuti umum|\\bPH\\b|公共假期)`, "i").exec(t)?.[1] ?? new RegExp(`(?:public holiday|cuti umum|\\bPH\\b|公共假期)[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]);
+    const PH = "public holiday|cuti umum|\\bPH\\b|公共假期|hari raya|deepavali|chinese new year|\\bCNY\\b|christmas|krismas|merdeka|national day|hari kebangsaan|malaysia day|hari malaysia|labour day|hari pekerja|开斋节|屠妖节|圣诞节|新年|国庆日";
+    f.publicHolidayHours = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:${PH})`, "i").exec(t)?.[1] ?? new RegExp(`(?:${PH})[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]);
+    if (((f.restDayHours ?? 0) > 0 || (f.publicHolidayHours ?? 0) > 0) && new RegExp(UNPAID, "i").test(t)) f.specialDayUnpaid = true;
+    // Fines / cuts from salary for lateness, mistakes or damage (EA s.24): "deducted RM200 for being late", "denda lewat RM30", "迟到扣了RM50"
+    const FINE = "late(?:ness)?|lewat|lambat|迟到|遲到|mistakes?|silap|kesilapan|damage|rosak|kerosakan|弄坏|penalty|penalti|denda|fines?\\b|罚款|罚";
+    // "Late penalty: RM50" (label first, as on payslips) beats "RM9.25 Late…" (an amount from the line before).
+    const labelFirst = new RegExp(`(?:${FINE})(?:(?!salary|gaji|薪|底薪|basic)[^0-9\\n.]){0,25}?(?<![A-Za-z])RM\\s?${NUM}`, "i").exec(t);
+    const amountFirst = new RegExp(`(?<![A-Za-z])RM\\s?${NUM}(?:(?!RM)[^.\\n:]){0,30}?(?:${FINE})`, "i").exec(t);
+    const fineCands = (labelFirst && /[:：]/.test(labelFirst[0]) ? [labelFirst, amountFirst] : [amountFirst, labelFirst])
+      .map((m) => toNum(m?.[1]))
+      .filter((v): v is number => v !== undefined && v > 0 && v !== f.basicSalaryRm);
+    if (fineCands.length && /(deduct|potong|dipotong|扣|penalty|penalti|denda|fine|罚|cut)/i.test(t)) f.penaltyDeductionRm = fineCands[0];
+    // Payslip lines: "Overtime (12 hours): RM0.00", "Kerja lebih masa 12 jam: RM0.00"
+    if (/(payslip|pay slip|slip gaji|net pay|gaji bersih|工资单|薪资单)/i.test(t)) {
+      const otLine = new RegExp(`(?:${OT})[^\\n.:]{0,25}?\\(?${NUM}\\s*(?:${HOURS})\\)?\\s*[:：]?\\s*RM\\s?${NUM}`, "i").exec(t);
+      if (otLine) {
+        f.otHours = toNum(otLine[1]);
+        f.otPaidRm = toNum(otLine[2]);
+      }
+    }
     if (/(driver|pemandu|lorry|lori|truck|manual|operator|kilang|factory|construction|binaan|labourer|buruh|司机|工厂)/i.test(t)) f.manualOrDriver = true;
     if (/(never|not|tak|tidak|no)\s+(?:\w+\s){0,2}(?:deduct|potong|caruman|contribut)[^.]{0,15}(?:epf|kwsp)|(?:epf|kwsp)[^.]{0,20}(?:not|never|tak|tidak|no)\s+(?:\w+\s)?(?:deduct|paid|potong|dibayar|dicarum)|(?:no|tiada|takde|without)\s+(?:epf|kwsp)/i.test(t)) f.epfNotDeducted = true;
     if (/(lindung|skbbk)/i.test(t)) {
@@ -268,7 +308,7 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
   if (caseType === "part_time") {
     f.hourlyRateRm =
       toNum(new RegExp(`(?:(?<![A-Za-z])RM)?\\s?${NUM}\\s*(?:\\/\\s*(?:hr|hour|jam)|sejam|per hour|an hour|一小时|每小时)`, "i").exec(t)?.[1]) ??
-      numAfter(t, "时薪|hourly|kadar sejam", 8);
+      numAfter(t, "时薪|時薪|一小时|一小時|每小时|每小時|一个小时|hourly|per hour|an hour|kadar sejam|sejam|ஒரு மணி நேரத்திற்கு", 8);
     const MONTH = "sebulan|a month|per month|this month|bulan ni|bulan ini|一个月|这个月|这个月份|本月|மாதம்";
     const WEEK = "a week|per week|seminggu|every week|each week|weekly|一周|每周|வாரம்";
     const DAY = "a day|per day|daily|sehari|每天|一天";

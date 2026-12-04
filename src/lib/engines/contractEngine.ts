@@ -124,6 +124,29 @@ export function checkContract(f: ContractFacts): ContractCheck {
         askEn: `Can the basic salary be at least ${rm(C.minimumWageRm)}, as the minimum wage requires?`,
         askMs: `Bolehkah gaji pokok sekurang-kurangnya ${rm(C.minimumWageRm)}, seperti yang dikehendaki gaji minimum?`,
       });
+    } else if (salary < C.minimumWageRm && type === "intern") {
+      out.push({
+        id: "pay_min", level: "ask",
+        titleEn: `Allowance ${rm(salary)} a month`, titleMs: `Elaun ${rm(salary)} sebulan`,
+        explainEn: `The ${rm(C.minimumWageRm)} minimum wage usually doesn't cover student internships, so a lower allowance can be legal. If this is a normal job and not a university placement, the minimum wage applies.`,
+        explainMs: `Gaji minimum ${rm(C.minimumWageRm)} biasanya tidak meliputi latihan industri pelajar, jadi elaun yang lebih rendah boleh sah. Jika ini kerja biasa dan bukan penempatan universiti, gaji minimum terpakai.`,
+        citation: "Minimum Wages Order 2024",
+        askEn: "Is this a university internship placement? If it's a normal job, can the pay be at least the minimum wage?",
+        askMs: "Adakah ini penempatan latihan industri universiti? Jika kerja biasa, bolehkah gaji sekurang-kurangnya gaji minimum?",
+      });
+    } else if (salary < C.minimumWageRm && type === "part_time") {
+      const wk = weeklyHours(f);
+      const hourly = wk ? Math.round(((salary * 12) / 52 / wk) * 100) / 100 : undefined;
+      const low = hourly !== undefined && hourly < MIN_HOURLY_WAGE_2026_RM;
+      out.push({
+        id: "pay_hourly", level: hourly === undefined ? "ask" : low ? "risk" : "ok",
+        titleEn: hourly === undefined ? `Part-time pay ${rm(salary)} a month` : `Part-time pay works out to ${rm(hourly)} an hour`,
+        titleMs: hourly === undefined ? `Gaji separuh masa ${rm(salary)} sebulan` : `Gaji separuh masa bersamaan ${rm(hourly)} sejam`,
+        explainEn: hourly === undefined ? `Part-time pay must be at least ${rm(MIN_HOURLY_WAGE_2026_RM)} for every hour you work. The contract doesn't say your hours, so this can't be checked.` : low ? `That's below the ${rm(MIN_HOURLY_WAGE_2026_RM)} hourly minimum (${rm(salary)} × 12 ÷ 52 ÷ ${wk} hours a week).` : `At or above the ${rm(MIN_HOURLY_WAGE_2026_RM)} hourly minimum.`,
+        explainMs: hourly === undefined ? `Gaji separuh masa mesti sekurang-kurangnya ${rm(MIN_HOURLY_WAGE_2026_RM)} bagi setiap jam bekerja. Kontrak tidak menyatakan jam kerja, jadi ini tidak dapat disemak.` : low ? `Ini di bawah minimum ${rm(MIN_HOURLY_WAGE_2026_RM)} sejam (${rm(salary)} × 12 ÷ 52 ÷ ${wk} jam seminggu).` : `Sama atau melebihi minimum ${rm(MIN_HOURLY_WAGE_2026_RM)} sejam.`,
+        citation: "Minimum Wages Order 2024 [P.U.(A) 376/2024]",
+        ...(hourly === undefined || low ? { askEn: `How many hours a week will I work? The pay must work out to at least ${rm(MIN_HOURLY_WAGE_2026_RM)} an hour.`, askMs: `Berapa jam seminggu saya akan bekerja? Gaji mesti bersamaan sekurang-kurangnya ${rm(MIN_HOURLY_WAGE_2026_RM)} sejam.` } : {}),
+      });
     } else {
       out.push({
         id: "pay_min", level: "ok",
@@ -332,6 +355,59 @@ function hoursFromRange(t: string): number | undefined {
   return h > 0 && h < 24 ? Math.round(h * 10) / 10 : undefined;
 }
 
+/** Chinese numerals in contracts: 五, 六, 十, 十二, 两 … (digits pass through). */
+const ZH_DIGIT: Record<string, number> = { 零: 0, 一: 1, 二: 2, 两: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const ZN = "(\\d{1,3}(?:\\.\\d)?|[一二两兩三四五六七八九十]{1,3})";
+function zhNum(s?: string): number | undefined {
+  if (s === undefined) return undefined;
+  if (/^\d/.test(s)) return Number(s);
+  if (s === "十") return 10;
+  const m = /^([一二两兩三四五六七八九])?十([一二三四五六七八九])?$/.exec(s);
+  if (m) return (m[1] ? ZH_DIGIT[m[1]] : 1) * 10 + (m[2] ? ZH_DIGIT[m[2]] : 0);
+  return s.length === 1 ? ZH_DIGIT[s] : undefined;
+}
+
+/** Facts from a contract written in Chinese (fills only what the English/Malay rules missed). */
+function extractChineseFacts(t: string, f: ContractFacts) {
+  if (!/[\u4e00-\u9fff]/.test(t)) return;
+  if (!f.employmentType) {
+    if (/兼职|兼職|散工|临时工/.test(t)) f.employmentType = "part_time";
+    else if (/自由职业|自由職業|承包/.test(t)) f.employmentType = "freelance";
+    else if (/实习|實習/.test(t)) f.employmentType = "intern";
+  }
+  const num = (re: RegExp) => toNum(re.exec(t)?.[1]);
+  f.hourlyRateRm ??= num(new RegExp(`(?:时薪|時薪|每小时|每小時|一小时)[^0-9]{0,8}?(?:RM|令吉)?\\s?${NUM}`)) ?? num(new RegExp(`(?:RM|令吉)\\s?${NUM}\\s*(?:/|每)\\s*(?:小时|小時)`));
+  f.monthlySalaryRm ??= num(new RegExp(`(?:底薪|月薪|基本薪金|基本工资|基本薪水|薪水|薪金|工资|工資)[^0-9]{0,12}?(?:RM|令吉)\\s?${NUM}`)) ?? num(new RegExp(`(?:每月|每个月)\\s*(?:RM|令吉)\\s?${NUM}`));
+  if (f.hourlyRateRm !== undefined && f.monthlySalaryRm === f.hourlyRateRm) f.monthlySalaryRm = undefined;
+  f.hoursPerDay ??= zhNum(new RegExp(`(?:每天|每日|一天)(?:工作)?\\s*${ZN}\\s*(?:个)?(?:小时|小時)`).exec(t)?.[1]) ?? zhNum(new RegExp(`${ZN}\\s*(?:小时|小時)\\s*/\\s*天`).exec(t)?.[1]);
+  f.hoursPerWeek ??= zhNum(new RegExp(`(?:每周|每週|每星期|一周)(?:工作)?\\s*${ZN}\\s*(?:个)?(?:小时|小時)`).exec(t)?.[1]);
+  f.daysPerWeek ??= zhNum(new RegExp(`(?:每周|每週|每星期|一周|一星期)(?:工作)?\\s*${ZN}\\s*天`).exec(t)?.[1]);
+  if (/加班费?(?:已)?(?:包含|包括)在|(?:薪水|工资|底薪|月薪)(?:已)?(?:包含|包括)加班|不(?:另)?(?:付|支付|给)加班费|没有加班费|无加班费|加班(?:费)?(?:将)?不(?:会)?(?:另外)?(?:支)?付/.test(t)) f.otNotPaid = true;
+  f.otRateMultiplier ??= toNum(/加班[^。]{0,20}?(\d(?:\.\d)?)\s*倍/.exec(t)?.[1]);
+  f.annualLeaveDays ??= zhNum(new RegExp(`年假[^0-9一二两三四五六七八九十。]{0,6}${ZN}\\s*天`).exec(t)?.[1]);
+  f.sickLeaveDays ??= zhNum(new RegExp(`病假[^0-9一二两三四五六七八九十。]{0,6}${ZN}\\s*天`).exec(t)?.[1]);
+  f.probationMonths ??= zhNum(new RegExp(`试用期[^0-9一二两三四五六七八九十。]{0,6}${ZN}\\s*个?月`).exec(t)?.[1]);
+  const pay = /(?:每月|下个月|下個月|次月)\s*(\d{1,2})\s*(?:号|號|日)/.exec(t);
+  if (pay && f.paymentDay === undefined) f.paymentDay = Number(pay[1]);
+  if (!f.noticeWeeks) {
+    const out: number[] = [];
+    for (const m of t.matchAll(new RegExp(`${ZN}\\s*(个月|個月|星期|周|週|天)(?:的)?(?:书面|書面)?(?:通知|通知期)`, "g"))) {
+      const v = zhNum(m[1]);
+      if (v === undefined) continue;
+      out.push(Math.round((/月/.test(m[2]) ? v * 4.33 : m[2] === "天" ? v / 7 : v) * 10) / 10);
+    }
+    if (out.length) f.noticeWeeks = out;
+  }
+  if (/(?:迟到|遲到|犯错|犯錯|弄坏|损坏|損壞|旷工)[^。]{0,20}扣|罚款|罰款/.test(t)) f.penaltyDeduction = true;
+  const nc = new RegExp(`(?:竞争对手|競爭對手|同行|同类公司)[^。]{0,40}?${ZN}\\s*(个月|個月|年)`).exec(t);
+  if (nc && /离职|離職|辞职|辭職|终止|終止/.test(t)) {
+    const v = zhNum(nc[1]);
+    if (v !== undefined) f.nonCompeteMonths = /年/.test(nc[2]) ? v * 12 : v;
+  }
+  if (/公积金|公積金/.test(t)) f.epfMentioned = true;
+  if (/社险|社險|社会保险|社會保險|社保/.test(t)) f.socsoMentioned = true;
+}
+
 export function extractContractFacts(raw: string): ContractFacts {
   const t = raw.replace(/\s+/g, " ");
   const f: ContractFacts = {};
@@ -400,6 +476,7 @@ export function extractContractFacts(raw: string): ContractFacts {
   }
   f.epfMentioned = /\b(EPF|KWSP|Employees Provident Fund|Kumpulan Wang Simpanan Pekerja)\b/i.test(t);
   f.socsoMentioned = /\b(SOCSO|PERKESO|EIS|SIP|Social Security)\b/i.test(t);
+  extractChineseFacts(t, f);
 
   for (const k of Object.keys(f) as (keyof ContractFacts)[]) if (f[k] === undefined || (typeof f[k] === "number" && Number.isNaN(f[k] as number))) delete f[k];
   return f;
@@ -409,7 +486,8 @@ export function extractContractFacts(raw: string): ContractFacts {
 export function guardContractFacts(facts: ContractFacts, text: string): ContractFacts {
   const digits = new Set((text.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) ?? []).map(Number));
   const words = text.toLowerCase();
-  const seen = (v: number) => digits.has(v) || Object.entries(WORD_NUM).some(([w, x]) => x === v && words.includes(w));
+  const zhSeen = new Set((text.match(/[一二两兩三四五六七八九十]{1,3}/g) ?? []).map((z) => zhNum(z)).filter((x): x is number => x !== undefined));
+  const seen = (v: number) => digits.has(v) || zhSeen.has(v) || Object.entries(WORD_NUM).some(([w, x]) => x === v && words.includes(w));
   const out: ContractFacts = {};
   for (const [k, v] of Object.entries(facts) as [keyof ContractFacts, unknown][]) {
     if (typeof v === "number") {
