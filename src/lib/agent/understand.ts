@@ -372,7 +372,10 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
       );
       if (standalone !== undefined) f.hoursThisMonth = standalone;
     }
-    if (/(bos|boss|老板|majikan|manager|முதலாளி)[^.]{0,30}(set|tetap|atur|arrange|编|排|shift|syif|roster|போடு|ஷிப்ட்)/i.test(t) || /(shift|syif|roster|排班|编更|ஷிப்ட்)/i.test(t)) {
+    const shiftControl = readShiftControl(t);
+    if (shiftControl !== undefined) {
+      f.bossSetsShifts = shiftControl;
+    } else if (/(bos|boss|老板|majikan|manager|முதலாளி)[^.]{0,30}(set|tetap|atur|arrange|编|排|shift|syif|roster|போடு|ஷிப்ட்)/i.test(t) || /(shift|syif|roster|排班|编更|ஷிப்ட்)/i.test(t)) {
       f.bossSetsShifts = true;
     }
     if (/freelanc/i.test(t)) f.calledFreelance = true;
@@ -447,18 +450,29 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
 }
 
 /** Live-mode safety: drop any number the model "extracted" that the user never typed. */
-export function guardFactsAgainstText(facts: AgentFacts, text: string): AgentFacts {
-  const expanded = expandShorthandK(text);
-  const digits = new Set((expanded.replace(/,/g, "").match(/[0-9]+(?:\.[0-9]+)?/g) ?? []).map(Number));
-  const wordMonths = extractUnpaidMonths(expanded);
+function readShiftControl(text: string): boolean | undefined {
+  const yes = /\b(?:bos|boss|employer|majikan|manager)\s+(?:sets?|assigns?|arranges?|controls?|atur|tetapkan)\b[^.;。；]{0,20}\b(?:shifts?|syif|roster)\b|老板(?:安排|决定)(?:我的)?班次/i.test(text);
+  const no = /\b(?:bos|boss|employer|majikan|manager)\s+(?:does\s+not|doesn'?t|never|tak|tidak)\s+(?:set|assign|arrange|control|atur|tetapkan)\b[^.;。；]{0,20}\b(?:shifts?|syif|roster)\b|\b(?:set|choose) my own (?:hours|shifts)\b|老板不安排(?:我的)?班次|自己安排班次/i.test(text);
+  return yes === no ? undefined : yes;
+}
+
+/** A model value must agree with evidence for that field in the selected case. */
+export function guardFactsAgainstText(facts: AgentFacts, text: string, caseType = classifyCase(text)): AgentFacts {
+  const evidence = extractFacts(text, caseType);
   const out: AgentFacts = {};
-  (Object.entries(facts) as [keyof AgentFacts, unknown][]).forEach(([k, v]) => {
-    if (typeof v === "number") {
-      if (digits.has(v) || (k === "unpaidSalaryMonths" && wordMonths === v)) (out as Record<string, unknown>)[k] = v;
-    } else if (v !== undefined) {
-      (out as Record<string, unknown>)[k] = v;
+  for (const [key, value] of Object.entries(facts)) {
+    if (!Object.hasOwn(evidence, key)) continue;
+    const found = evidence[key as keyof AgentFacts];
+    if (typeof value === "number" && (!Number.isFinite(value) || value < 0)) continue;
+    if (typeof found === "boolean") {
+      // Some rule defaults help the calculator but don't establish a model claim.
+      if (key === "bossSetsShifts" && readShiftControl(text) !== value) continue;
+      if (key === "optedOutLindung" && value === false) continue;
     }
-  });
+    if ((typeof value === "number" || typeof value === "boolean" || typeof value === "string") && found === value) {
+      (out as Record<string, unknown>)[key] = value;
+    }
+  }
   return out;
 }
 

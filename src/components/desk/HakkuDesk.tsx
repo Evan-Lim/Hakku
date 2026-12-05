@@ -13,7 +13,7 @@ import { useHakku } from "@/lib/store/HakkuContext";
 import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
 import { isPdf, readPdf } from "@/lib/pdf/readPdf";
 import { isDocx, readDocx } from "@/lib/files/readDocx";
-import { contractToAnswers, interpretAnswer } from "@/lib/agent/answers";
+import { contractToAnswers, interpretAnswer, readPartTimeUpdate } from "@/lib/agent/answers";
 import { answerFaq, isQuestion, looksLikeClaim, smallTalk, type FaqAnswer } from "@/lib/agent/faq";
 import { askHakku } from "@/lib/agent/askBridge";
 import { buildMailtoUrl } from "@/lib/agent/handoff";
@@ -629,17 +629,28 @@ export default function HakkuDesk() {
     setBusy(false);
   };
   const nudgeFor = (key: string) => (key === "hourlyRateRm" || key === "basicSalaryRm" ? S().payNudge : S().numNudge);
-  const runAgentStep = async (msg: string, ans: AgentRequest["answers"]) => {
+  const runAgentStep = async (msg: string, ans: AgentRequest["answers"], correction?: string) => {
     const my = ++run.current;
     const ok = () => my === run.current;
     setMode("complaint");
     setBusy(true);
+    if (correction) {
+      setPending(null);
+      setChecked(false);
+      setAgent(null);
+      setReportText(null);
+      setRepOpen(false);
+    }
     go("listen", true);
     const [r] = await Promise.all([
-      callHakkuAgent({ message: msg, answers: ans, caseTypeHint: ans?.caseType as AgentCaseType | undefined, mode: ilmuMode }),
+      callHakkuAgent({ message: msg, answers: ans, correction, caseTypeHint: ans?.caseType as AgentCaseType | undefined, mode: ilmuMode }),
       sleep(900),
     ]);
     if (!ok()) return;
+    if (correction && r.caseType === "part_time") {
+      const { hourlyRateRm, hoursThisMonth } = r.facts;
+      setAnswers({ ...ans, caseType: "part_time", hourlyRateRm, hoursThisMonth });
+    }
     setAgent(r);
     setReportText(null);
     if (r.questions.length) {
@@ -771,7 +782,8 @@ export default function HakkuDesk() {
         }
         if (read.kind === "unknown") return say(S().dontKnow);
         if (read.kind === "none") return say(nudgeFor(question.key));
-        const next = { ...answers, [question.key]: String(read.value) };
+        const update = question.key === "hourlyRateRm" && agent?.caseType === "part_time" ? readPartTimeUpdate(text) : {};
+        const next = { ...answers, ...(update.hoursThisMonth === undefined ? {} : { hoursThisMonth: update.hoursThisMonth }), [question.key]: String(read.value) };
         setAnswers(next);
         void runAgentStep(message, next);
         return;
@@ -782,6 +794,13 @@ export default function HakkuDesk() {
       return;
     }
     if (mode === "complaint" && agent) {
+      if (agent.caseType === "part_time" && agent.report && !displayLabel) {
+        const update = readPartTimeUpdate(text);
+        if (update.hourlyRateRm !== undefined || update.hoursThisMonth !== undefined) {
+          void runAgentStep(message, { ...answers, caseType: "part_time" }, text);
+          return;
+        }
+      }
       const said = classifyCase(text);
       if (!(said && said !== agent.caseType)) {
         // After a report: extra details update the same case instead of starting over.
@@ -1198,6 +1217,7 @@ export default function HakkuDesk() {
     const { kind, target } = pending;
     setPending(null);
     setChecked(false);
+    if (target === "complaint" && !agent?.report) return;
     const text = fullText(target);
     if (kind === "gmail" || kind === "mail") {
       // Phones: the default mail app (Gmail app on most Android phones). Desktop: Gmail in the browser.
