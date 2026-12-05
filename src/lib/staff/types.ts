@@ -32,6 +32,7 @@ export type StaffSubIssue =
 export type StaffLocation = "peninsular" | "sabah" | "sarawak";
 
 export interface StaffCaseFacts {
+  pendingCorrectionField?: "hourlyRateRm";
   categoryConfirmed?: boolean;
   subIssue?: StaffSubIssue;
   location?: StaffLocation;

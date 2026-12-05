@@ -16,7 +16,7 @@ describe("POST /api/staff input validation", () => {
     for (const facts of [
       { hourlyRateRm: 7.6, administrator: true },
       { location: "mars" },
-      { hourlyRateRm: 201 },
+      { hourlyRateRm: 100_001 },
       { hoursThisMonth: Number.POSITIVE_INFINITY },
       { counterpartyName: "x".repeat(161) },
     ]) {
@@ -44,5 +44,44 @@ describe("POST /api/staff input validation", () => {
 
     const accepted = await post({ mode: "demo", lang: "en", userInput: "Check this", history: Array(24).fill(item) });
     expect(accepted.status).toBe(200);
+  });
+
+  it("persists a pending hourly-rate correction across API turns until clarified", async () => {
+    const initialResponse = await post({
+      mode: "demo", lang: "en",
+      userInput: "I am a part-time event worker in Selangor, hourly rate RM7.20, total 36 hours, boss sets shifts.",
+    });
+    const initial = await initialResponse.json();
+    expect(initial.action).toBe("resolve");
+    expect(initial.report.confirmedTotalRm).toBe(54.72);
+
+    const pendingResponse = await post({
+      mode: "demo", lang: "en", category: initial.category, facts: initial.facts,
+      userInput: "My hourly rate is RM7.60 or RM8.00, not sure.",
+    });
+    const pending = await pendingResponse.json();
+    expect(pending.pendingCorrection).toBe(true);
+    expect(pending.facts.pendingCorrectionField).toBe("hourlyRateRm");
+    expect(pending.report).toBeUndefined();
+
+    const followUpResponse = await post({
+      mode: "demo", lang: "en", category: pending.category, facts: pending.facts,
+      userInput: "What should I do next?",
+    });
+    const followUp = await followUpResponse.json();
+    expect(followUp.pendingCorrection).toBe(true);
+    expect(followUp.facts.hourlyRateRm).toBe(7.2);
+    expect(followUp.report).toBeUndefined();
+
+    const clarifiedResponse = await post({
+      mode: "demo", lang: "en", category: followUp.category, facts: followUp.facts,
+      userInput: "RM7.60",
+    });
+    const clarified = await clarifiedResponse.json();
+    expect(clarified.action).toBe("resolve");
+    expect(clarified.facts.hourlyRateRm).toBe(7.6);
+    expect(clarified.facts.pendingCorrectionField).toBeUndefined();
+    expect(clarified.report.confirmedTotalRm).toBe(40.32);
+    expect(clarified.report.politeStep1Message).toContain("RM40.32");
   });
 });

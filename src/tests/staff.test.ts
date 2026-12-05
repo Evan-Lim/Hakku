@@ -90,6 +90,7 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
       "My hourly rate is RM-7.60.",
       "My hourly rate is RM7.600.",
       "My hourly rate is RM999999.",
+      "My hourly rate is RM250.",
       "My hourly rate is RM7.60 and RM8.00.",
     ]) {
       const held = runStaffTurn({ lang: "en", category: initial.category, facts: initial.facts, userInput: bad });
@@ -108,7 +109,62 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     });
     expect(clarified.action).toBe("resolve");
     expect(clarified.report?.confirmedTotalRm).toBe(40.32);
+
+    const highRate = runStaffTurn({ lang: "en", category: initial.category, facts: initial.facts, userInput: "My hourly rate is RM250." });
+    expect(highRate.action).toBe("ask");
+    expect(highRate.facts.hourlyRateRm).toBe(7.2);
+    const highRateConfirmed = runStaffTurn({ lang: "en", category: highRate.category, facts: highRate.facts, userInput: "RM250" });
+    expect(highRateConfirmed.action).toBe("resolve");
+    expect(highRateConfirmed.facts.hourlyRateRm).toBe(250);
   });
+
+  it("keeps an hourly-rate correction pending across unrelated turns until a standalone rate or cancellation", () => {
+    const initial = runStaffTurn({ lang: "en", userInput: "I am a part-time event worker in Selangor, hourly rate RM7.20, total 36 hours, boss sets shifts." });
+    const pending = runStaffTurn({ lang: "en", category: initial.category, facts: initial.facts, userInput: "My hourly rate is RM7.60 or RM8.00, not sure." });
+    expect(pending.facts.pendingCorrectionField).toBe("hourlyRateRm");
+    for (const userInput of ["What should I do next?", "Yes", "36 hours"]) {
+      const next = runStaffTurn({ lang: "en", category: pending.category, facts: pending.facts, userInput });
+      expect(next.action).toBe("ask");
+      expect(next.pendingCorrection).toBe(true);
+      expect(next.facts.hourlyRateRm).toBe(7.2);
+      expect(next.facts.pendingCorrectionField).toBe("hourlyRateRm");
+      expect(next.report).toBeUndefined();
+    }
+    const confirmed = runStaffTurn({ lang: "en", category: pending.category, facts: pending.facts, userInput: "RM7.60" });
+    expect(confirmed.action).toBe("resolve");
+    expect(confirmed.facts.pendingCorrectionField).toBeUndefined();
+    expect(confirmed.report?.confirmedTotalRm).toBe(40.32);
+    const cancelled = runStaffTurn({ lang: "en", category: pending.category, facts: pending.facts, userInput: "Keep the original rate" });
+    expect(cancelled.action).toBe("resolve");
+    expect(cancelled.facts.pendingCorrectionField).toBeUndefined();
+    expect(cancelled.report?.confirmedTotalRm).toBe(54.72);
+  });
+
+  it.each([
+    ["I get RM7.60 or RM8.00 per hour.", "ask", undefined, undefined],
+    ["My hourly rate is not RM7.60.", "ask", undefined, undefined],
+    ["My hourly rate is not RM7.20, it is RM7.60.", "resolve", 7.6, undefined],
+    ["I am paid RM7.60/hour.", "resolve", 7.6, undefined],
+    ["我的时薪其实是RM8.00，工作时间还是36小时。", "resolve", 8, undefined],
+    ["I worked 40 hr.", "resolve", 7.2, 60.8],
+    ["What is the minimum hourly rate?", "resolve", 7.2, 54.72],
+  ] as const)("interprets correction safely for: %s", (userInput, action, rate, total) => {
+    const initial = runStaffTurn({ lang: "en", userInput: "I am a part-time event worker in Selangor, hourly rate RM7.20, total 36 hours, boss sets shifts." });
+    const result = runStaffTurn({ lang: "en", category: initial.category, facts: initial.facts, userInput });
+    expect(result.action).toBe(action);
+    expect(result.facts.hourlyRateRm).toBe(rate ?? 7.2);
+    if (rate !== undefined && total !== undefined) expect(result.report?.confirmedTotalRm).toBe(total);
+  });
+
+  it.each(["My hourly rate is RM7.6.0.", "My hourly rate is RM7e2.", "My hourly rate is RM.60."])(
+    "asks before using malformed hourly token %s", (userInput) => {
+      const initial = runStaffTurn({ lang: "en", userInput: "I am a part-time event worker in Selangor, hourly rate RM7.20, total 36 hours, boss sets shifts." });
+      const result = runStaffTurn({ lang: "en", category: initial.category, facts: initial.facts, userInput });
+      expect(result.action).toBe("ask");
+      expect(result.pendingCorrection).toBe(true);
+      expect(result.facts.hourlyRateRm).toBe(7.2);
+    }
+  );
 
   it("ignores unrelated dates and amounts, and applies sequential rate corrections to the latest value", () => {
     const initial = runStaffTurn({
@@ -456,6 +512,23 @@ describe("Hakku Virtual Staff 4-Category Detailed Engine", () => {
     expect(mismatched.hourlyRateRm).toBeUndefined();
     expect(mismatched.location).toBeUndefined();
     expect("unsupported" in mismatched).toBe(false);
+
+    const salaryAndOt = guardStaffFactsAgainstText(
+      { basicSalaryRm: 100, otPaidRm: 1800 },
+      "My basic salary is RM1800 and I was paid RM100 for OT."
+    );
+    expect(salaryAndOt.basicSalaryRm).toBeUndefined();
+    expect(salaryAndOt.otPaidRm).toBeUndefined();
+    const rateAndHours = guardStaffFactsAgainstText(
+      { hourlyRateRm: 36, hoursThisMonth: 7.6 },
+      "My hourly rate is RM7.60 and total hours 36."
+    );
+    expect(rateAndHours.hourlyRateRm).toBeUndefined();
+    expect(rateAndHours.hoursThisMonth).toBeUndefined();
+    expect(guardStaffFactsAgainstText({ epfNotDeducted: true }, "Hello").epfNotDeducted).toBeUndefined();
+    expect(guardStaffFactsAgainstText({ alreadyStamped: true }, "Hello").alreadyStamped).toBeUndefined();
+    expect(guardStaffFactsAgainstText({ hourlyRateRm: 201 }, "My hourly rate is RM201.").hourlyRateRm).toBeUndefined();
+    expect(guardStaffFactsAgainstText({ location: "sabah" }, "I work in Sabah.").location).toBe("sabah");
 
     const scrubbed = scrubPiiText("My IC is 950102-14-5566 and phone 012-3456789");
     expect(scrubbed).toContain("[IC_REDACTED]");
