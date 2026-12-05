@@ -766,21 +766,21 @@ export default function TanyaPage() {
           {question && (
             <section className="hk-in space-y-3 rounded-xl border-2 border-otl-warning-200 bg-bg-white p-4">
               <p className="text-body-lg font-semibold">{question.text}</p>
-              {question.kind === "number" && (
+              {(question.kind === "number" || question.kind === "text") && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
                     // Keep a leading minus so the agent can reject it and ask again.
-                    answer(question.key, answerDraft.replace(/[^0-9.-]/g, ""));
+                    answer(question.key, question.kind === "text" ? answerDraft.trim() : answerDraft.replace(/[^0-9.-]/g, ""));
                   }}
                   className="flex gap-2"
                 >
                   <input
                     aria-label={question.text}
-                    inputMode="decimal"
+                    inputMode={question.kind === "text" ? "text" : "decimal"}
                     value={answerDraft}
                     onChange={(e) => setAnswerDraft(e.target.value)}
-                    placeholder={tx.typeNumber}
+                    placeholder={question.kind === "number" ? tx.typeNumber : undefined}
                     className="h-12 min-w-0 flex-1 rounded-lg border border-otl-gray-200 bg-bg-white px-3 text-body-lg text-txt-black-900"
                   />
                   <button type="submit" disabled={loading} className="min-h-12 rounded-lg bg-bg-primary-600 px-5 font-semibold text-white">
