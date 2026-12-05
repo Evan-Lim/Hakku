@@ -16,7 +16,8 @@ import { isDocx, readDocx } from "@/lib/files/readDocx";
 import { contractToAnswers, interpretAnswer, readPartTimeUpdate } from "@/lib/agent/answers";
 import { readDayHoursList } from "@/lib/agent/payEvidence";
 import CaseFactsReview, { canReviewCaseFacts } from "./CaseFactsReview";
-import { answerFaq, isQuestion, looksLikeClaim, smallTalk, type FaqAnswer } from "@/lib/agent/faq";
+import { answerFaq, isGeneralQuestion, isQuestion, justAsking, looksLikeClaim, smallTalk, type FaqAnswer } from "@/lib/agent/faq";
+import { answerGov } from "@/lib/agent/gov";
 import { askHakku } from "@/lib/agent/askBridge";
 import Intro from "./Intro";
 import HakkuLogo from "./HakkuLogo";
@@ -53,6 +54,9 @@ const isMeaningful = (text: string) => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+/** Government topics that beat a similar work-rights answer ("EPF 怎么提款" is about withdrawing, not contributions). */
+const GOV_FIRST = new Set(["epf_withdraw", "socso_claim", "passport_ic", "scam", "emergency", "tax", "str"]);
 
 const T = {
   en: {
@@ -106,7 +110,9 @@ const T = {
     dontKnow: "That's OK. It's usually on your payslip, offer letter or bank statement. A rough number is fine too, you can fix it in the report later.",
     maybeOwed: (n: number) => `Nothing is owed for certain yet, but you may be owed ${rm(n)} depending on the outcome. I've written down the next steps.`,
     faqContract: (title: string) => `Your contract has this too: "${title}". I've marked it in your report.`,
-    askFallback: "I can answer questions about pay, minimum wage, overtime, leave, deductions, notice, EPF and SOCSO. Could you ask it another way, or tell me what happened at work?",
+    askFallback: "I'm not sure about that one, and I'd rather not guess. I can answer questions about pay, minimum wage, overtime, leave, deductions, notice, EPF and SOCSO, and point you to the right government office (LHDN, KWSP, JPJ, Imigresen…). Could you ask it another way?",
+    dontKnow2: "No problem. If you only wanted to ask a question, just ask it and I'll answer. If you want me to work out what you're owed, a rough number is enough to start.",
+    backTo: (q: string) => `Back to your case: ${q}`,
     afterReport: "Your report is ready. Tell me more details to update it, ask me a question, or tap New case to start something else.",
     dH: "Your details (fills in the [brackets] in the letter)", dName: "Your full name (as in MyKad)", dCo: "Company / employer name", dPhone: "Phone number",
     mLeft: (xs: string) => `Still blank: ${xs}. Fill these in before you send.`,
@@ -198,7 +204,9 @@ const T = {
     dontKnow: "Tak apa. Biasanya ada dalam slip gaji, surat tawaran atau penyata bank. Anggaran pun boleh, anda boleh betulkan dalam laporan nanti.",
     maybeOwed: (n: number) => `Belum ada jumlah yang pasti tertunggak, tetapi anda mungkin berhak ${rm(n)} bergantung pada keputusan. Saya sudah tulis langkah seterusnya.`,
     faqContract: (title: string) => `Kontrak anda juga ada perkara ini: "${title}". Saya sudah tandakan dalam laporan anda.`,
-    askFallback: "Saya boleh jawab soalan tentang gaji, gaji minimum, kerja lebih masa, cuti, potongan gaji, notis, KWSP dan PERKESO. Boleh tanya dengan cara lain, atau ceritakan apa yang berlaku di tempat kerja?",
+    askFallback: "Saya kurang pasti tentang itu, dan saya tidak mahu meneka. Saya boleh jawab soalan tentang gaji, gaji minimum, kerja lebih masa, cuti, potongan gaji, notis, KWSP dan PERKESO, dan tunjukkan pejabat kerajaan yang betul (LHDN, KWSP, JPJ, Imigresen…). Boleh tanya dengan cara lain?",
+    dontKnow2: "Tak apa. Kalau anda cuma nak tanya soalan, tanya sahaja dan saya jawab. Kalau nak saya kira berapa yang patut anda dapat, anggaran pun cukup untuk mula.",
+    backTo: (q: string) => `Berbalik kepada kes anda: ${q}`,
     afterReport: "Laporan anda sudah siap. Beritahu butiran lanjut untuk mengemas kininya, tanya soalan, atau tekan Kes baharu untuk mula perkara lain.",
     dH: "Butiran anda (mengisi [kurungan] dalam surat)", dName: "Nama penuh (seperti dalam MyKad)", dCo: "Nama syarikat / majikan", dPhone: "Nombor telefon",
     mLeft: (xs: string) => `Masih kosong: ${xs}. Isi sebelum menghantar.`,
@@ -244,6 +252,7 @@ const T = {
 // What Hakku says out loud, in Chinese. Buttons and the report panel stay in the UI language
 // (EN/BM); the formal report is always BM.
 const sayZh = (btn: string) => ({
+  reviewPrompt: "打开草稿前，请先在报告栏核对案件资料。",
   contractAsk: "好，签之前我们先检查。把合约拍照传给我，或者把内容贴进来。",
   reading: "我先看看你的合约。",
   needText: "这张照片我在这里读不到。请把合约内容贴进来，或者试试示例合约。",
@@ -267,7 +276,9 @@ const sayZh = (btn: string) => ({
   dontKnow: "没关系。通常可以在工资单、录取信或银行记录里找到。大概的数字也可以，之后可以在报告里改。",
   maybeOwed: (n: number) => `目前还没有确定欠你的钱，但视结果而定，你可能可以拿到 ${rm(n)}。下一步要做什么我已经写好了。`,
   faqContract: (title: string) => `你的合约里也有这一条：「${title}」，我已经在报告里标出来了。`,
-  askFallback: "我可以回答关于薪水、最低工资、加班、假期、扣薪、通知期、公积金和社险的问题。可以换个方式问吗？或者告诉我工作上发生了什么事。",
+  askFallback: "这个我不太确定，不想乱回答。薪水、最低工资、加班、假期、扣薪、通知期、公积金和社险的问题我都可以答，也可以告诉你该找哪个政府部门（LHDN、KWSP、JPJ、移民局等）。可以换个方式问吗？",
+  dontKnow2: "没关系。如果你只是想问问题，直接问我就好，我会回答你。如果想让我算你应该拿多少钱，给个大概的数字就可以开始。",
+  backTo: (q: string) => `回到你刚才的情况：${q}`,
   pickRole: "请在下面选一个最符合你的，或多说一点，例如「我是全职收银员」或「我是 Grab 骑手」。",
   noMatch2: "我还需要一些数字才能算。例如：「底薪RM2,000，加班10小时没付」、「迟到被扣RM50」或「两个月薪水没发」。你也可以直接问我问题。",
   otherContract: "如果要检查另一份合约，请上传或贴上内容。",
@@ -691,6 +702,9 @@ export default function HakkuDesk() {
 
   // ---------- complaint flow (one-prompt agent) ----------
   const lastAsked = useRef<string | null>(null);
+  const unknownCount = useRef(0);
+  // A case put on hold when the user said "I just want to know…"; a later number picks it up again.
+  const parked = useRef<{ message: string; answers: AgentRequest["answers"]; key: string } | null>(null);
   const lastNoMatch = useRef(false);
   const talkLang = (): "en" | "ms" | "zh" => {
     const tl = talkRef.current ?? langRef.current;
@@ -702,15 +716,19 @@ export default function HakkuDesk() {
     let reply = faq.text[lang];
     const hit = contract?.findings.find((f) => f.level !== "ok" && faq.findingIds?.includes(f.id));
     if (hit) reply += " " + S().faqContract(lang === "ms" ? hit.titleMs : hit.titleEn);
-    if (mode === "complaint" && question) reply += " " + question.text;
+    if (mode === "complaint" && question) reply += " " + S().backTo(question.text);
     say(reply);
   };
-  const askNow = async (text: string) => {
+  // A general question with no ready answer: ILMU (live) with the recent chat, else the
+  // government directory, else say honestly what Hakku can answer. Then pick up any open question.
+  const askNow = async (text: string, resume?: string) => {
     setBusy(true);
     go("law", true);
-    const answer = await askHakku({ question: text, lang: talkLang(), mode: ilmuMode, contractText: contract?.sourceText });
+    const history = caps.slice(-8).map((c) => ({ role: c.w === "u" ? ("user" as const) : ("assistant" as const), content: c.text })).filter((m) => m.content);
+    const gov = answerGov(text);
+    const answer = await askHakku({ question: text, lang: talkLang(), mode: ilmuMode, contractText: contract?.sourceText, history });
     go("ask");
-    say(answer ?? S().askFallback);
+    say((answer ?? (gov ? gov.text[talkLang()] : S().askFallback)) + (resume ? " " + resume : ""));
     setBusy(false);
   };
   const nudgeFor = (key: string) => (key === "hourlyRateRm" || key === "basicSalaryRm" ? S().payNudge : S().numNudge);
@@ -791,7 +809,7 @@ export default function HakkuDesk() {
     await sleep(1200);
     if (!ok()) return;
     go("confirm");
-    say(canReviewCaseFacts(r) ? t.reviewPrompt : S().reportReady);
+    say(canReviewCaseFacts(r) ? S().reviewPrompt : S().reportReady);
     setBusy(false);
   };
 
@@ -818,11 +836,35 @@ export default function HakkuDesk() {
         return;
       }
       // A general question ("Can they cut my pay for being late?") gets a direct answer.
+      // "I don't know, I just want to know the minimum wage": they're asking, not opening a case.
+      const onlyAsking = justAsking(text);
+      if (onlyAsking && mode === "complaint") {
+        parked.current = question ? { message, answers, key: question.key } : null;
+        setQuestion(null);
+        setAgent(null);
+        setMode(null);
+        lastAsked.current = null;
+        unknownCount.current = 0;
+      }
+      const openQ = !onlyAsking && mode === "complaint" ? question : null;
+      // Everyday government matters ("EPF 怎么提款", "perlu bayar cukai kalau gaji 3000?") go to the
+      // right agency, even with numbers in them, as long as it's a question and not a story.
+      const gov = answerGov(text);
+      if (gov && (isQuestion(text) || onlyAsking) && !looksLikeClaim(text) && (GOV_FIRST.has(gov.id) || !answerFaq(text))) {
+        void askNow(text, openQ ? S().backTo(openQ.text) : undefined);
+        return;
+      }
       const faq = answerFaq(text);
       // Numbers like "12 hours a day" are fine in a question; RM amounts mean a calculation.
       const hasMoney = /RM\s?\d|\d{3,}/i.test(text);
       if (faq && (!hasMoney || (faq.id === "deduction" && isQuestion(text)))) {
-        answerFaqNow(faq);
+        if (onlyAsking) say(faq.text[talkLang()]);
+        else answerFaqNow(faq);
+        return;
+      }
+      // Any other general question ("怎么报税", "What is EIS?") gets an answer, not a pay form.
+      if ((onlyAsking || isGeneralQuestion(text)) && !isContractQuestion(text)) {
+        void askNow(text, openQ ? S().backTo(openQ.text) : undefined);
         return;
       }
     }
@@ -871,7 +913,11 @@ export default function HakkuDesk() {
           void runAgentStep(`${message}. ${text}`, switched);
           return;
         }
-        if (read.kind === "unknown") return say(S().dontKnow);
+        if (read.kind === "unknown") {
+          unknownCount.current += 1;
+          return say(unknownCount.current > 1 ? S().dontKnow2 : S().dontKnow);
+        }
+        unknownCount.current = 0;
         if (read.kind === "none") return say(nudgeFor(question.key));
         const update = question.key === "hourlyRateRm" && agent?.caseType === "part_time" ? readPartTimeUpdate(text) : {};
         const next = { ...answers, ...(update.hoursThisMonth === undefined ? {} : { hoursThisMonth: update.hoursThisMonth }), [question.key]: String(read.value) };
@@ -914,6 +960,19 @@ export default function HakkuDesk() {
       }
       return;
     }
+    if (mode === null && parked.current && /^\s*(?:RM\s*)?\d/i.test(text)) {
+      // "RM1500" after a question: carry on with the case that was put on hold.
+      const p = parked.current;
+      parked.current = null;
+      const read = interpretAnswer(p.key as Parameters<typeof interpretAnswer>[0], text, (p.answers?.caseType as AgentCaseType | undefined) ?? null);
+      if (read.kind === "value") {
+        const next = { ...p.answers, [p.key]: String(read.value) };
+        setMessage(p.message);
+        setAnswers(next);
+        void runAgentStep(p.message, next);
+        return;
+      }
+    }
     if (mode === null && !isContractQuestion(text) && !isMeaningful(text)) {
       say(S().tellMore);
       return;
@@ -941,6 +1000,7 @@ export default function HakkuDesk() {
     const said = classifyCase(text);
     if (said && seed?.caseType && said !== seed.caseType) seed = {};
     lastAsked.current = null;
+    parked.current = null;
     setMessage(text);
     setAnswers(seed);
     void runAgentStep(text, seed);

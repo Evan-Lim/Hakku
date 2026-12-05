@@ -11,6 +11,7 @@ const schema = z.object({
   lang: z.enum(["en", "ms", "zh", "ta"]).optional(),
   mode: z.enum(["demo", "live"]).optional(),
   contractText: z.string().max(8000).optional(),
+  history: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(2000) })).max(12).optional(),
 });
 
 const FACTS = `Malaysian employment facts (Employment Act 1955 as amended 2022, Minimum Wages Order 2024):
@@ -24,9 +25,24 @@ const FACTS = `Malaysian employment facts (Employment Act 1955 as amended 2022, 
 - Non-compete after leaving is generally void (Contracts Act 1950 s.28).
 - Complaints about wages/leave/OT: Labour Department (JTKSM) via the Working for Workers portal.`;
 
-const SYSTEM = `You are Hakku, a friendly work-rights helper for workers in Malaysia. Answer the user's question in at most 4 short sentences, in the SAME language they wrote in (Malay, English, Chinese or Tamil; plain words, no jargon).
-Use ONLY the facts below or the user's contract text if given. If the answer is not covered, say you're not sure and suggest asking the Labour Department (JTKSM) or HR. Never invent numbers, sections or laws. Never say a contract is "safe". End with one practical next step when useful.
-${FACTS}`;
+const GOV = `Where to go for everyday matters in Malaysia (agency, website, hotline):
+- Income tax, e-Filing, STR (Sumbangan Tunai Rahmah): LHDN / HASiL, mytax.hasil.gov.my, bantuantunai.hasil.gov.my, HASiL Care Line 03-8911 1000.
+- EPF balance/withdrawals: KWSP i-Akaun app, kwsp.gov.my, 03-8922 6000. SOCSO/EIS claims: PERKESO, perkeso.gov.my, 1-300-22-8000.
+- Passport: Imigresen (imi.gov.my). MyKad: JPN (jpn.gov.my). Both at UTC too. Road tax, licence, JPJ summons: MyJPJ app, jpj.gov.my.
+- PTPTN: ptptn.gov.my / myPTPTN app. Consumer complaints: KPDN, Ez ADU KPDN app, 1-800-886-800.
+- Scam transfer: call 997 (National Scam Response Centre) at once, then bank + police report. Emergency: 999 (112 on mobile). Weather: MetMalaysia met.gov.my / myCuaca.
+- Wages, leave, overtime, dismissal at work: Labour Department (JTKSM, jtksm.mohr.gov.my); unfair dismissal: Industrial Relations Department within 60 days.`;
+
+const SYSTEM = `You are Hakku, a friendly digital officer at a Malaysian government help desk. Your speciality is work rights, but people may ask you anything about daily life in Malaysia, and you answer like a helpful, honest counter officer would.
+How to answer:
+- Answer the question that was actually asked, directly, first. Do not ask for their salary or start a claim unless they describe something that happened to them and want it worked out.
+- Reply in the language the user mostly used (Malay, English, Chinese or Tamil). If they mix languages (bahasa rojak), use the one with the most words. Plain words, at most 5 short sentences.
+- For work-rights figures use ONLY the facts below. For other topics you may use general knowledge, but never invent amounts, dates, eligibility rules, phone numbers or laws: if you're not certain, say so and name the right agency and its website from the list below.
+- If a question is outside anything a help desk handles (or is just chat), answer briefly and kindly, then mention what you can help with.
+- Never give legal certainty ("you will win", "this contract is safe"). End with one practical next step when useful.
+${FACTS}
+
+${GOV}`;
 
 export async function POST(req: NextRequest) {
   let body: unknown;
@@ -37,17 +53,18 @@ export async function POST(req: NextRequest) {
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ answer: null }, { status: 400 });
-  const { question, mode, contractText } = parsed.data;
+  const { question, mode, contractText, history } = parsed.data;
   const client = resolveEffectiveMode(mode).activeMode === "live" ? getIlmuClient() : null;
   if (!client) return NextResponse.json({ answer: null });
   try {
     const res = await client.chat.completions.create({
       model: ILMU_CONFIG.chatModel,
       temperature: 0.2,
-      max_tokens: 350,
+      max_tokens: 450,
       messages: [
         { role: "system", content: SYSTEM },
         ...(contractText ? [{ role: "system" as const, content: `The user's contract text:\n${contractText.slice(0, 6000)}` }] : []),
+        ...(history ?? []).slice(-8).map((m) => ({ role: m.role, content: m.content.slice(0, 1200) })),
         { role: "user", content: question },
       ],
     });
