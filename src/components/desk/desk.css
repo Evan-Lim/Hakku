@@ -474,3 +474,10 @@
 .hkd .heard .hact button{border:0;background:#fff;color:var(--blue);font:800 12px "Plus Jakarta Sans",sans-serif;border-radius:999px;min-height:30px;padding:0 12px;cursor:pointer}
 @media(max-width:600px){.hkd .heard.open{max-width:calc(100% - 28px);bottom:60px}}
 .hkd .heard{pointer-events:auto}
+/* details that fill the [brackets] in letters; extra email link; modal warning */
+.hkd .hkd-details{display:grid;gap:6px;margin:4px 0 10px}
+.hkd .hkd-details .hkd-h4{margin:0 0 2px;font-size:13px;color:var(--mute)}
+.hkd .hkd-details input{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;font:inherit;font-size:14px;color:var(--ink);background:#fff}
+.hkd .hkd-details input:focus{outline:2px solid var(--blue);outline-offset:1px}
+.hkd .hkd-linkbtn{background:none;border:0;padding:2px 0;color:var(--blue);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;justify-self:start}
+.hkd .hkd-warn{background:#fff7e6;border:1px solid #f5c26b;color:#8a4b00;border-radius:10px;padding:8px 10px;font-size:14px}

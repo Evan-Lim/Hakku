@@ -91,6 +91,23 @@ function employeeFindings(f: AgentFacts): AgentFinding[] {
       workingEn: `With ${yrs} years of service, the statutory notice period is ${weeks} weeks (${rmText(monthly)} × 12 ÷ 52 × ${weeks} weeks = ${rmText(noticePay)}) under ${sec} of the ${ordEn}.`,
       citation: `${ordEn}, ${sec}`,
     });
+    // Termination benefits (Employment (Termination and Lay-Off Benefits) Regulations 1980):
+    // 12+ months' service and not dismissed for misconduct. 10 / 15 / 20 days' pay per year of service.
+    const covered = monthly <= STATUTORY_CONSTANTS_2026.ea1955OtWageCeilingRm || f.manualOrDriver === true;
+    if (yrs >= 1 && covered) {
+      const perYear = yrs >= 5 ? 20 : yrs >= 2 ? 15 : 10;
+      const orp = round2((f.basicSalaryRm ?? 0) / 26);
+      const tb = round2(orp * perYear * yrs);
+      out.push({
+        level: "conditional",
+        titleMs: `Faedah penamatan (${perYear} hari gaji bagi setiap tahun)`,
+        titleEn: `Termination benefits (${perYear} days' pay per year)`,
+        amountRm: tb,
+        workingMs: `Jika anda diberhentikan bukan kerana salah laku (contohnya lebihan pekerja atau tanpa sebab), anda berhak ${perYear} hari gaji bagi setiap tahun perkhidmatan: ${rmText(orp)} × ${perYear} hari × ${yrs} tahun = ${rmText(tb)}. Ini tidak dikira dalam jumlah sehingga sebab pemberhentian disahkan.`,
+        workingEn: `If you were let go for a reason other than misconduct (for example redundancy, or no reason given), you're owed ${perYear} days' pay for each year of service: ${rmText(orp)} × ${perYear} days × ${yrs} years = ${rmText(tb)}. It's kept out of the total until the reason for dismissal is clear.`,
+        citation: "Employment (Termination and Lay-Off Benefits) Regulations 1980, reg. 6; Employment Act 1955 s.60J",
+      });
+    }
   }
   if ((f.basicSalaryRm ?? 0) > 0) {
     const otCovered = (f.basicSalaryRm ?? 0) <= STATUTORY_CONSTANTS_2026.ea1955OtWageCeilingRm || f.manualOrDriver === true;
@@ -131,18 +148,76 @@ function employeeFindings(f: AgentFacts): AgentFinding[] {
       } else {
         out.push({
           level: POTENTIAL.has(x.code) ? ("potential" as const) : ("verified" as const),
-          titleMs: x.titleBm, titleEn: x.titleEn, amountRm: round2(x.varianceRm),
+          titleMs: isOt ? "Kerja lebih masa tidak dibayar sepenuhnya" : x.titleBm,
+          titleEn: isOt ? "Overtime not paid in full" : x.titleEn,
+          amountRm: round2(x.varianceRm),
           workingMs: x.detailBm, workingEn: x.detailEn, citation: `${x.citation.act}, ${x.citation.section}`,
         });
       }
     }
   }
-  if ((f.restDayHours ?? 0) > 0 || (f.publicHolidayHours ?? 0) > 0) {
+  // Rest-day (s.60(3)) and public-holiday (s.60D(3)) work, monthly-rated, normal day = 8 hours.
+  // Hours are split into days of up to 8; a single day is the usual case ("8 hours on my rest day").
+  if (((f.restDayHours ?? 0) > 0 || (f.publicHolidayHours ?? 0) > 0) && (f.basicSalaryRm ?? 0) > 0) {
+    const monthly = f.basicSalaryRm ?? 0;
+    const covered = monthly <= STATUTORY_CONSTANTS_2026.ea1955OtWageCeilingRm || f.manualOrDriver === true;
+    const orp = round2(monthly / 26);
+    const hrp = round2(orp / 8);
+    const days = (h: number) => {
+      const out: number[] = [];
+      let left = h;
+      while (left > 0 && out.length < 31) {
+        out.push(Math.min(left, 8));
+        left -= 8;
+      }
+      return out;
+    };
+    const parts: { en: string; ms: string; amt: number }[] = [];
+    const rd = f.restDayHours ?? 0;
+    if (rd > 0) {
+      let amt = 0;
+      for (const h of days(rd)) amt += h <= 4 ? orp / 2 : orp;
+      amt = round2(amt);
+      const nd = days(rd).length;
+      parts.push({
+        amt,
+        en: `Rest day: ${rd} hours${nd > 1 ? ` (counted as ${nd} days of up to 8 hours)` : ""}. Up to 4 hours a day is half a day's pay, more than 4 hours is one day's pay (ORP ${rmText(orp)}): ${rmText(amt)}.`,
+        ms: `Hari rehat: ${rd} jam${nd > 1 ? ` (dikira sebagai ${nd} hari, sehingga 8 jam sehari)` : ""}. Sehingga 4 jam sehari dibayar ½ hari gaji, lebih 4 jam dibayar 1 hari gaji (KGB ${rmText(orp)}): ${rmText(amt)}.`,
+      });
+    }
+    const ph = f.publicHolidayHours ?? 0;
+    if (ph > 0) {
+      const nd = days(ph).length;
+      const amt = round2(nd * 2 * orp);
+      parts.push({
+        amt,
+        en: `Public holiday: ${ph} hours${nd > 1 ? ` (${nd} days)` : ""}. Each holiday worked is paid 2 extra days' pay on top of your salary (2 × ${rmText(orp)}): ${rmText(amt)}.`,
+        ms: `Cuti umum: ${ph} jam${nd > 1 ? ` (${nd} hari)` : ""}. Setiap hari cuti umum yang bekerja dibayar 2 hari gaji tambahan selain gaji bulanan (2 × ${rmText(orp)}): ${rmText(amt)}.`,
+      });
+    }
+    const total = round2(parts.reduce((a, x) => a + x.amt, 0));
+    const sure = covered && f.specialDayUnpaid === true;
     out.push({
-      level: "conditional", titleMs: "Kerja pada hari rehat / cuti umum", titleEn: "Rest-day and public-holiday work", amountRm: 0,
-      workingMs: "Kerja pada hari rehat dibayar ½ atau 1 hari gaji (bergantung pada jam), dan 2× kadar sejam untuk jam melebihi waktu biasa (s.60(3)). Kerja pada cuti umum dibayar 2 hari gaji, dan 3× kadar sejam untuk jam melebihi waktu biasa (s.60D(3)). Kami perlukan jam bagi setiap hari untuk mengira dengan tepat, jadi jam ini tidak dikira dalam OT biasa.",
-      workingEn: "Rest-day work is paid half or one day's pay (depending on the hours), plus 2× the hourly rate beyond normal hours (s.60(3)). Public-holiday work is paid two days' pay, plus 3× the hourly rate beyond normal hours (s.60D(3)). We need the hours for each day to work it out, so these hours are not counted as normal-day OT.",
+      level: sure ? "verified" : "conditional",
+      titleMs: "Bayaran kerja hari rehat / cuti umum",
+      titleEn: "Rest-day / public-holiday pay",
+      amountRm: total,
+      workingMs: `${parts.map((x) => x.ms).join(" ")} Kadar sejam (KBJ) ialah ${rmText(hrp)}; jam melebihi 8 sehari dibayar 2× (hari rehat) atau 3× (cuti umum) kadar ini.${covered ? (sure ? "" : " Jumlah ini dikira jika anda belum dibayar untuk hari tersebut.") : " Gaji anda melebihi RM4,000, jadi kadar ini terpakai hanya jika anda pekerja manual atau pemandu; jika tidak, ikut kontrak."}`,
+      workingEn: `${parts.map((x) => x.en).join(" ")} Your hourly rate (HRP) is ${rmText(hrp)}; hours beyond 8 in a day are paid at 2× (rest day) or 3× (public holiday) this rate.${covered ? (sure ? "" : " This applies if you weren't paid for these days.") : " Your pay is above RM4,000, so these rates only apply if you do manual work or drive; otherwise your contract decides."}`,
       citation: "Employment Act 1955 (Act 265), s.60(3) & s.60D(3)",
+    });
+  }
+  // Fines or cuts from wages (lateness, mistakes, damage) are not lawful deductions (s.24).
+  if ((f.penaltyDeductionRm ?? 0) > 0) {
+    const pen = round2(f.penaltyDeductionRm!);
+    out.push({
+      level: "verified",
+      titleMs: "Potongan gaji yang tidak dibenarkan",
+      titleEn: "Deduction from wages not allowed",
+      amountRm: pen,
+      workingMs: `Majikan memotong ${rmText(pen)} daripada gaji anda sebagai denda atau penalti. Di bawah s.24 ${ordMs}, majikan hanya boleh membuat potongan yang dibenarkan undang-undang (KWSP, PERKESO, SIP, cukai, pendahuluan gaji, lebihan bayaran, atau potongan bertulis untuk faedah anda). Denda kerana lewat, silap atau kerosakan tidak termasuk, jadi ${rmText(pen)} patut dipulangkan.`,
+      workingEn: `Your employer took ${rmText(pen)} from your wages as a fine or penalty. Under s.24 of the ${ordEn}, an employer may only make lawful deductions (EPF, SOCSO, EIS, tax, salary advances, overpayments, or written-consent deductions for your benefit). Fines for lateness, mistakes or damage aren't on that list, so ${rmText(pen)} should be paid back.`,
+      citation: `${ordEn}, s.24`,
     });
   }
   if (f.epfNotDeducted) {
