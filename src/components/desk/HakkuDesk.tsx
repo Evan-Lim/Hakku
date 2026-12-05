@@ -16,6 +16,9 @@ import { isDocx, readDocx } from "@/lib/files/readDocx";
 import { contractToAnswers, interpretAnswer } from "@/lib/agent/answers";
 import { answerFaq, isQuestion, looksLikeClaim, smallTalk, type FaqAnswer } from "@/lib/agent/faq";
 import { askHakku } from "@/lib/agent/askBridge";
+import Intro from "./Intro";
+import HakkuLogo from "./HakkuLogo";
+import { chime } from "./chime";
 import { buildMailtoUrl } from "@/lib/agent/handoff";
 import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/lib/agent/contract";
 import { detectTalkLang, type TalkLang } from "@/lib/agent/language";
@@ -55,6 +58,17 @@ const T = {
     sideH: "Case steps", casesH: "My cases", sideHint: "What Hakku is doing now.", newc: "New case", send: "Send",
     ph: "Ask Hakku anything about your job…", you: "You", sign: "not a government agency", b3: "Please check", askQ: "Quick question…", writeH: "COMPLAINT DRAFT",
     st: { listen: "Listen", ask: "Ask", read: "Read document", law: "Check the law", calc: "Calculate", write: "Write it up", confirm: "Your check" } as Record<Stage, string>,
+    stInfo: {
+      listen: "Tell Hakku what happened, by voice or typing, in any language.",
+      ask: "Hakku asks only what it still needs, like your salary or hours.",
+      read: "Upload a contract or payslip and Hakku reads every term.",
+      law: "Each point is checked against the Employment Act 1955.",
+      calc: "Hakku works out what you're owed, with the working shown.",
+      write: "Hakku writes the message to HR or the report to JTKSM.",
+      confirm: "You check every line and send it yourself.",
+    } as Record<Stage, string>,
+    stGo: { listen: "Start talking", ask: "Type an answer", read: "Open documents", law: "See the findings", calc: "See the amounts", write: "Open the report", confirm: "Open the report" } as Record<Stage, string>,
+    howBtn: "How it works", recNow: "Recording", recStop: "tap the mic to stop",
     pill: { listen: "Listening", ask: "Waiting for you", read: "Reading your document", law: "Checking the law", calc: "Calculating", write: "Writing", confirm: "Waiting for your check" } as Record<Stage, string>,
     greet: "Hi, I'm Hakku. Ask me anything about your job: a contract you're about to sign, your pay, overtime or leave. Talk or type, in any language.",
     contractAsk: "Sure, let's check it before you sign. Send me a photo of the contract, or paste its text.",
@@ -130,6 +144,17 @@ const T = {
     sideH: "Langkah kes", casesH: "Kes saya", sideHint: "Apa yang Hakku sedang buat.", newc: "Kes baharu", send: "Hantar",
     ph: "Tanya Hakku apa sahaja tentang kerja anda…", you: "Anda", sign: "bukan agensi kerajaan", b3: "Sila semak", askQ: "Soalan ringkas…", writeH: "LAPORAN ADUAN",
     st: { listen: "Dengar", ask: "Tanya", read: "Baca dokumen", law: "Semak undang-undang", calc: "Kira", write: "Tulis", confirm: "Semakan anda" } as Record<Stage, string>,
+    stInfo: {
+      listen: "Ceritakan apa yang berlaku, dengan suara atau taip, dalam apa-apa bahasa.",
+      ask: "Hakku hanya tanya apa yang masih perlu, seperti gaji atau jam kerja.",
+      read: "Muat naik kontrak atau slip gaji dan Hakku baca setiap terma.",
+      law: "Setiap perkara disemak dengan Akta Kerja 1955.",
+      calc: "Hakku kira jumlah yang patut anda terima, dengan cara kiraannya.",
+      write: "Hakku tulis mesej kepada HR atau laporan kepada JTKSM.",
+      confirm: "Anda semak setiap baris dan hantar sendiri.",
+    } as Record<Stage, string>,
+    stGo: { listen: "Mula bercakap", ask: "Taip jawapan", read: "Buka dokumen", law: "Lihat dapatan", calc: "Lihat jumlah", write: "Buka laporan", confirm: "Buka laporan" } as Record<Stage, string>,
+    howBtn: "Cara guna", recNow: "Merakam", recStop: "tekan mikrofon untuk berhenti",
     pill: { listen: "Sedang mendengar", ask: "Menunggu anda", read: "Membaca dokumen anda", law: "Menyemak undang-undang", calc: "Mengira", write: "Menulis", confirm: "Menunggu semakan anda" } as Record<Stage, string>,
     greet: "Hai, saya Hakku. Tanya apa sahaja tentang kerja anda: kontrak yang hendak ditandatangani, gaji, kerja lebih masa atau cuti. Bercakap atau taip, dalam apa-apa bahasa.",
     contractAsk: "Baik, mari semak sebelum anda tandatangan. Hantar gambar kontrak, atau tampal teksnya.",
@@ -289,6 +314,8 @@ export default function HakkuDesk() {
   const rateRef = useRef(1);
   rateRef.current = rate;
   const [sideOpen, setSideOpen] = useState(true);
+  const [openStep, setOpenStep] = useState<Stage | null>(null);
+  const [showIntro, setShowIntro] = useState(false);
   const [sideTab, setSideTab] = useState<"steps" | "cases">("steps");
   const [repOpen, setRepOpen] = useState(false);
   const [tab, setTab] = useState<"ev" | "rp">("ev");
@@ -313,6 +340,29 @@ export default function HakkuDesk() {
   const [toast, setToast] = useState("");
   const [cases, setCases] = useState<TrackedCase[]>([]);
   const [listening, setListening] = useState(false);
+  // A sound + vibration when the mic starts and stops, so people know their tap worked.
+  const wasListening = useRef(false);
+  useEffect(() => {
+    if (listening) chime("start");
+    else if (wasListening.current) chime("stop");
+    wasListening.current = listening;
+  }, [listening]);
+  // First visit: show the animated introduction once.
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem("hakku-intro-seen")) setShowIntro(true);
+    } catch {
+      setShowIntro(true);
+    }
+  }, []);
+  const closeIntro = () => {
+    setShowIntro(false);
+    try {
+      localStorage.setItem("hakku-intro-seen", "1");
+    } catch {
+      /* private mode */
+    }
+  };
   const [recSecs, setRecSecs] = useState(0);
   const [transcribing, setTranscribing] = useState(false);
   const [speechLang, setSpeechLang] = useState<SpeechLang>("en");
@@ -1404,6 +1454,7 @@ export default function HakkuDesk() {
 
   return (
     <div className={`hkd app${sideOpen ? "" : " noside"}${repOpen ? " rep-on" : ""}`} lang={L === "ms" ? "ms" : "en"}>
+      {showIntro && <Intro lang={L === "ms" ? "ms" : "en"} onDone={closeIntro} />}
       <div className="blob a" />
       <div className="blob b" />
       <header className="top">
@@ -1414,7 +1465,10 @@ export default function HakkuDesk() {
           <span>{t.steps}</span>
         </button>
         <button type="button" className="brand" onClick={reset}>
-          <i>H</i>Hakku <small>{t.tag}</small>
+          <HakkuLogo className="hkd-logo" size={36} />Hakku <small>{t.tag}</small>
+        </button>
+        <button type="button" className="tbtn hkd-how" onClick={() => setShowIntro(true)}>
+          {t.howBtn}
         </button>
         <span className={`hkd-mode${liveReady && ilmuMode === "live" ? " on" : ""}`} title={liveReady && ilmuMode === "live" ? "YTL ILMU" : ""}>
           {liveReady && ilmuMode === "live" ? "ILMU live" : "Demo"}
@@ -1496,9 +1550,37 @@ export default function HakkuDesk() {
             <div className="spane">
               <p className="hint">{t.sideHint}</p>
               {STAGES.map((k, i) => (
-                <div key={k} className={`step${k === stage ? " cur" : ""}${visited.includes(k) && k !== stage ? " done" : ""}`}>
-                  <span className="dot">{visited.includes(k) && k !== stage ? "✓" : i + 1}</span>
-                  {t.st[k]}
+                <div key={k} className="stepw">
+                  <button
+                    type="button"
+                    className={`step${k === stage ? " cur" : ""}${visited.includes(k) && k !== stage ? " done" : ""}${openStep === k ? " open" : ""}`}
+                    aria-expanded={openStep === k}
+                    onClick={() => setOpenStep((o) => (o === k ? null : k))}
+                  >
+                    <span className="dot">{visited.includes(k) && k !== stage ? "✓" : i + 1}</span>
+                    <span className="sl">{t.st[k]}</span>
+                    <svg className="chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true">
+                      <path d="M9 6l6 6-6 6" />
+                    </svg>
+                  </button>
+                  {openStep === k && (
+                    <div className="stinfo">
+                      <p>{t.stInfo[k]}</p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (k === "listen") void listen();
+                          else if (k === "ask") (document.querySelector(".hkd .box input") as HTMLInputElement | null)?.focus();
+                          else {
+                            setRepOpen(true);
+                            setTab(k === "read" ? "ev" : "rp");
+                          }
+                        }}
+                      >
+                        {t.stGo[k]}
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1669,11 +1751,27 @@ export default function HakkuDesk() {
               </button>
             </div>
             <div className="micw">
+              {listening && (
+                <span className="micrec" role="status">
+                  <i />
+                  {t.recNow} · {t.recStop}
+                </span>
+              )}
               <button className={`mic${listening ? " on" : " idle"}`} type="button" aria-pressed={listening} aria-label={t.speakIn} disabled={transcribing || busy} onClick={() => void listen()}>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                  <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
-                  <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-                </svg>
+                {listening ? (
+                  <span className="bars" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                    <rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor" />
+                    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+                  </svg>
+                )}
               </button>
             </div>
           </form>
