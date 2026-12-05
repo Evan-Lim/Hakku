@@ -46,7 +46,9 @@ const DEFAULT_PROFILE: MyDigitalIdProfile = {
 function buildInitialPayload(): PortalSyncPayload {
   const sme = DEMO_SCENARIOS.find((s) => s.id === "sme-razak") ?? DEMO_SCENARIOS[0];
   const audits = (sme.payrollEmployees ?? []).map(auditEmployeePayroll);
-  const stamp = sme.stampDuty ? calculateStampDuty2026(sme.stampDuty) : undefined;
+  const stamp = sme.stampDuty
+    ? calculateStampDuty2026({ ...sme.stampDuty, asOf: "2026-11-26" })
+    : undefined;
   const gigScenario = DEMO_SCENARIOS.find((s) => s.id === "gig-kumar");
   const gigAudit = gigScenario?.gigCase ? auditGigCase(gigScenario.gigCase) : undefined;
 

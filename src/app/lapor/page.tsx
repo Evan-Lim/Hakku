@@ -24,7 +24,7 @@ const TEXT = {
     copy: "Copy",
     copied: "Copied",
     consent: "I have checked this report and the details are true.",
-    missing: "Please fill in your name, IC number and phone number first.",
+    missing: (list: string) => `Please fill in these required fields first: ${list}.`,
     submit: "Submit report",
     sending: "Submitting…",
     official: "Open the official portal",
@@ -46,7 +46,7 @@ const TEXT = {
     copy: "Salin",
     copied: "Disalin",
     consent: "Saya telah menyemak laporan ini dan maklumat adalah benar.",
-    missing: "Sila isi nama, No. KP dan nombor telefon anda dahulu.",
+    missing: (list: string) => `Sila isi medan wajib ini dahulu: ${list}.`,
     submit: "Hantar laporan",
     sending: "Menghantar…",
     official: "Buka portal rasmi",
@@ -80,7 +80,8 @@ export default function LaporPage() {
     setTemplate(loaded?.fields.find((f) => f.key === "description")?.value ?? "");
   }, []);
 
-  const missing = useMemo(() => missingUserFields(fields).length > 0, [fields]);
+  const missingFields = useMemo(() => missingUserFields(fields), [fields]);
+  const missing = missingFields.length > 0;
   const canSubmit = consent && !missing && status !== "sending";
 
   const fillLetter = (letter: string, fs: PortalField[]) => {
@@ -229,7 +230,7 @@ export default function LaporPage() {
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="h-5 w-5" />
             {tx.consent}
           </label>
-          {missing && <p className="text-body-sm text-txt-warning">{tx.missing}</p>}
+          {missing && <p className="text-body-sm text-txt-warning">{tx.missing(missingFields.map((f) => f.labelMs).join(", "))}</p>}
           {status === "error" && <p className="text-body-sm text-txt-danger">{tx.failed}</p>}
           <Button variant="primary-fill" size="large" className="w-full justify-center" disabled={!canSubmit} onClick={submit}>
             {status === "sending" ? tx.sending : tx.submit}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isContractQuestion } from "@/lib/agent/contract";
 import { runAgent } from "@/lib/agent/runAgent";
 import { classifyCase, detectLanguage, extractFacts, guardFactsAgainstText } from "@/lib/agent/understand";
 import { checkAmountsPreserved } from "@/lib/agent/report";
@@ -137,6 +138,37 @@ describe("runAgent", () => {
     const otFacts = extractFacts("part time RM10/hr, 8 hours OT not paid", "part_time");
     expect(otFacts.otHours).toBe(8);
     expect(otFacts.hoursThisMonth).toBeUndefined();
+  });
+
+  it("handles everyday spelling typos across roles with zero false positives", () => {
+    const ptNoPay = runAgent({ message: "pert timme no pay ot" }, NOW);
+    expect(ptNoPay.caseType).toBe("part_time");
+    expect(ptNoPay.questions[0]?.key).toBe("hourlyRateRm");
+
+    const ptWorked = runAgent({ message: "im a pert timme, worked 40 hrs, paid RM7/hr" }, NOW);
+    expect(ptWorked.caseType).toBe("part_time");
+    expect(ptWorked.facts.hourlyRateRm).toBe(7);
+    expect(ptWorked.facts.hoursThisMonth).toBe(40);
+    expect(ptWorked.questions.map((q) => q.key)).toEqual(["bossSetsShifts"]);
+
+    const empTypo = runAgent({ message: "bos tak byar ovrtime 20 hours, salry RM2,000" }, NOW);
+    expect(empTypo.caseType).toBe("employee");
+    expect(empTypo.facts.basicSalaryRm).toBe(2000);
+    expect(empTypo.facts.otHours).toBe(20);
+    expect(empTypo.totalRm).toBe(288.6);
+
+    const freeTypo = runAgent({ message: "clinet didnt pay my invoce RM2,800, 45 days ago" }, NOW);
+    expect(freeTypo.caseType).toBe("freelancer");
+    expect(freeTypo.totalRm).toBe(2800);
+
+    const gigTypo = runAgent({ message: "Grab suspnd my account 19 days, average RM110 daily" }, NOW);
+    expect(gigTypo.caseType).toBe("gig_rider");
+    expect(gigTypo.conditionalRm).toBe(1045);
+
+    expect(isContractQuestion("HR want me to sgin kontrek")).toBe(true);
+    expect(classifyCase("please check my staff payroll")).toBe("sme");
+    expect(isContractQuestion("web design invoice RM2,000")).toBe(false);
+    expect(classifyCase("web design invoice RM2,000")).toBe("freelancer");
   });
 });
 

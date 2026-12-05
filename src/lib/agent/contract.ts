@@ -2,6 +2,7 @@
 // signed and it is happening) a formal BM report for JTKSM. Pure; runs on the server or in the browser.
 
 import { checkContract, extractContractFacts, type ContractCheck, type ContractFacts, type ContractFinding } from "@/lib/engines/contractEngine";
+import { normalizeTypos } from "./typos";
 import type { FormalBmReport } from "./types";
 
 export interface ContractRequest {
@@ -114,7 +115,8 @@ export function needsTextResponse(meta: Partial<Pick<ContractResponse, "executio
 }
 
 /** Does this message talk about a contract / offer letter (any of our languages)? */
-export function isContractQuestion(text: string): boolean {
+export function isContractQuestion(rawText: string): boolean {
+  const text = normalizeTypos(rawText);
   if (text.length > 600) return true;
   const asksStampOrInvoice = /(invoice|invois|overdue|net\s*\d+|stamp\s*duty|duti\s*setem|e-duti\s*setem|印花税|\bstamp\b.{0,28}\b(?:contract|kontrak|lease|tenancy|sewa)\b|\bsetem\b.{0,28}\b(?:kontrak|sewa)\b)/i.test(text);
   const explicitContractCheck = /(check\s+(?:this|my|the|our|a)?\s*contract|contract\s+check|contract.{0,12}\bok\b|before.{0,15}sign|about to sign|semak\s+kontrak|tandatangan\s+kontrak|签合约|签合同)/i.test(text);
