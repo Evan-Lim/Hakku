@@ -13,6 +13,7 @@ import {
   resolveEffectiveMode,
 } from "@/lib/ilmu/client";
 import {
+  classifyStaffCategory,
   guardStaffFactsAgainstText,
   runStaffTurn,
   scrubPiiText,
@@ -278,8 +279,10 @@ export async function POST(req: NextRequest) {
         : {}),
     };
 
+    const groundedCategory = classifyStaffCategory(data.userInput, data.category, data.facts as StaffCaseFacts | undefined);
     const validCategory =
-      parsedJson.category && CATEGORIES.includes(parsedJson.category) && parsedJson.categoryConfirmed
+      parsedJson.category && CATEGORIES.includes(parsedJson.category) && parsedJson.categoryConfirmed &&
+      groundedCategory.confirmed && groundedCategory.category === parsedJson.category
         ? parsedJson.category
         : undefined;
     const validSub =
