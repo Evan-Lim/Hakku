@@ -61,8 +61,9 @@ export async function readPdf(file: File): Promise<PdfReadResult> {
       parts.push(line.replace(/[ \t]+\n/g, "\n").replace(/[ \t]{2,}/g, " ").trim());
     }
     const text = parts.filter(Boolean).join("\n\n").trim();
-    // A real contract has far more than this; less means the pages are scans/photos.
-    if (text.replace(/\s/g, "").length >= 150) {
+    // Enough real text (a contract, or even a short payslip with amounts) means it's not a scan.
+    const chars = text.replace(/\s/g, "").length;
+    if (chars >= 150 || (chars >= 40 && /RM\s?\d|\d+\s*(?:hours|jam|days|hari)/i.test(text))) {
       done();
       return { kind: "text", text, pages: doc.numPages };
     }

@@ -209,7 +209,8 @@ describe("runAgent", () => {
     // EMP-3 & EMP-5: exact deterministic extraction
     const emp3 = runAgent({ message: "Basic salary RM2,600. Last month I worked 10 hours normal overtime and 4 hours on my rest day, both unpaid." }, NOW);
     expect(emp3.facts.otHours).toBe(10);
-    expect(emp3.totalRm).toBe(187.5);
+    // RM187.50 OT (10h × RM12.50 × 1.5) + RM50.00 for 4 unpaid rest-day hours (half a day's pay, s.60(3)(a)).
+    expect(emp3.totalRm).toBe(237.5);
 
     const emp5 = runAgent({ message: "我底薪RM2,080，我已经退出Lindung 24 Jam了，但老板还是扣我RM18.50，而且加班12小时没给钱" }, NOW);
     expect(emp5.facts.lindungDeductedRm).toBe(18.5);

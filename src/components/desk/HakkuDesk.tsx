@@ -12,6 +12,11 @@ import { useRouter } from "next/navigation";
 import { useHakku } from "@/lib/store/HakkuContext";
 import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
 import { isPdf, readPdf } from "@/lib/pdf/readPdf";
+import { isDocx, readDocx } from "@/lib/files/readDocx";
+import { contractToAnswers, interpretAnswer } from "@/lib/agent/answers";
+import { answerFaq, isQuestion, looksLikeClaim, smallTalk, type FaqAnswer } from "@/lib/agent/faq";
+import { askHakku } from "@/lib/agent/askBridge";
+import { buildMailtoUrl } from "@/lib/agent/handoff";
 import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/lib/agent/contract";
 import { detectTalkLang, type TalkLang } from "@/lib/agent/language";
 import { classifyCase } from "@/lib/agent/understand";
@@ -28,7 +33,7 @@ type Mode = null | "contract" | "complaint";
 type Cap = { w: "h" | "u"; text: string; audio?: string };
 type Chip = { label: string; act?: "upload" | "sample" | "paste" | "signed" | "new" | "contract"; value?: string };
 type Doc = { id: number; name: string; size: number; kind: "contract" | "payslip" | "other"; url: string | null; file?: File; textContent?: string };
-type Pending = { kind: "gmail" | "copy" | "portal" | "lapor"; target: "hr" | "report" | "complaint" } | null;
+type Pending = { kind: "gmail" | "mail" | "copy" | "portal" | "lapor"; target: "hr" | "report" | "complaint" } | null;
 type SpeechLang = "auto" | "ms" | "en" | "zh" | "ta";
 
 const RATES = [0.75, 1, 1.25, 1.5];
@@ -56,8 +61,8 @@ const T = {
     reading: "Let me read your contract.",
     needText: "I couldn't read that photo here. Please paste the contract text, or try the sample contract.",
     checking: "Now I'm checking each term against the Employment Act 1955.",
-    vRisk: (r: number, a: number) => `I found ${plural(r, "term")} below the legal minimum${a ? `, and ${a} more to ask about` : ""}. I'd ask HR before you sign. I've written the questions for you on the right.`,
-    vAsk: (a: number) => `Nothing is below the legal minimum, but ${plural(a, "point")} ${a === 1 ? "is" : "are"} worth asking about before you sign. Your questions for HR are on the right.`,
+    vRisk: (r: number, a: number) => `I found ${plural(r, "term")} below the legal minimum${a ? `, and ${a} more to ask about` : ""}. I'd ask HR before you sign. I've written the questions for you in the report.`,
+    vAsk: (a: number) => `Nothing is below the legal minimum, but ${plural(a, "point")} ${a === 1 ? "is" : "are"} worth asking about before you sign. Your questions for HR are in the report.`,
     vOk: "The basics are in line with the law. I can't promise every clause is fair, so read it once more before you sign.",
     looking: "Let me look into that.",
     lawCheck: "Checking the Employment Act and the rules for your case.",
@@ -65,15 +70,32 @@ const T = {
     noMoney: "I didn't find money owed from what you told me, but I've written down what to do next.",
     noMatch: "I can't work out a claim from that yet. If it's about a contract, tap \"Check my contract\". If it's about pay, tell me your basic salary and what wasn't paid, for example \"20 hours of overtime, not paid\".",
     checkContract: "Check my contract", replay: "Hear again", editMine: "Edit", showAll: "Show all", heardFull: "What Hakku heard", playMine: "Play my recording", speed: "Voice speed",
-    reportReady: "Your report is on the right. Check every line, then choose how to send it. You always press send yourself.",
+    reportReady: "Your report is ready. Check every line, then choose how to send it. You always press send yourself.",
     pasteNudge: "Paste the contract text here, or upload a photo of it.",
     chips0: ["HR wants me to sign a contract. Is it OK?", "HR叫我签合约，这个ok吗？", "I worked 20 hours overtime last month but OT was not paid. My basic salary is RM2,000."],
     upload: "Upload a photo of my contract", sample: "Try a sample contract", paste: "Paste the text", signedChip: "I already signed, and they're doing this", newChip: "Start a new case",
     tabEv: "Documents", tabRep: "Report",
-    dropH: "Drop your contract or payslip (PDF or photo)", dropS: "or tap to choose (PDF, JPG or PNG).",
+    dropH: "Drop your contract or payslip", dropS: "PDF, Word, photo (JPG or PNG) or text. Or tap to choose.",
     pasteH: "Or paste the contract text", pasteBtn: "Check this text",
     kinds: { contract: "Contract or offer letter", payslip: "Payslip", other: "Other document" },
-    readThis: "Check this contract", pdfNote: "I couldn't read this PDF. Take a photo of each page, or paste the text.", pdfLocked: "This PDF has a password. Open it, save a copy without the password, or paste the text.",
+    readThis: "Check this contract", readPayslip: "Check this payslip", pdfNote: "I couldn't read this PDF. Take a photo of each page, or paste the text.", pdfLocked: "This PDF has a password. Open it, save a copy without the password, or paste the text.",
+    payNudge: "I need the amount for this, for example \"RM 9 an hour\". If you're paid monthly, just tell me your monthly salary, like \"RM 2,000 a month\".",
+    numNudge: "I need a number for this one, for example \"3\" or \"RM 500\".",
+    dontKnow: "That's OK. It's usually on your payslip, offer letter or bank statement. A rough number is fine too, you can fix it in the report later.",
+    maybeOwed: (n: number) => `Nothing is owed for certain yet, but you may be owed ${rm(n)} depending on the outcome. I've written down the next steps.`,
+    faqContract: (title: string) => `Your contract has this too: "${title}". I've marked it in your report.`,
+    askFallback: "I can answer questions about pay, minimum wage, overtime, leave, deductions, notice, EPF and SOCSO. Could you ask it another way, or tell me what happened at work?",
+    afterReport: "Your report is ready. Tell me more details to update it, ask me a question, or tap New case to start something else.",
+    dH: "Your details (fills in the [brackets] in the letter)", dName: "Your full name (as in MyKad)", dCo: "Company / employer name", dPhone: "Phone number",
+    mLeft: (xs: string) => `Still blank: ${xs}. Fill these in before you send.`,
+    mailApp: "Open in email app", otherApp: "Use another email app",
+    emptyFile: "That file is empty. Please upload the full document, or paste the text.",
+    pickRole: "Tap the one that fits you below, or tell me a bit more, for example \"I'm a full-time cashier\" or \"I deliver for Grab\".",
+    noMatch2: "I still need numbers to work it out. For example: \"basic RM2,000, 10 hours OT not paid\", \"boss cut RM50 for being late\" or \"2 months salary not paid\". You can also just ask me a question.",
+    otherContract: "To check a different contract, upload it or paste its text.",
+    unsupported: "I can read PDF, Word (.docx), photos (JPG or PNG) and text files. Please save it as one of those, or paste the text.",
+    oldWord: "That's an old Word file (.doc). Open it and use Save As → .docx or PDF, then upload it again. Or paste the text.",
+    payslipPhoto: "I've saved your payslip photo as evidence. Tell me your basic salary and what looks wrong, for example \"OT 10 hours not paid\" or \"RM50 cut for being late\".",
     tooBig: (n: string) => `${n} is over 10 MB, so it was skipped.`,
     verdict: { risk: "Don't sign yet", ask: "Ask HR first", ok: "No problems found in the basics" },
     verdictSub: { risk: "Some terms are below the legal minimum.", ask: "Some points are unclear or unusual.", ok: "Hakku checked the legal minimums only." },
@@ -84,7 +106,7 @@ const T = {
     wfw: "Copy and open Working for Workers (JTKSM)", lapor: "Prepare the JTKSM report",
     owedNow: "Owed now", later: "Possible later, not in the total", total: "Total owed now", how: "How we worked it out",
     mTitle: "Check before sending", mCheck: "I have checked that the details are correct", cancel: "Cancel", go: "Continue",
-    mText: { gmail: "This opens a Gmail draft. Nothing is sent until you press Send in Gmail.", copy: "This copies the text so you can paste it into WhatsApp.", portal: "This copies your report and opens the JTKSM Working for Workers portal. You log in and submit it yourself.", lapor: "This opens the JTKSM report page with your case filled in." },
+    mText: { gmail: "This opens a Gmail draft. Nothing is sent until you press Send in Gmail.", mail: "This opens a draft in your email app. Nothing is sent until you press Send there.", copy: "This copies the text so you can paste it into WhatsApp.", portal: "This copies your report and opens the JTKSM Working for Workers portal. You log in and submit it yourself.", lapor: "This opens the JTKSM report page with your case filled in." },
     sent: "Done. I've saved this case to My cases and I'll show you when to follow up.",
     copied: "Copied. Paste it into WhatsApp or the form.",
     noCases: "No cases yet. They appear here after you send something.",
@@ -114,8 +136,8 @@ const T = {
     reading: "Biar saya baca kontrak anda.",
     needText: "Saya tidak dapat membaca gambar itu di sini. Sila tampal teks kontrak, atau cuba kontrak contoh.",
     checking: "Sekarang saya semak setiap terma dengan Akta Kerja 1955.",
-    vRisk: (r: number, a: number) => `Saya jumpa ${r} terma di bawah syarat minimum undang-undang${a ? `, dan ${a} lagi yang patut ditanya` : ""}. Saya cadangkan anda bertanya HR sebelum menandatangani. Soalan untuk HR ada di sebelah kanan.`,
-    vAsk: (a: number) => `Tiada terma di bawah syarat minimum, tetapi ${a} perkara patut ditanya sebelum anda tandatangan. Soalan untuk HR ada di sebelah kanan.`,
+    vRisk: (r: number, a: number) => `Saya jumpa ${r} terma di bawah syarat minimum undang-undang${a ? `, dan ${a} lagi yang patut ditanya` : ""}. Saya cadangkan anda bertanya HR sebelum menandatangani. Soalan untuk HR ada dalam laporan.`,
+    vAsk: (a: number) => `Tiada terma di bawah syarat minimum, tetapi ${a} perkara patut ditanya sebelum anda tandatangan. Soalan untuk HR ada dalam laporan.`,
     vOk: "Perkara asas selaras dengan undang-undang. Saya tidak boleh menjamin setiap klausa adil, jadi baca sekali lagi sebelum tandatangan.",
     looking: "Biar saya semak.",
     lawCheck: "Menyemak Akta Kerja dan peraturan untuk kes anda.",
@@ -123,15 +145,32 @@ const T = {
     noMoney: "Saya tidak jumpa wang yang tertunggak daripada maklumat anda, tetapi saya sudah tulis langkah seterusnya.",
     noMatch: "Saya belum dapat mengira tuntutan daripada maklumat itu. Jika ini tentang kontrak, tekan \"Semak kontrak saya\". Jika tentang gaji, beritahu gaji pokok anda dan apa yang tidak dibayar, contohnya \"kerja lebih masa 20 jam, tidak dibayar\".",
     checkContract: "Semak kontrak saya", replay: "Dengar lagi", editMine: "Ubah", showAll: "Lihat semua", heardFull: "Apa yang Hakku dengar", playMine: "Main rakaman saya", speed: "Kelajuan suara",
-    reportReady: "Laporan anda ada di sebelah kanan. Semak setiap baris, kemudian pilih cara menghantar. Anda sendiri yang tekan hantar.",
+    reportReady: "Laporan anda sudah siap. Semak setiap baris, kemudian pilih cara menghantar. Anda sendiri yang tekan hantar.",
     pasteNudge: "Tampal teks kontrak di sini, atau muat naik gambarnya.",
     chips0: ["HR suruh saya tandatangan kontrak. Okey ke?", "HR叫我签合约，这个ok吗？", "Saya kerja lebih masa 20 jam bulan lepas tapi tak dibayar. Gaji pokok saya RM2,000."],
     upload: "Muat naik gambar kontrak saya", sample: "Cuba kontrak contoh", paste: "Tampal teks", signedChip: "Saya sudah tandatangan, dan syarikat buat begini", newChip: "Mula kes baharu",
     tabEv: "Dokumen", tabRep: "Laporan",
-    dropH: "Letak kontrak atau slip gaji di sini (PDF atau gambar)", dropS: "atau tekan untuk memilih (PDF, JPG atau PNG).",
+    dropH: "Letak kontrak atau slip gaji di sini", dropS: "PDF, Word, gambar (JPG atau PNG) atau teks. Atau tekan untuk memilih.",
     pasteH: "Atau tampal teks kontrak", pasteBtn: "Semak teks ini",
     kinds: { contract: "Kontrak atau surat tawaran", payslip: "Slip gaji", other: "Dokumen lain" },
-    readThis: "Semak kontrak ini", pdfNote: "Saya tidak dapat membaca PDF ini. Ambil gambar setiap muka surat, atau tampal teksnya.", pdfLocked: "PDF ini ada kata laluan. Buka dan simpan salinan tanpa kata laluan, atau tampal teksnya.",
+    readThis: "Semak kontrak ini", readPayslip: "Semak slip gaji ini", pdfNote: "Saya tidak dapat membaca PDF ini. Ambil gambar setiap muka surat, atau tampal teksnya.", pdfLocked: "PDF ini ada kata laluan. Buka dan simpan salinan tanpa kata laluan, atau tampal teksnya.",
+    payNudge: "Saya perlukan jumlahnya, contohnya \"RM 9 sejam\". Jika anda dibayar bulanan, beritahu gaji bulanan anda, contohnya \"RM 2,000 sebulan\".",
+    numNudge: "Saya perlukan nombor untuk soalan ini, contohnya \"3\" atau \"RM 500\".",
+    dontKnow: "Tak apa. Biasanya ada dalam slip gaji, surat tawaran atau penyata bank. Anggaran pun boleh, anda boleh betulkan dalam laporan nanti.",
+    maybeOwed: (n: number) => `Belum ada jumlah yang pasti tertunggak, tetapi anda mungkin berhak ${rm(n)} bergantung pada keputusan. Saya sudah tulis langkah seterusnya.`,
+    faqContract: (title: string) => `Kontrak anda juga ada perkara ini: "${title}". Saya sudah tandakan dalam laporan anda.`,
+    askFallback: "Saya boleh jawab soalan tentang gaji, gaji minimum, kerja lebih masa, cuti, potongan gaji, notis, KWSP dan PERKESO. Boleh tanya dengan cara lain, atau ceritakan apa yang berlaku di tempat kerja?",
+    afterReport: "Laporan anda sudah siap. Beritahu butiran lanjut untuk mengemas kininya, tanya soalan, atau tekan Kes baharu untuk mula perkara lain.",
+    dH: "Butiran anda (mengisi [kurungan] dalam surat)", dName: "Nama penuh (seperti dalam MyKad)", dCo: "Nama syarikat / majikan", dPhone: "Nombor telefon",
+    mLeft: (xs: string) => `Masih kosong: ${xs}. Isi sebelum menghantar.`,
+    mailApp: "Buka dalam aplikasi e-mel", otherApp: "Guna aplikasi e-mel lain",
+    emptyFile: "Fail itu kosong. Sila muat naik dokumen penuh, atau tampal teksnya.",
+    pickRole: "Tekan pilihan yang sesuai di bawah, atau ceritakan sedikit lagi, contohnya \"saya juruwang sepenuh masa\" atau \"saya rider Grab\".",
+    noMatch2: "Saya masih perlukan nombor untuk mengira. Contohnya: \"gaji pokok RM2,000, OT 10 jam tak dibayar\", \"bos potong RM50 sebab lewat\" atau \"gaji 2 bulan tak dibayar\". Anda juga boleh tanya soalan.",
+    otherContract: "Untuk menyemak kontrak lain, muat naik atau tampal teksnya.",
+    unsupported: "Saya boleh membaca PDF, Word (.docx), gambar (JPG atau PNG) dan fail teks. Sila simpan dalam salah satu format itu, atau tampal teksnya.",
+    oldWord: "Itu fail Word lama (.doc). Buka dan guna Save As → .docx atau PDF, kemudian muat naik semula. Atau tampal teksnya.",
+    payslipPhoto: "Saya sudah simpan gambar slip gaji anda sebagai bukti. Beritahu gaji pokok anda dan apa yang salah, contohnya \"OT 10 jam tak dibayar\" atau \"dipotong RM50 sebab lewat\".",
     tooBig: (n: string) => `${n} melebihi 10 MB, jadi ia tidak dimuat naik.`,
     verdict: { risk: "Jangan tandatangan dulu", ask: "Tanya HR dahulu", ok: "Tiada masalah pada perkara asas" },
     verdictSub: { risk: "Ada terma di bawah syarat minimum undang-undang.", ask: "Ada perkara yang tidak jelas atau luar biasa.", ok: "Hakku hanya menyemak syarat minimum undang-undang." },
@@ -142,7 +181,7 @@ const T = {
     wfw: "Salin dan buka Working for Workers (JTKSM)", lapor: "Sediakan laporan JTKSM",
     owedNow: "Patut dibayar sekarang", later: "Mungkin kemudian, tidak dalam jumlah", total: "Jumlah patut dibayar sekarang", how: "Cara kiraan",
     mTitle: "Semak sebelum hantar", mCheck: "Saya telah menyemak bahawa butiran adalah betul", cancel: "Batal", go: "Teruskan",
-    mText: { gmail: "Ini membuka draf Gmail. Tiada apa dihantar sehingga anda tekan Hantar dalam Gmail.", copy: "Ini menyalin teks supaya anda boleh tampal dalam WhatsApp.", portal: "Ini menyalin laporan anda dan membuka portal Working for Workers JTKSM. Anda log masuk dan hantar sendiri.", lapor: "Ini membuka halaman laporan JTKSM dengan kes anda telah diisi." },
+    mText: { gmail: "Ini membuka draf Gmail. Tiada apa dihantar sehingga anda tekan Hantar dalam Gmail.", mail: "Ini membuka draf dalam aplikasi e-mel anda. Tiada apa dihantar sehingga anda tekan Hantar di sana.", copy: "Ini menyalin teks supaya anda boleh tampal dalam WhatsApp.", portal: "Ini menyalin laporan anda dan membuka portal Working for Workers JTKSM. Anda log masuk dan hantar sendiri.", lapor: "Ini membuka halaman laporan JTKSM dengan kes anda telah diisi." },
     sent: "Selesai. Saya simpan kes ini dalam Kes saya dan akan beritahu bila perlu susulan.",
     copied: "Disalin. Tampal dalam WhatsApp atau borang.",
     noCases: "Belum ada kes. Kes muncul di sini selepas anda menghantar sesuatu.",
@@ -170,13 +209,13 @@ const sayZh = (btn: string) => ({
   reading: "我先看看你的合约。",
   needText: "这张照片我在这里读不到。请把合约内容贴进来，或者试试示例合约。",
   checking: "现在我对照《1955年雇佣法》逐条检查。",
-  vRisk: (r: number, a: number) => `我找到 ${r} 条低于法定最低标准${a ? `，另外 ${a} 条建议先问清楚` : ""}。建议签之前先问 HR，要问的问题我已经写在右边了。`,
-  vAsk: (a: number) => `没有条款低于法定标准，但有 ${a} 点建议签之前先问清楚。要问 HR 的问题在右边。`,
+  vRisk: (r: number, a: number) => `我找到 ${r} 条低于法定最低标准${a ? `，另外 ${a} 条建议先问清楚` : ""}。建议签之前先问 HR，要问的问题我已经写在报告里了。`,
+  vAsk: (a: number) => `没有条款低于法定标准，但有 ${a} 点建议签之前先问清楚。要问 HR 的问题在报告里。`,
   vOk: "基本条款都符合法律。我没办法保证每一条都公平，所以签之前请再读一遍。",
   lawCheck: "我在对照雇佣法和你这个情况的相关规定。",
   owed: (n: number, c: number) => `按我的计算，现在应该付你 ${rm(n)}${c > 0 ? `，之后可能还有 ${rm(c)}` : ""}。`,
   noMoney: "从你提供的资料，我没找到欠你的钱，不过下一步该怎么做我已经写好了。",
-  reportReady: "报告在右边。请逐行检查，再选择怎么发送。发送一定是你自己按的。",
+  reportReady: "报告已经准备好了。请逐行检查，再选择怎么发送。发送一定是你自己按的。",
   pasteNudge: "请把合约内容贴在这里，或者上传合约照片。",
   noMatch: `我还算不出你的索赔。如果是合约的问题，请按「${btn}」。如果是薪水的问题，告诉我你的底薪和哪些没付，例如"加班20小时没有付钱"。`,
   tellMore: "多说一点吧：工作上发生了什么事，或者你想让我帮你检查什么？",
@@ -184,6 +223,20 @@ const sayZh = (btn: string) => ({
   noReport: "没有条款低于法定标准，所以没有需要投诉的地方。",
   pdfNote: "这个 PDF 我读不到。请把每一页拍照，或者把内容贴进来。",
   pdfLocked: "这个 PDF 有密码。请打开后另存一份没有密码的，或者把内容贴进来。",
+  payNudge: "我需要一个金额，例如「一小时 RM 9」。如果你是领月薪的，直接告诉我月薪就好，例如「一个月 RM 2,000」。",
+  numNudge: "这一题我需要一个数字，例如「3」或「RM 500」。",
+  dontKnow: "没关系。通常可以在工资单、录取信或银行记录里找到。大概的数字也可以，之后可以在报告里改。",
+  maybeOwed: (n: number) => `目前还没有确定欠你的钱，但视结果而定，你可能可以拿到 ${rm(n)}。下一步要做什么我已经写好了。`,
+  faqContract: (title: string) => `你的合约里也有这一条：「${title}」，我已经在报告里标出来了。`,
+  askFallback: "我可以回答关于薪水、最低工资、加班、假期、扣薪、通知期、公积金和社险的问题。可以换个方式问吗？或者告诉我工作上发生了什么事。",
+  pickRole: "请在下面选一个最符合你的，或多说一点，例如「我是全职收银员」或「我是 Grab 骑手」。",
+  noMatch2: "我还需要一些数字才能算。例如：「底薪RM2,000，加班10小时没付」、「迟到被扣RM50」或「两个月薪水没发」。你也可以直接问我问题。",
+  otherContract: "如果要检查另一份合约，请上传或贴上内容。",
+  emptyFile: "这个文件是空的。请上传完整的文件，或者把内容贴进来。",
+  unsupported: "我可以读 PDF、Word（.docx）、照片（JPG 或 PNG）和文字文件。请存成其中一种格式，或者把内容贴进来。",
+  oldWord: "这是旧版 Word 文件（.doc）。请打开后另存为 .docx 或 PDF，再上传一次，或者把内容贴进来。",
+  payslipPhoto: "工资单照片我已经存为证据了。告诉我你的底薪和哪里不对，例如「加班10小时没付」或「迟到被扣RM50」。",
+  afterReport: "报告已经准备好了。你可以补充更多资料来更新报告、问我问题，或按「新案件」开始新的事情。",
   sent: "好了，我把这个案件存到「我的案件」，到时候会提醒你跟进。",
 });
 
@@ -254,6 +307,7 @@ export default function HakkuDesk() {
   const [answers, setAnswers] = useState<AgentRequest["answers"]>({});
   const [question, setQuestion] = useState<AgentQuestion | null>(null);
   const [emailTo, setEmailTo] = useState("");
+  const [details, setDetails] = useState({ name: "", co: "", phone: "" });
   const [pending, setPending] = useState<Pending>(null);
   const [checked, setChecked] = useState(false);
   const [toast, setToast] = useState("");
@@ -551,6 +605,30 @@ export default function HakkuDesk() {
   };
 
   // ---------- complaint flow (one-prompt agent) ----------
+  const lastAsked = useRef<string | null>(null);
+  const lastNoMatch = useRef(false);
+  const talkLang = (): "en" | "ms" | "zh" => {
+    const tl = talkRef.current ?? langRef.current;
+    return tl === "zh" ? "zh" : tl === "ms" ? "ms" : "en";
+  };
+  // Answer a common question; point at the user's own contract when it has the same issue.
+  const answerFaqNow = (faq: FaqAnswer) => {
+    const lang = talkLang();
+    let reply = faq.text[lang];
+    const hit = contract?.findings.find((f) => f.level !== "ok" && faq.findingIds?.includes(f.id));
+    if (hit) reply += " " + S().faqContract(lang === "ms" ? hit.titleMs : hit.titleEn);
+    if (mode === "complaint" && question) reply += " " + question.text;
+    say(reply);
+  };
+  const askNow = async (text: string) => {
+    setBusy(true);
+    go("law", true);
+    const answer = await askHakku({ question: text, lang: talkLang(), mode: ilmuMode, contractText: contract?.sourceText });
+    go("ask");
+    say(answer ?? S().askFallback);
+    setBusy(false);
+  };
+  const nudgeFor = (key: string) => (key === "hourlyRateRm" || key === "basicSalaryRm" ? S().payNudge : S().numNudge);
   const runAgentStep = async (msg: string, ans: AgentRequest["answers"]) => {
     const my = ++run.current;
     const ok = () => my === run.current;
@@ -565,16 +643,24 @@ export default function HakkuDesk() {
     setAgent(r);
     setReportText(null);
     if (r.questions.length) {
-      setQuestion(r.questions[0]);
+      const q = r.questions[0];
+      // Never ask the exact same question twice in a row: explain what's needed instead.
+      const repeat = lastAsked.current === q.key;
+      lastAsked.current = q.key;
+      setQuestion(q);
       go("ask");
-      say(r.questions[0].text);
+      say(repeat ? nudgeFor(q.key) : q.text);
       setBusy(false);
       return;
     }
     setQuestion(null);
+    lastAsked.current = null;
+    if (r.report || r.findings.length) lastNoMatch.current = false;
     if (!r.report && r.findings.length === 0) {
       go("ask");
-      say(S().noMatch);
+      // Don't repeat the same line: the second time, say exactly what's missing.
+      say(lastNoMatch.current ? S().noMatch2 : S().noMatch);
+      lastNoMatch.current = true;
       setBusy(false);
       return;
     }
@@ -583,8 +669,25 @@ export default function HakkuDesk() {
     await sleep(2000);
     if (!ok()) return;
     go("calc", true);
-    setCalcDisplay(rm(r.totalRm).replace("RM", "RM "));
-    say(r.totalRm > 0 ? S().owed(r.totalRm, r.conditionalRm) : S().noMoney);
+    setCalcDisplay(rm(r.totalRm || r.conditionalRm).replace("RM", "RM "));
+    const infoOnly = r.totalRm === 0 && r.conditionalRm === 0 && r.findings.length > 0 && r.findings.every((f) => f.level === "info");
+    const top = r.findings[0];
+    say(
+      r.totalRm > 0 ? S().owed(r.totalRm, r.conditionalRm)
+      : r.conditionalRm > 0 ? S().maybeOwed(r.conditionalRm)
+      : infoOnly && top ? `${talkLang() === "ms" ? top.titleMs : top.titleEn}. ${talkLang() === "ms" ? top.workingMs : top.workingEn}`
+      : S().noMoney
+    );
+    if (infoOnly) {
+      // Nothing to send (e.g. "your contract is exempt from stamp duty"): just show the result.
+      await sleep(1600);
+      if (!ok()) return;
+      setRepOpen(true);
+      setTab("rp");
+      go("confirm");
+      setBusy(false);
+      return;
+    }
     await sleep(2400);
     if (!ok()) return;
     go("write", true);
@@ -612,6 +715,22 @@ export default function HakkuDesk() {
       startContract();
       return;
     }
+    if (!displayLabel) {
+      // Thanks / hi / bye: reply kindly instead of starting a case.
+      const chat = smallTalk(text);
+      if (chat && !(mode === "complaint" && question)) {
+        say(chat[talkLang()]);
+        return;
+      }
+      // A general question ("Can they cut my pay for being late?") gets a direct answer.
+      const faq = answerFaq(text);
+      // Numbers like "12 hours a day" are fine in a question; RM amounts mean a calculation.
+      const hasMoney = /RM\s?\d|\d{3,}/i.test(text);
+      if (faq && (!hasMoney || (faq.id === "deduction" && isQuestion(text)))) {
+        answerFaqNow(faq);
+        return;
+      }
+    }
     if (mode === "complaint" && question) {
       if (question.key !== "caseType" && question.kind !== "yes_no" && !displayLabel) {
         const correctedRole = classifyCase(text);
@@ -626,16 +745,55 @@ export default function HakkuDesk() {
         }
       }
       const opt = question.options?.find((o) => o.label.toLowerCase() === text.toLowerCase() || o.value.toLowerCase() === text.toLowerCase());
+      if (!opt && question.key === "caseType") {
+        // "he doesn't pay my overtime" instead of tapping a role: work out the role from it.
+        const role = classifyCase(`${message}. ${text}`) ?? classifyCase(text);
+        if (!role) return say(S().pickRole);
+        const merged = `${message}. ${text}`;
+        const next: AgentRequest["answers"] = { ...answers, caseType: role };
+        setMessage(merged);
+        setAnswers(next);
+        setQuestion(null);
+        lastAsked.current = null;
+        void runAgentStep(merged, next);
+        return;
+      }
+      if (!opt && question.kind === "number") {
+        const read = interpretAnswer(question.key, text, agent?.caseType ?? null);
+        if (read.kind === "switch") {
+          // e.g. "I'm paid monthly" when asked for an hourly rate: change the case, don't repeat.
+          const switched = { ...answers, ...read.answers };
+          setAnswers(switched);
+          setQuestion(null);
+          lastAsked.current = null;
+          void runAgentStep(`${message}. ${text}`, switched);
+          return;
+        }
+        if (read.kind === "unknown") return say(S().dontKnow);
+        if (read.kind === "none") return say(nudgeFor(question.key));
+        const next = { ...answers, [question.key]: String(read.value) };
+        setAnswers(next);
+        void runAgentStep(message, next);
+        return;
+      }
       const next = { ...answers, [question.key]: opt ? opt.value : text };
       setAnswers(next);
       void runAgentStep(message, next);
       return;
     }
-    if (mode === "complaint" && agent && !agent.report) {
-      const more = `${message} ${text}`;
-      setMessage(more);
-      void runAgentStep(more, answers);
-      return;
+    if (mode === "complaint" && agent) {
+      const said = classifyCase(text);
+      if (!(said && said !== agent.caseType)) {
+        // After a report: extra details update the same case instead of starting over.
+        if (agent.report && !/\d/.test(text) && !said && !isMeaningful(text)) {
+          say(S().afterReport);
+          return;
+        }
+        const more = `${message} ${text}`;
+        setMessage(more);
+        void runAgentStep(more, answers);
+        return;
+      }
     }
     if (mode === "contract" && !contract) {
       if (text.length > 200) void checkContractNow({ text });
@@ -650,14 +808,32 @@ export default function HakkuDesk() {
       say(S().tellMore);
       return;
     }
+    if (isContractQuestion(text) && mode === "contract" && contract && text.length <= 400) {
+      // Already checked: repeat the verdict instead of asking for the contract again.
+      const sv = S();
+      say(`${contract.verdict === "risk" ? sv.vRisk(contract.counts.risk, contract.counts.ask) : contract.verdict === "ask" ? sv.vAsk(contract.counts.ask) : sv.vOk} ${sv.otherContract}`);
+      setRepOpen(true);
+      setTab("rp");
+      return;
+    }
     if (isContractQuestion(text)) {
       if (text.length > 400) void checkContractNow({ text });
       else startContract();
       return;
     }
+    // A question Hakku has no ready answer for: ask ILMU (live) or explain what it can answer.
+    if (isQuestion(text) && !/\d/.test(text) && !classifyCase(text) && !isContractQuestion(text) && !looksLikeClaim(text)) {
+      void askNow(text);
+      return;
+    }
+    // After a contract check, reuse what the contract already says (job type, salary).
+    let seed: AgentRequest["answers"] = mode === "contract" && contract ? contractToAnswers(contract.facts) : {};
+    const said = classifyCase(text);
+    if (said && seed?.caseType && said !== seed.caseType) seed = {};
+    lastAsked.current = null;
     setMessage(text);
-    setAnswers({});
-    void runAgentStep(text, {});
+    setAnswers(seed);
+    void runAgentStep(text, seed);
   };
 
   const onChip = (c: Chip) => {
@@ -721,62 +897,87 @@ export default function HakkuDesk() {
   })();
 
   // ---------- files ----------
-  const checkDoc = async (d: Doc) => {
-    if (busy) return;
-    if (d.textContent) {
-      user(`📎 ${d.name}`);
-      await checkContractNow({ text: d.textContent });
-      return;
+  // Read any upload into text (PDF, Word, .txt) or page images (scanned PDF, photo).
+  type DocRead =
+    | { kind: "text"; text: string }
+    | { kind: "images"; images: string[] }
+    | { kind: "image"; data: string }
+    | { kind: "locked" | "empty" | "unsupported" | "error" };
+  const readDoc = async (file: File, cached?: string): Promise<DocRead> => {
+    if (cached) return { kind: "text", text: cached };
+    if (file.size === 0) return { kind: "empty" };
+    if (isPdf(file)) {
+      const pdf = await readPdf(file);
+      return pdf.kind === "text" ? { kind: "text", text: pdf.text } : pdf.kind === "scanned" ? { kind: "images", images: pdf.images } : pdf.kind === "locked" ? { kind: "locked" } : { kind: "error" };
     }
-    if (d.file && isPdf(d.file)) {
-      user(`📎 ${d.name}`);
-      await checkPdfNow(d.file);
-      return;
+    if (isDocx(file)) {
+      const text = await readDocx(file);
+      return text ? { kind: "text", text } : { kind: "error" };
     }
-    if (d.file && d.file.type.startsWith("image/")) {
+    if (file.type === "text/plain" || /\.(txt|md|csv)$/i.test(file.name)) {
+      const text = (await file.text().catch(() => "")).trim();
+      return text ? { kind: "text", text } : { kind: "empty" };
+    }
+    if (file.type.startsWith("image/") || /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) {
       try {
-        const data = await compressImage(d.file);
-        user(`📎 ${d.name}`);
-        void checkContractNow({ imageBase64: data });
+        return { kind: "image", data: await compressImage(file) };
       } catch {
-        say(S().needText);
+        return { kind: "error" };
       }
     }
+    return { kind: "unsupported" };
   };
+  const looksLikePayslip = (name: string, text = "") =>
+    guessKind(name) === "payslip" || /(payslip|pay slip|slip gaji|penyata gaji|net pay|gaji bersih|工资单|工資單|薪资单|薪水单)/i.test(text.slice(0, 600));
 
-  // Typed PDFs are read right here in the browser; scanned ones go page by page to ILMU vision.
-  const checkPdfNow = async (file: File) => {
+  // One place that decides what to do with an upload: contract check, payslip check, or a clear message.
+  const handleDoc = async (file: File, name: string, cached?: string) => {
     setBusy(true);
     go("read", true);
-    const pdf = await readPdf(file);
+    const r = await readDoc(file, cached);
     setBusy(false);
-    if (pdf.kind === "text") return void checkContractNow({ text: pdf.text });
-    if (pdf.kind === "scanned") return void checkContractNow({ images: pdf.images });
+    if (r.kind === "text") {
+      if (looksLikePayslip(name, r.text)) {
+        // A payslip: check the pay on it (deductions, OT, minimum wage), as part of the current case if there is one.
+        const msg = mode === "complaint" && message ? `${message}\n${r.text}` : r.text;
+        const ans: AgentRequest["answers"] = mode === "complaint" ? answers : { caseType: "employee" };
+        setMessage(msg);
+        setAnswers(ans);
+        setContract(null);
+        void runAgentStep(msg, ans);
+        return;
+      }
+      void checkContractNow({ text: r.text });
+      return;
+    }
+    if (r.kind === "images") return void checkContractNow({ images: r.images });
+    if (r.kind === "image") {
+      if (looksLikePayslip(name)) {
+        go("ask");
+        say(S().payslipPhoto);
+        return;
+      }
+      return void checkContractNow({ imageBase64: r.data });
+    }
     go("ask");
-    say(pdf.kind === "locked" ? S().pdfLocked : S().pdfNote);
-    window.setTimeout(() => document.getElementById("hkd-paste")?.focus(), 300);
+    say(r.kind === "locked" ? S().pdfLocked : r.kind === "empty" ? S().emptyFile : r.kind === "unsupported" ? (/\.doc$/i.test(name) ? S().oldWord : S().unsupported) : S().pdfNote);
+    if (r.kind !== "unsupported") window.setTimeout(() => document.getElementById("hkd-paste")?.focus(), 300);
+  };
+
+  const checkDoc = async (d: Doc) => {
+    if (busy || !d.file) return;
+    user(`📎 ${d.name}`);
+    await handleDoc(d.file, d.name, d.textContent);
   };
 
   const addFiles = async (list: File[]) => {
-    let firstImage: File | null = null;
-    let firstPdf: File | null = null;
-    let firstTextDoc: { name: string; text: string } | null = null;
     const added: Doc[] = [];
     for (const f of list) {
-      if (f.size > 10 * 1048576) {
+      const isImg = f.type.startsWith("image/");
+      // Photos are shrunk before sending, so big phone photos are fine.
+      if (f.size > (isImg ? 25 : 20) * 1048576) {
         showToast(t.tooBig(f.name));
         continue;
-      }
-      const isImg = f.type.startsWith("image/");
-      const isTxt = f.type === "text/plain" || /\.txt$/i.test(f.name);
-      let textContent: string | undefined;
-      if (isTxt) {
-        try {
-          textContent = (await f.text()).trim();
-        } catch {
-          textContent = undefined;
-        }
-        if (textContent && !firstTextDoc) firstTextDoc = { name: f.name, text: textContent };
       }
       added.push({
         id: Date.now() + added.length,
@@ -785,39 +986,28 @@ export default function HakkuDesk() {
         kind: mode === "complaint" ? guessKind(f.name) : guessKind(f.name) === "payslip" ? "payslip" : "contract",
         url: isImg ? URL.createObjectURL(f) : null,
         file: f,
-        textContent,
       });
-      if (isImg && !firstImage) firstImage = f;
-      if (isPdf(f) && !firstPdf) firstPdf = f;
     }
     if (!added.length) return;
     setDocs((d) => [...d, ...added]);
     setRepOpen(true);
     setTab("ev");
+    // Read the most useful file first: a document with text beats a photo.
+    const rank = (d: Doc) => (d.file && (isPdf(d.file) || isDocx(d.file) || /\.txt$/i.test(d.name)) ? 0 : d.url ? 1 : 2);
+    const pick = [...added].sort((a, b) => rank(a) - rank(b))[0];
     if (mode === "complaint") {
+      // During a pay complaint, a payslip with text updates the case; anything else is kept as evidence.
+      if (pick.file && looksLikePayslip(pick.name) && !pick.url) {
+        user(`📎 ${pick.name}`);
+        await handleDoc(pick.file, pick.name);
+        return;
+      }
       showToast(t.addedDoc(added[0].name));
       return;
     }
-    if (firstTextDoc) {
-      user(`📎 ${firstTextDoc.name}`);
-      void checkContractNow({ text: firstTextDoc.text });
-      return;
-    }
-    if (firstPdf) {
-      user(`📎 ${firstPdf.name}`);
-      void checkPdfNow(firstPdf);
-      return;
-    }
-    if (!firstImage) {
-      say(S().pdfNote);
-      return;
-    }
-    try {
-      const data = await compressImage(firstImage);
-      user(`📎 ${firstImage.name}`);
-      void checkContractNow({ imageBase64: data });
-    } catch {
-      say(S().needText);
+    if (pick.file) {
+      user(`📎 ${pick.name}`);
+      await handleDoc(pick.file, pick.name);
     }
   };
 
@@ -982,9 +1172,22 @@ export default function HakkuDesk() {
   };
 
   // ---------- sending ----------
+  // The user's own details replace the [brackets] in the letters.
+  const fillIn = (body: string) => {
+    let out = body;
+    const name = details.name.trim();
+    const co = details.co.trim();
+    const phone = details.phone.trim();
+    if (name) out = out.replace(/\[nama penuh(?: seperti dalam MyKad)?\]/gi, name);
+    if (co) out = out.replace(/\[nama (?:majikan|syarikat|platform|klien)\]/gi, co);
+    if (phone) out = out.replace(/\[(?:no\.|nombor) telefon\]/gi, phone);
+    return out;
+  };
   const hrBody = hrText ?? contract?.hrMessage[L] ?? "";
-  const contractReportBody = reportText ?? contract?.report?.body ?? "";
-  const agentReportBody = reportText ?? agent?.report?.body ?? "";
+  const contractReportBody = fillIn(reportText ?? contract?.report?.body ?? "");
+  const agentReportBody = fillIn(reportText ?? agent?.report?.body ?? "");
+  const blanks = (target: "hr" | "report" | "complaint") => [...new Set(bodyFor(target).match(/\[(?:nama|no\.|nombor|jawatan|alamat|tarikh)[^\]]{0,40}\]/gi) ?? [])];
+  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
   const subjectFor = (target: "hr" | "report" | "complaint") =>
     target === "hr" ? (L === "ms" ? "Pertanyaan tentang kontrak pekerjaan" : "Questions about my employment contract") : target === "report" ? contract?.report?.perkara ?? "" : agent?.report?.perkara ?? "";
   const bodyFor = (target: "hr" | "report" | "complaint") => (target === "hr" ? hrBody : target === "report" ? contractReportBody : agentReportBody);
@@ -996,9 +1199,14 @@ export default function HakkuDesk() {
     setPending(null);
     setChecked(false);
     const text = fullText(target);
-    if (kind === "gmail") {
-      const url = buildGmailComposeUrl({ to: emailTo, subject: subjectFor(target), body: bodyFor(target) });
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
+    if (kind === "gmail" || kind === "mail") {
+      // Phones: the default mail app (Gmail app on most Android phones). Desktop: Gmail in the browser.
+      const draft = { to: emailTo, subject: subjectFor(target), body: bodyFor(target) };
+      const url = kind === "mail" || coarse ? buildMailtoUrl(draft) : buildGmailComposeUrl(draft);
+      if (url) {
+        if (url.startsWith("mailto:")) window.location.href = url;
+        else window.open(url, "_blank", "noopener,noreferrer");
+      }
     } else if (kind === "copy" || kind === "portal") {
       try {
         await navigator.clipboard.writeText(text);
@@ -1014,10 +1222,13 @@ export default function HakkuDesk() {
         router.push("/lapor");
       }
     }
-    const channel: TrackChannel = target === "hr" ? (kind === "gmail" ? "email" : "wa") : kind === "gmail" && target === "complaint" ? "email" : "jtk";
+    const isMail = kind === "gmail" || kind === "mail";
+    const channel: TrackChannel = target === "hr" ? (isMail ? "email" : "wa") : isMail && target === "complaint" ? "email" : "jtk";
     const perkara = target === "hr" ? (L === "ms" ? "Semakan kontrak: soalan kepada HR" : "Contract check: questions to HR") : subjectFor(target);
     const total = target === "complaint" ? agent?.totalRm ?? 0 : 0;
-    commitCases([createTrackedCase({ channel, caseType: target === "complaint" ? agent?.caseType ?? null : "employee", perkara, totalRm: total }), ...cases]);
+    // Sending the same case by Gmail, WhatsApp and JTKSM is still one case in My cases.
+    const already = cases.some((c) => c.perkara === perkara && c.totalRm === total && c.status !== "paid" && Date.now() - Date.parse(c.createdAt) < 12 * 3600 * 1000);
+    if (!already) commitCases([createTrackedCase({ channel, caseType: target === "complaint" ? agent?.caseType ?? null : "employee", perkara, totalRm: total }), ...cases]);
     say(S().sent);
   };
 
@@ -1039,10 +1250,15 @@ export default function HakkuDesk() {
           <input type="email" inputMode="email" autoComplete="email" value={emailTo} placeholder={t.toPh} onChange={(e) => setEmailTo(e.target.value)} />
         </label>
         <div className="ract hkd-ract">
-          <button type="button" className="g" disabled={!gmailOk} onClick={() => ask("gmail", target)}>
-            {t.gmail}
+          <button type="button" className="g" disabled={!gmailOk} onClick={() => ask(coarse ? "mail" : "gmail", target)}>
+            {coarse ? t.mailApp : t.gmail}
           </button>
           {!gmailOk && <p className="rnote">{t.emailNeed}</p>}
+          {gmailOk && !coarse && (
+            <button type="button" className="hkd-linkbtn" onClick={() => ask("mail", target)}>
+              {t.otherApp}
+            </button>
+          )}
           <button type="button" className="p" onClick={() => ask("copy", target)}>
             {t.copy}
           </button>
@@ -1096,6 +1312,12 @@ export default function HakkuDesk() {
               <p className="rnote">{t.signedSub}</p>
               <div className="paper">
                 <h3>{contract.report.perkara}</h3>
+                <div className="hkd-details">
+                  <h4 className="hkd-h4">{t.dH}</h4>
+                  <input aria-label={t.dName} placeholder={t.dName} autoComplete="name" value={details.name} onChange={(e) => setDetails((d) => ({ ...d, name: e.target.value }))} />
+                  <input aria-label={t.dCo} placeholder={t.dCo} autoComplete="organization" value={details.co} onChange={(e) => setDetails((d) => ({ ...d, co: e.target.value }))} />
+                  <input aria-label={t.dPhone} placeholder={t.dPhone} type="tel" autoComplete="tel" value={details.phone} onChange={(e) => setDetails((d) => ({ ...d, phone: e.target.value }))} />
+                </div>
                 <textarea className="hkd-ta hkd-paper-ta" rows={14} value={contractReportBody} onChange={(e) => setReportText(e.target.value)} aria-label={contract.report.perkara} />
                 <h4 className="hkd-h4">Lampiran</h4>
                 <ol>
@@ -1151,6 +1373,12 @@ export default function HakkuDesk() {
         <>
           <div className="paper">
             <h3>{agent.report.perkara}</h3>
+            <div className="hkd-details">
+              <h4 className="hkd-h4">{t.dH}</h4>
+              <input aria-label={t.dName} placeholder={t.dName} autoComplete="name" value={details.name} onChange={(e) => setDetails((d) => ({ ...d, name: e.target.value }))} />
+              <input aria-label={t.dCo} placeholder={t.dCo} autoComplete="organization" value={details.co} onChange={(e) => setDetails((d) => ({ ...d, co: e.target.value }))} />
+              <input aria-label={t.dPhone} placeholder={t.dPhone} type="tel" autoComplete="tel" value={details.phone} onChange={(e) => setDetails((d) => ({ ...d, phone: e.target.value }))} />
+            </div>
             <textarea className="hkd-ta hkd-paper-ta" rows={14} value={agentReportBody} onChange={(e) => setReportText(e.target.value)} aria-label={agent.report.perkara} />
             <h4 className="hkd-h4">Lampiran</h4>
             <ol>
@@ -1518,9 +1746,9 @@ export default function HakkuDesk() {
                           <br />
                           <small>{d.name}</small>
                         </span>
-                        {(d.textContent || (d.file && (d.file.type.startsWith("image/") || isPdf(d.file)))) && (
+                        {d.file && (d.file.type.startsWith("image/") || isPdf(d.file) || isDocx(d.file) || /\.txt$/i.test(d.name)) && (
                           <button type="button" className="hkd-doc-btn" disabled={busy} onClick={() => void checkDoc(d)}>
-                            {t.readThis}
+                            {d.kind === "payslip" ? t.readPayslip : t.readThis}
                           </button>
                         )}
                       </li>
@@ -1544,7 +1772,7 @@ export default function HakkuDesk() {
         ref={fileRef}
         type="file"
         multiple
-        accept="image/*,.pdf,.txt,text/plain"
+        accept="image/*,.pdf,.docx,.doc,.txt,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         hidden
         onChange={(e) => {
           void addFiles(Array.from(e.target.files ?? []));
@@ -1556,6 +1784,7 @@ export default function HakkuDesk() {
         <div className="dlg">
           <h3 id="hkd-mt">{t.mTitle}</h3>
           <p>{pending ? t.mText[pending.kind] : ""}</p>
+          {pending && blanks(pending.target).length > 0 && <p className="hkd-warn">{t.mLeft(blanks(pending.target).join(", "))}</p>}
           <label>
             <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
             <span>{t.mCheck}</span>
