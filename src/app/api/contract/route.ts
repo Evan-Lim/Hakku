@@ -1,11 +1,10 @@
 // POST /api/contract — check an employment contract before signing.
-// Live: ILMU vision reads the photo, ILMU chat finds the terms (only numbers that appear in the
-// text are kept). The legal check itself is always the rule engine in src/lib/engines/contractEngine.ts.
+// Live: ILMU vision reads the photo and ILMU chat proposes terms. The contract
+// checker corroborates each fact against the same field in the source text.
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getIlmuClient, ILMU_CONFIG, resolveEffectiveMode } from "@/lib/ilmu/client";
-import { guardContractFacts, type ContractFacts } from "@/lib/engines/contractEngine";
 import { needsTextResponse, runContractCheck } from "@/lib/agent/contract";
 
 const schema = z
@@ -31,8 +30,6 @@ const OCR_PROMPT =
 const EXTRACT_PROMPT = `You read Malaysian employment contracts (English or Malay). Return ONLY JSON with any of these keys you can find:
 {"employmentType": "full_time"|"part_time"|"freelance"|"intern"|"contract", "monthlySalaryRm": number, "hourlyRateRm": number, "hoursPerDay": number, "hoursPerWeek": number, "daysPerWeek": number, "otNotPaid": boolean, "otRateMultiplier": number, "annualLeaveDays": number, "sickLeaveDays": number, "probationMonths": number, "paymentDay": number, "penaltyDeduction": boolean, "trainingBondRm": number, "nonCompeteMonths": number, "epfMentioned": boolean, "socsoMentioned": boolean}
 Rules: only include a number if it is written in the contract. Never compute, guess or convert. otNotPaid is true only if the contract says overtime is not paid or is included in salary. penaltyDeduction is true only for fines or salary cuts (lateness, mistakes, damage). Omit anything not stated.`;
-
-const TYPES = ["full_time", "part_time", "freelance", "intern", "contract"];
 
 function parseJson(raw: string): Record<string, unknown> {
   try {
@@ -83,17 +80,14 @@ export async function POST(req: NextRequest) {
     }
     if (!text) return NextResponse.json(needsTextResponse({ executionMode: "live", modelUsed: ILMU_CONFIG.visionModel }));
 
-    // 2) Find the terms, keeping only numbers that are really in the text.
+    // 2) Propose terms for field-level validation by runContractCheck.
     const extraction = await client.chat.completions.create({
       model: ILMU_CONFIG.chatModel,
       temperature: 0,
       messages: [{ role: "system", content: EXTRACT_PROMPT }, { role: "user", content: text.slice(0, 12000) }],
     });
     const raw = parseJson(extraction.choices[0]?.message?.content ?? "{}");
-    if (typeof raw.employmentType === "string" && !TYPES.includes(raw.employmentType)) delete raw.employmentType;
-    const facts = guardContractFacts(raw as ContractFacts, text);
-
-    return NextResponse.json(runContractCheck(text, facts, { executionMode: "live", modelUsed: model }));
+    return NextResponse.json(runContractCheck(text, raw, { executionMode: "live", modelUsed: model }));
   } catch (err) {
     console.warn("ILMU contract fallback triggered:", err);
     if (!text) return NextResponse.json(needsTextResponse({ fallbackNotice: "ILMU could not be reached, so the photo could not be read. Please paste the text." }));

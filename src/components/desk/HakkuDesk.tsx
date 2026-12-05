@@ -13,7 +13,9 @@ import { useHakku } from "@/lib/store/HakkuContext";
 import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
 import { isPdf, readPdf } from "@/lib/pdf/readPdf";
 import { isDocx, readDocx } from "@/lib/files/readDocx";
-import { contractToAnswers, interpretAnswer } from "@/lib/agent/answers";
+import { contractToAnswers, interpretAnswer, readPartTimeUpdate } from "@/lib/agent/answers";
+import { readDayHoursList } from "@/lib/agent/payEvidence";
+import CaseFactsReview, { canReviewCaseFacts } from "./CaseFactsReview";
 import { answerFaq, isQuestion, looksLikeClaim, smallTalk, type FaqAnswer } from "@/lib/agent/faq";
 import { askHakku } from "@/lib/agent/askBridge";
 import Intro from "./Intro";
@@ -34,7 +36,7 @@ type Lc = "en" | "ms";
 type Stage = "listen" | "ask" | "read" | "law" | "calc" | "write" | "confirm";
 type Mode = null | "contract" | "complaint";
 type Cap = { w: "h" | "u"; text: string; audio?: string };
-type Chip = { label: string; act?: "upload" | "sample" | "paste" | "signed" | "new" | "contract"; value?: string };
+type Chip = { label: string; act?: "upload" | "sample" | "paste" | "signed" | "new" | "contract" | "pay"; value?: string };
 type Doc = { id: number; name: string; size: number; kind: "contract" | "payslip" | "other"; url: string | null; file?: File; textContent?: string };
 type Pending = { kind: "gmail" | "mail" | "copy" | "portal" | "lapor"; target: "hr" | "report" | "complaint" } | null;
 type SpeechLang = "auto" | "ms" | "en" | "zh" | "ta";
@@ -82,7 +84,7 @@ const T = {
     looking: "Let me look into that.",
     lawCheck: "Checking the Employment Act and the rules for your case.",
     owed: (n: number, c: number) => `By my count you're owed ${rm(n)} now${c > 0 ? `, and ${rm(c)} more may be owed later` : ""}.`,
-    noMoney: "I didn't find money owed from what you told me, but I've written down what to do next.",
+    noMoney: "I can't confirm an amount from these details. See the findings for the next steps.",
     noMatch: "I can't work out a claim from that yet. If it's about a contract, tap \"Check my contract\". If it's about pay, tell me your basic salary and what wasn't paid, for example \"20 hours of overtime, not paid\".",
     checkContract: "Check my contract", replay: "Hear again", editMine: "Edit", showAll: "Show all", heardFull: "What Hakku heard", playMine: "Play my recording", speed: "Voice speed",
     reportReady: "Your report is ready. Check every line, then choose how to send it. You always press send yourself.",
@@ -91,6 +93,11 @@ const T = {
     upload: "Upload a photo of my contract", sample: "Try a sample contract", paste: "Paste the text", signedChip: "I already signed, and they're doing this", newChip: "Start a new case",
     tabEv: "Documents", tabRep: "Report",
     dropH: "Drop your contract or payslip", dropS: "PDF, Word, photo (JPG or PNG) or text. Or tap to choose.",
+    uploadPrivacy: "Cover MyKad or passport numbers, home addresses and bank details before sharing. In live mode, contract text and images may be sent to ILMU for reading.",
+    checkPay: "Check my pay", payPrompt: "Tell me your pay, hours and what looks wrong. You can also add a payslip.", payExample: "Try an overtime example",
+    reviewPrompt: "Check the case details in the report panel before opening your draft.",
+    askShort: "Ask about your job",
+    startRecording: "Start recording", stopRecording: "Stop recording",
     pasteH: "Or paste the contract text", pasteBtn: "Check this text",
     kinds: { contract: "Contract or offer letter", payslip: "Payslip", other: "Other document" },
     readThis: "Check this contract", readPayslip: "Check this payslip", pdfNote: "I couldn't read this PDF. Take a photo of each page, or paste the text.", pdfLocked: "This PDF has a password. Open it, save a copy without the password, or paste the text.",
@@ -169,7 +176,7 @@ const T = {
     looking: "Biar saya semak.",
     lawCheck: "Menyemak Akta Kerja dan peraturan untuk kes anda.",
     owed: (n: number, c: number) => `Mengikut kiraan saya, anda patut menerima ${rm(n)} sekarang${c > 0 ? `, dan ${rm(c)} lagi mungkin perlu dibayar kemudian` : ""}.`,
-    noMoney: "Saya tidak jumpa wang yang tertunggak daripada maklumat anda, tetapi saya sudah tulis langkah seterusnya.",
+    noMoney: "Saya belum boleh mengesahkan jumlah berdasarkan maklumat ini. Semak penemuan untuk langkah seterusnya.",
     noMatch: "Saya belum dapat mengira tuntutan daripada maklumat itu. Jika ini tentang kontrak, tekan \"Semak kontrak saya\". Jika tentang gaji, beritahu gaji pokok anda dan apa yang tidak dibayar, contohnya \"kerja lebih masa 20 jam, tidak dibayar\".",
     checkContract: "Semak kontrak saya", replay: "Dengar lagi", editMine: "Ubah", showAll: "Lihat semua", heardFull: "Apa yang Hakku dengar", playMine: "Main rakaman saya", speed: "Kelajuan suara",
     reportReady: "Laporan anda sudah siap. Semak setiap baris, kemudian pilih cara menghantar. Anda sendiri yang tekan hantar.",
@@ -178,6 +185,11 @@ const T = {
     upload: "Muat naik gambar kontrak saya", sample: "Cuba kontrak contoh", paste: "Tampal teks", signedChip: "Saya sudah tandatangan, dan syarikat buat begini", newChip: "Mula kes baharu",
     tabEv: "Dokumen", tabRep: "Laporan",
     dropH: "Letak kontrak atau slip gaji di sini", dropS: "PDF, Word, gambar (JPG atau PNG) atau teks. Atau tekan untuk memilih.",
+    uploadPrivacy: "Tutup nombor MyKad atau pasport, alamat rumah dan butiran bank sebelum berkongsi. Dalam mod langsung, teks dan gambar kontrak boleh dihantar kepada ILMU untuk dibaca.",
+    checkPay: "Semak gaji saya", payPrompt: "Beritahu gaji, jam kerja dan perkara yang tidak betul. Anda juga boleh tambah slip gaji.", payExample: "Cuba contoh kerja lebih masa",
+    reviewPrompt: "Semak maklumat kes dalam panel laporan sebelum membuka draf.",
+    askShort: "Tanya tentang kerja",
+    startRecording: "Mula rakaman", stopRecording: "Hentikan rakaman",
     pasteH: "Atau tampal teks kontrak", pasteBtn: "Semak teks ini",
     kinds: { contract: "Kontrak atau surat tawaran", payslip: "Slip gaji", other: "Dokumen lain" },
     readThis: "Semak kontrak ini", readPayslip: "Semak slip gaji ini", pdfNote: "Saya tidak dapat membaca PDF ini. Ambil gambar setiap muka surat, atau tampal teksnya.", pdfLocked: "PDF ini ada kata laluan. Buka dan simpan salinan tanpa kata laluan, atau tampal teksnya.",
@@ -241,7 +253,7 @@ const sayZh = (btn: string) => ({
   vOk: "基本条款都符合法律。我没办法保证每一条都公平，所以签之前请再读一遍。",
   lawCheck: "我在对照雇佣法和你这个情况的相关规定。",
   owed: (n: number, c: number) => `按我的计算，现在应该付你 ${rm(n)}${c > 0 ? `，之后可能还有 ${rm(c)}` : ""}。`,
-  noMoney: "从你提供的资料，我没找到欠你的钱，不过下一步该怎么做我已经写好了。",
+  noMoney: "根据现有资料，我还不能确认金额。请查看报告里的下一步。",
   reportReady: "报告已经准备好了。请逐行检查，再选择怎么发送。发送一定是你自己按的。",
   pasteNudge: "请把合约内容贴在这里，或者上传合约照片。",
   noMatch: `我还算不出你的索赔。如果是合约的问题，请按「${btn}」。如果是薪水的问题，告诉我你的底薪和哪些没付，例如"加班20小时没有付钱"。`,
@@ -332,6 +344,7 @@ export default function HakkuDesk() {
   const [hrText, setHrText] = useState<string | null>(null);
   const [reportText, setReportText] = useState<string | null>(null);
   const [agent, setAgent] = useState<AgentResponse | null>(null);
+  const [reviewedAgent, setReviewedAgent] = useState<AgentResponse | null>(null);
   const [message, setMessage] = useState("");
   const [answers, setAnswers] = useState<AgentRequest["answers"]>({});
   const [question, setQuestion] = useState<AgentQuestion | null>(null);
@@ -611,6 +624,7 @@ export default function HakkuDesk() {
     setHrText(null);
     setReportText(null);
     setAgent(null);
+    setReviewedAgent(null);
     setMessage("");
     setAnswers({});
     setQuestion(null);
@@ -700,17 +714,27 @@ export default function HakkuDesk() {
     setBusy(false);
   };
   const nudgeFor = (key: string) => (key === "hourlyRateRm" || key === "basicSalaryRm" ? S().payNudge : S().numNudge);
-  const runAgentStep = async (msg: string, ans: AgentRequest["answers"]) => {
+  const runAgentStep = async (msg: string, ans: AgentRequest["answers"], correction?: string) => {
     const my = ++run.current;
     const ok = () => my === run.current;
     setMode("complaint");
     setBusy(true);
+    setPending(null);
+    setChecked(false);
+    setAgent(null);
+    setReviewedAgent(null);
+    setReportText(null);
+    setRepOpen(false);
     go("listen", true);
     const [r] = await Promise.all([
-      callHakkuAgent({ message: msg, answers: ans, caseTypeHint: ans?.caseType as AgentCaseType | undefined, mode: ilmuMode }),
+      callHakkuAgent({ message: msg, answers: ans, correction, caseTypeHint: ans?.caseType as AgentCaseType | undefined, mode: ilmuMode }),
       sleep(900),
     ]);
     if (!ok()) return;
+    if (correction && r.caseType === "part_time") {
+      const { hourlyRateRm, hoursThisMonth } = r.facts;
+      setAnswers({ ...ans, caseType: "part_time", hourlyRateRm, hoursThisMonth });
+    }
     setAgent(r);
     setReportText(null);
     if (r.questions.length) {
@@ -720,7 +744,7 @@ export default function HakkuDesk() {
       lastAsked.current = q.key;
       setQuestion(q);
       go("ask");
-      say(repeat ? nudgeFor(q.key) : q.text);
+      say(repeat && q.kind === "number" ? nudgeFor(q.key) : q.text);
       setBusy(false);
       return;
     }
@@ -767,7 +791,7 @@ export default function HakkuDesk() {
     await sleep(1200);
     if (!ok()) return;
     go("confirm");
-    say(S().reportReady);
+    say(canReviewCaseFacts(r) ? t.reviewPrompt : S().reportReady);
     setBusy(false);
   };
 
@@ -803,6 +827,13 @@ export default function HakkuDesk() {
       }
     }
     if (mode === "complaint" && question) {
+      if (question.kind === "text") {
+        if (!readDayHoursList(text)) return say(question.text);
+        const next = { ...answers, [question.key]: text };
+        setAnswers(next);
+        void runAgentStep(message, next);
+        return;
+      }
       if (question.key !== "caseType" && question.kind !== "yes_no" && !displayLabel) {
         const correctedRole = classifyCase(text);
         if (correctedRole && correctedRole !== agent?.caseType) {
@@ -842,7 +873,8 @@ export default function HakkuDesk() {
         }
         if (read.kind === "unknown") return say(S().dontKnow);
         if (read.kind === "none") return say(nudgeFor(question.key));
-        const next = { ...answers, [question.key]: String(read.value) };
+        const update = question.key === "hourlyRateRm" && agent?.caseType === "part_time" ? readPartTimeUpdate(text) : {};
+        const next = { ...answers, ...(update.hoursThisMonth === undefined ? {} : { hoursThisMonth: update.hoursThisMonth }), [question.key]: String(read.value) };
         setAnswers(next);
         void runAgentStep(message, next);
         return;
@@ -853,6 +885,13 @@ export default function HakkuDesk() {
       return;
     }
     if (mode === "complaint" && agent) {
+      if (agent.caseType === "part_time" && agent.report && !displayLabel) {
+        const update = readPartTimeUpdate(text);
+        if (update.hourlyRateRm !== undefined || update.hoursThisMonth !== undefined) {
+          void runAgentStep(message, { ...answers, caseType: "part_time" }, text);
+          return;
+        }
+      }
       const said = classifyCase(text);
       if (!(said && said !== agent.caseType)) {
         // After a report: extra details update the same case instead of starting over.
@@ -912,7 +951,13 @@ export default function HakkuDesk() {
     if (c.act === "upload") {
       setRepOpen(true);
       setTab("ev");
-      fileRef.current?.click();
+      return;
+    }
+    if (c.act === "pay") {
+      setMode("complaint");
+      go("ask");
+      say(t.payPrompt);
+      document.querySelector<HTMLInputElement>('.hkd input[aria-label="Message"]')?.focus();
       return;
     }
     if (c.act === "sample") {
@@ -964,7 +1009,11 @@ export default function HakkuDesk() {
     if (mode === "contract" && contract) return [...(contract.report ? [{ label: t.signedChip, act: "signed" as const }] : []), { label: t.newChip, act: "new" }];
     if (mode === "complaint" && agent && !agent.report) return [{ label: t.checkContract, act: "contract" }, { label: t.newChip, act: "new" }];
     if (mode === "complaint" && agent) return [{ label: t.newChip, act: "new" }];
-    return t.chips0.map((x) => ({ label: x }));
+    return mode === null ? [
+      { label: t.checkContract, act: "contract" },
+      { label: t.checkPay, act: "pay" },
+      { label: t.payExample, value: t.chips0[2] },
+    ] : [{ label: t.payExample, value: t.chips0[2] }];
   })();
 
   // ---------- files ----------
@@ -1279,6 +1328,7 @@ export default function HakkuDesk() {
     const { kind, target } = pending;
     setPending(null);
     setChecked(false);
+    if (target === "complaint" && (!agent?.report || (canReviewCaseFacts(agent) && reviewedAgent !== agent))) return;
     const text = fullText(target);
     if (kind === "gmail" || kind === "mail") {
       // Phones: the default mail app (Gmail app on most Android phones). Desktop: Gmail in the browser.
@@ -1424,6 +1474,14 @@ export default function HakkuDesk() {
 
   const agentPanel = agent && !question && (
     <>
+      <CaseFactsReview result={agent} lang={L} busy={busy} reviewed={reviewedAgent === agent}
+        onConfirm={() => setReviewedAgent(agent)}
+        onEdit={() => { setReviewedAgent(null); setPending(null); }}
+        onUpdate={(changes) => {
+          const next = { ...answers, ...(agent.caseType ? { caseType: agent.caseType } : {}), ...changes };
+          setAnswers(next);
+          void runAgentStep(message, next);
+        }} />
       {agent.findings.length > 0 && (
         <ul className="hkd-findings">
           {agent.findings.map((f, i) => (
@@ -1450,7 +1508,7 @@ export default function HakkuDesk() {
           <b style={{ color: lvColor.risk, fontSize: 22 }}>{rm(agent.totalRm)}</b>
         </div>
       )}
-      {agent.report && (
+      {agent.report && (!canReviewCaseFacts(agent) || reviewedAgent === agent) && (
         <>
           <div className="paper">
             <h3>{agent.report.perkara}</h3>
@@ -1499,7 +1557,7 @@ export default function HakkuDesk() {
       <div className="blob a" />
       <div className="blob b" />
       <header className="top">
-        <button className="tbtn" type="button" aria-pressed={sideOpen} onClick={() => setSideOpen((v) => !v)}>
+        <button className="tbtn" type="button" aria-label={t.steps} aria-pressed={sideOpen} onClick={() => setSideOpen((v) => !v)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
             <path d="M4 6h16M4 12h16M4 18h16" />
           </svg>
@@ -1517,6 +1575,7 @@ export default function HakkuDesk() {
         <button
           className="tbtn"
           type="button"
+          aria-label={t.voice}
           aria-pressed={voiceOn}
           onClick={() => {
             const v = !voiceOn;
@@ -1560,7 +1619,7 @@ export default function HakkuDesk() {
             </option>
           ))}
         </select>
-        <button className="tbtn" type="button" aria-pressed={repOpen} onClick={() => setRepOpen((v) => !v)}>
+        <button className="tbtn" type="button" aria-label={t.report} aria-pressed={repOpen} onClick={() => setRepOpen((v) => !v)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
             <path d="M6 3h9l4 4v14H6z" />
             <path d="M9 12h7M9 16h7" />
@@ -1671,7 +1730,7 @@ export default function HakkuDesk() {
           </button>
         </nav>
 
-        <section className="stage">
+        <section className={`stage${mode === null ? " hkd-start" : ""}`}>
           <div ref={sceneRef} className={`scene${talking ? " talk" : ""}`} data-s={stage}>
             <svg ref={svgRef} viewBox="0 0 900 340" preserveAspectRatio="xMidYMax slice" role="img" aria-label="The Hakku helper at a desk with a computer" dangerouslySetInnerHTML={sceneMarkup} />
             <div className={`pill${working ? "" : " idle"}`}>
@@ -1756,7 +1815,7 @@ export default function HakkuDesk() {
               )}
             </div>
           </div>
-          <div className="chips">
+          <div className={`chips${mode === null ? " hkd-start-actions" : ""}`}>
             {chips.map((c) => (
               <button key={c.label} type="button" className="chip" onClick={() => onChip(c)}>
                 {c.label}
@@ -1791,7 +1850,7 @@ export default function HakkuDesk() {
             }}
           >
             <div className="box">
-              <button className="clip" type="button" aria-label={t.upload} onClick={() => fileRef.current?.click()}>
+              <button className="clip" type="button" aria-label={t.upload} onClick={() => onChip({ label: t.upload, act: "upload" })}>
                 <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" />
                 </svg>
@@ -1800,7 +1859,7 @@ export default function HakkuDesk() {
                 type="text"
                 autoComplete="off"
                 aria-label="Message"
-                placeholder={t.ph}
+                placeholder={t.askShort}
                 value={input}
                 onChange={(e) => {
                   setInput(e.target.value);
@@ -1826,7 +1885,7 @@ export default function HakkuDesk() {
                   {t.recNow} · {t.recStop}
                 </span>
               )}
-              <button className={`mic${listening ? " on" : " idle"}`} type="button" aria-pressed={listening} aria-label={t.speakIn} disabled={transcribing || busy} onClick={() => void listen()}>
+              <button className={`mic${listening ? " on" : " idle"}`} type="button" aria-pressed={listening} aria-label={listening ? t.stopRecording : t.startRecording} disabled={transcribing || busy} onClick={() => void listen()}>
                 {listening ? (
                   <span className="bars" aria-hidden="true">
                     <i />
@@ -1865,8 +1924,11 @@ export default function HakkuDesk() {
           {tab === "ev" ? (
             <div className="pane">
               <div className="rbody">
-                <label
-                  htmlFor="hkd-file-input"
+                <p id="hkd-upload-privacy" className="rnote hkd-upload-privacy">{t.uploadPrivacy}</p>
+                <button
+                  type="button"
+                  aria-describedby="hkd-upload-privacy"
+                  onClick={() => fileRef.current?.click()}
                   className={`drop${dragOver ? " over" : ""}`}
                   onDragEnter={(e) => {
                     e.preventDefault();
@@ -1889,9 +1951,9 @@ export default function HakkuDesk() {
                   </svg>
                   <b>{t.dropH}</b>
                   <span>{t.dropS}</span>
-                </label>
+                </button>
                 <h3 className="sh">{t.pasteH}</h3>
-                <textarea id="hkd-paste" className="hkd-ta" rows={5} value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
+                <textarea id="hkd-paste" className="hkd-ta" aria-label={t.pasteH} aria-describedby="hkd-upload-privacy" rows={5} value={pasteText} onChange={(e) => setPasteText(e.target.value)} />
                 <button
                   type="button"
                   className="hkd-btn"

@@ -1,7 +1,7 @@
 // Contract check pipeline: contract text → facts → rule check → what to ask HR → (if already
 // signed and it is happening) a formal BM report for JTKSM. Pure; runs on the server or in the browser.
 
-import { checkContract, extractContractFacts, type ContractCheck, type ContractFacts, type ContractFinding } from "@/lib/engines/contractEngine";
+import { checkContract, extractContractFacts, guardContractFacts, type ContractCheck, type ContractFacts, type ContractFinding } from "@/lib/engines/contractEngine";
 import { normalizeTypos } from "./typos";
 import type { FormalBmReport } from "./types";
 
@@ -94,9 +94,8 @@ export function buildContractReport(findings: ContractFinding[]): FormalBmReport
   };
 }
 
-export function runContractCheck(text: string, extraFacts: ContractFacts = {}, meta: Partial<Pick<ContractResponse, "executionMode" | "modelUsed" | "fallbackNotice">> = {}): ContractResponse {
-  // Facts the AI found (already guarded) win; the rule-based reader fills the rest.
-  const facts: ContractFacts = { ...extractContractFacts(text), ...extraFacts };
+export function runContractCheck(text: string, extraFacts: Record<string, unknown> = {}, meta: Partial<Pick<ContractResponse, "executionMode" | "modelUsed" | "fallbackNotice">> = {}): ContractResponse {
+  const facts: ContractFacts = { ...guardContractFacts(extraFacts, text), ...extractContractFacts(text) };
   const check = checkContract(facts);
   return {
     executionMode: meta.executionMode ?? "demo",

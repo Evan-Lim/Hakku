@@ -19,6 +19,7 @@ import type { AgentCaseType, AgentFacts, AgentFinding, AgentLanguage, AgentReque
 import { applyAnswers, buildQuestions, classifyCase, detectLanguage, extractFacts, hasNegativeNumber, invalidAnswerKeys, missingFacts, OT } from "./understand";
 import { buildFillPlan, rmText, routeAgencies } from "./portals";
 import { buildFormalBmReport, partyOrPlaceholder } from "./report";
+import { readPartTimeUpdate } from "./answers";
 
 export const AGENT_DISCLAIMER_MS =
   "Kiraan dibuat oleh enjin Hakku berdasarkan maklumat anda, bukan oleh AI. Ini panduan, bukan nasihat undang-undang. Anda sendiri yang log masuk, menyemak dan menghantar aduan.";
@@ -156,57 +157,47 @@ function employeeFindings(f: AgentFacts): AgentFinding[] {
       }
     }
   }
-  // Rest-day (s.60(3)) and public-holiday (s.60D(3)) work, monthly-rated, normal day = 8 hours.
-  // Hours are split into days of up to 8; a single day is the usual case ("8 hours on my rest day").
-  if (((f.restDayHours ?? 0) > 0 || (f.publicHolidayHours ?? 0) > 0) && (f.basicSalaryRm ?? 0) > 0) {
+  // The monthly-pay rates in s.60(3)(b)–(c) and s.60D(3) apply to each day separately.
+  const restDays = f.restDayHoursByDay ?? [];
+  const holidays = f.publicHolidayHoursByDay ?? [];
+  if ((restDays.length || holidays.length) && (f.basicSalaryRm ?? 0) > 0) {
     const monthly = f.basicSalaryRm ?? 0;
     const covered = monthly <= STATUTORY_CONSTANTS_2026.ea1955OtWageCeilingRm || f.manualOrDriver === true;
-    const orp = round2(monthly / 26);
-    const hrp = round2(orp / 8);
-    const days = (h: number) => {
-      const out: number[] = [];
-      let left = h;
-      while (left > 0 && out.length < 31) {
-        out.push(Math.min(left, 8));
-        left -= 8;
+    const otherOrdinance = f.jurisdiction === "sabah" || f.jurisdiction === "sarawak";
+    if (otherOrdinance) {
+      out.push({
+        level: "info", amountRm: 0, titleEn: "Check the applicable rest-day and holiday rules", titleMs: "Semak peraturan hari rehat dan cuti umum yang terpakai",
+        workingEn: `Check your daily records and applicable rates with the labour department under ${ordEn}.`,
+        workingMs: `Semak rekod harian dan kadar yang terpakai dengan jabatan tenaga kerja di bawah ${ordMs}.`,
+        citation: ordEn,
+      });
+    } else {
+      const normal = f.normalDayHours ?? 8;
+      const orp = round2(monthly / 26);
+      const hrp = round2(orp / normal);
+      const groups = [
+        { hours: restDays, unpaid: f.restDayUnpaid, section: "s.60(3)", en: "Rest day", ms: "Hari rehat", base: (hours: number) => hours <= normal / 2 ? orp / 2 : orp, multiplier: 2 },
+        { hours: holidays, unpaid: f.publicHolidayUnpaid, section: "s.60D(3)", en: "Public holiday", ms: "Cuti umum", base: () => 2 * orp, multiplier: 3 },
+      ].filter((group) => group.hours.length > 0);
+      for (const verified of [true, false]) {
+        const included = groups.filter((group) => (covered && group.unpaid === true) === verified);
+        if (!included.length) continue;
+        const parts = included.map((group) => ({
+          group,
+          amount: round2(group.hours.reduce((sum, hours) => sum + group.base(hours) + Math.max(0, hours - normal) * hrp * group.multiplier, 0)),
+        }));
+        out.push({
+          level: verified ? "verified" : "conditional",
+          titleMs: "Bayaran kerja hari rehat / cuti umum", titleEn: "Rest-day / public-holiday pay",
+          amountRm: round2(parts.reduce((sum, part) => sum + part.amount, 0)),
+          workingEn: `${parts.map(({ group, amount }) => `${group.en}: ${group.hours.join(", ")} hours by day → ${rmText(amount)}.`).join(" ")} Ordinary daily pay ${rmText(orp)}, hourly pay ${rmText(hrp)} with ${normal} normal hours per day${f.normalDayHours === undefined ? " (assumed; check your contract)" : ""}. ${!covered ? "This rate depends on whether you are covered for this work." : verified ? "" : "Confirm whether you received any pay for these days."}`,
+          workingMs: `${parts.map(({ group, amount }) => `${group.ms}: ${group.hours.join(", ")} jam mengikut hari → ${rmText(amount)}.`).join(" ")} Gaji harian biasa ${rmText(orp)}, kadar sejam ${rmText(hrp)} dengan ${normal} jam kerja biasa sehari${f.normalDayHours === undefined ? " (andaian; semak kontrak)" : ""}. ${!covered ? "Kadar ini bergantung pada kelayakan anda." : verified ? "" : "Sahkan sama ada bayaran diterima untuk hari tersebut."}`,
+          citation: `Employment Act 1955 (Act 265), ${included.map((group) => group.section).join(" & ")}`,
+        });
       }
-      return out;
-    };
-    const parts: { en: string; ms: string; amt: number }[] = [];
-    const rd = f.restDayHours ?? 0;
-    if (rd > 0) {
-      let amt = 0;
-      for (const h of days(rd)) amt += h <= 4 ? orp / 2 : orp;
-      amt = round2(amt);
-      const nd = days(rd).length;
-      parts.push({
-        amt,
-        en: `Rest day: ${rd} hours${nd > 1 ? ` (counted as ${nd} days of up to 8 hours)` : ""}. Up to 4 hours a day is half a day's pay, more than 4 hours is one day's pay (ORP ${rmText(orp)}): ${rmText(amt)}.`,
-        ms: `Hari rehat: ${rd} jam${nd > 1 ? ` (dikira sebagai ${nd} hari, sehingga 8 jam sehari)` : ""}. Sehingga 4 jam sehari dibayar ½ hari gaji, lebih 4 jam dibayar 1 hari gaji (KGB ${rmText(orp)}): ${rmText(amt)}.`,
-      });
     }
-    const ph = f.publicHolidayHours ?? 0;
-    if (ph > 0) {
-      const nd = days(ph).length;
-      const amt = round2(nd * 2 * orp);
-      parts.push({
-        amt,
-        en: `Public holiday: ${ph} hours${nd > 1 ? ` (${nd} days)` : ""}. Each holiday worked is paid 2 extra days' pay on top of your salary (2 × ${rmText(orp)}): ${rmText(amt)}.`,
-        ms: `Cuti umum: ${ph} jam${nd > 1 ? ` (${nd} hari)` : ""}. Setiap hari cuti umum yang bekerja dibayar 2 hari gaji tambahan selain gaji bulanan (2 × ${rmText(orp)}): ${rmText(amt)}.`,
-      });
-    }
-    const total = round2(parts.reduce((a, x) => a + x.amt, 0));
-    const sure = covered && f.specialDayUnpaid === true;
-    out.push({
-      level: sure ? "verified" : "conditional",
-      titleMs: "Bayaran kerja hari rehat / cuti umum",
-      titleEn: "Rest-day / public-holiday pay",
-      amountRm: total,
-      workingMs: `${parts.map((x) => x.ms).join(" ")} Kadar sejam (KBJ) ialah ${rmText(hrp)}; jam melebihi 8 sehari dibayar 2× (hari rehat) atau 3× (cuti umum) kadar ini.${covered ? (sure ? "" : " Jumlah ini dikira jika anda belum dibayar untuk hari tersebut.") : " Gaji anda melebihi RM4,000, jadi kadar ini terpakai hanya jika anda pekerja manual atau pemandu; jika tidak, ikut kontrak."}`,
-      workingEn: `${parts.map((x) => x.en).join(" ")} Your hourly rate (HRP) is ${rmText(hrp)}; hours beyond 8 in a day are paid at 2× (rest day) or 3× (public holiday) this rate.${covered ? (sure ? "" : " This applies if you weren't paid for these days.") : " Your pay is above RM4,000, so these rates only apply if you do manual work or drive; otherwise your contract decides."}`,
-      citation: "Employment Act 1955 (Act 265), s.60(3) & s.60D(3)",
-    });
   }
+
   // Fines or cuts from wages (lateness, mistakes, damage) are not lawful deductions (s.24).
   if ((f.penaltyDeductionRm ?? 0) > 0) {
     const pen = round2(f.penaltyDeductionRm!);
@@ -235,7 +226,7 @@ function employeeFindings(f: AgentFacts): AgentFinding[] {
 }
 
 function partTimeFindings(f: AgentFacts): AgentFinding[] {
-  const r = auditPartTimePay({ hourlyRateRm: f.hourlyRateRm ?? 0, hoursThisMonth: f.hoursThisMonth ?? 0, bossSetsShifts: f.bossSetsShifts ?? false, epfDeducted: false });
+  const r = auditPartTimePay({ hourlyRateRm: f.hourlyRateRm ?? 0, hoursThisMonth: f.hoursThisMonth ?? 0, bossSetsShifts: f.bossSetsShifts ?? false, epfDeducted: f.epfStatus === "paid" });
   const out: AgentFinding[] = [];
   const ordEn = labourOrdinanceName(f.jurisdiction, false);
   const ordMs = labourOrdinanceName(f.jurisdiction, true);
@@ -270,18 +261,22 @@ function partTimeFindings(f: AgentFacts): AgentFinding[] {
       });
     }
   }
-  if (r.missingStatutoryContributions) {
-    const wages = r.paidRm;
-    const epfEr = round2(wages * 0.13);
-    const freelanceMs = f.calledFreelance ? " walaupun kerja itu dipanggil 'freelance'" : "";
-    const freelanceEn = f.calledFreelance ? " even though the job is called 'freelance'" : "";
-    out.push({
-      level: "potential", titleMs: "Caruman KWSP dan PERKESO mungkin tidak dibuat", titleEn: "EPF and SOCSO may be missing", amountRm: 0,
-      workingMs: `Majikan menetapkan syif dan cara kerja, maka hubungan ini berkemungkinan besar hubungan pekerja dan majikan${freelanceMs}. Ini bermakna caruman KWSP dan PERKESO sepatutnya dibuat.${wages > 0 ? ` Bagi upah ${rmText(wages)} bulan ini, bahagian majikan untuk KWSP ialah lebih kurang ${rmText(epfEr)} (13%).` : ""}`,
-      workingEn: `Your employer decides your shifts and how you work, so you are most likely an employee${freelanceEn}. That means EPF and SOCSO should be paid for you.${wages > 0 ? ` On ${rmText(wages)} of wages this month, the employer's EPF share would be about ${rmText(epfEr)} (13%).` : ""}`,
-      citation: `${ordMs}; Akta KWSP 1991; Akta Keselamatan Sosial Pekerja 1969`,
-    });
+  if (r.likelyEmployee) {
+    const funds = [{ name: "EPF/KWSP", status: f.epfStatus }, { name: "SOCSO/PERKESO", status: f.socsoStatus }];
+    for (const { name, status } of funds) {
+      if (status === "paid") continue;
+      const unpaid = status === "unpaid";
+      out.push({
+        level: unpaid ? "conditional" : "info", amountRm: 0,
+        titleEn: unpaid ? `${name} contribution reported unpaid` : `${name} status unconfirmed`,
+        titleMs: unpaid ? `Caruman ${name} dilaporkan belum dibayar` : `Status ${name} belum disahkan`,
+        workingEn: `Check your payslip and contribution statement for ${name}. ${unpaid ? "Confirm the missing contribution before claiming an amount." : "Contribution status has not been established."}`,
+        workingMs: `Semak slip gaji dan penyata caruman ${name}. ${unpaid ? "Sahkan caruman yang belum dibayar sebelum menuntut jumlah." : "Status caruman belum dipastikan."}`,
+        citation: name === "EPF/KWSP" ? `${ordMs}; Akta KWSP 1991` : `${ordMs}; Akta Keselamatan Sosial Pekerja 1969`,
+      });
+    }
   }
+
   if (f.partTimeScope === "event") {
     out.push({
       level: "info",
@@ -459,15 +454,24 @@ const CATEGORY_MS: Record<AgentCaseType, string> = {
 
 export function runAgent(req: AgentRequest, now: Date = new Date()): AgentResponse {
   const text = (req.message ?? "").slice(0, 4000);
-  const language = detectLanguage(text);
+  const language = detectLanguage(req.correction ?? text);
   const answeredType = req.answers?.caseType as AgentCaseType | undefined;
   const caseType = answeredType ?? req.caseTypeHint ?? classifyCase(text);
   const answers = req.answers as Record<string, unknown> | undefined;
   const facts = applyAnswers(extractFacts(text, caseType), answers);
+  const correctionInMessage = [...text.matchAll(/(?:\bcorrection\b|\bpembetulan\b|更正)\s*[:：,，]?\s*/gi)].pop();
+  const correction = req.correction ?? (correctionInMessage ? text.slice(correctionInMessage.index + correctionInMessage[0].length) : undefined);
+  const update = caseType === "part_time" && correction ? readPartTimeUpdate(correction) : {};
+  if (typeof update.hourlyRateRm === "number") facts.hourlyRateRm = update.hourlyRateRm;
+  if (update.hoursThisMonth !== undefined) facts.hoursThisMonth = update.hoursThisMonth;
   const inputWarnings = hasNegativeNumber(text) || invalidAnswerKeys(answers).length > 0 ? [NEGATIVE_WARNING[language]] : [];
   const base = { executionMode: "demo" as const, modelUsed: "hakku-agent-rules (Sovereign Sandbox)", language, caseType, facts, disclaimerMs: AGENT_DISCLAIMER_MS, inputWarnings };
 
   const missing = missingFacts(caseType, facts, Boolean(req.answers?.payrollFile), new RegExp(OT, "i").test(text), text);
+  if (update.hourlyRateRm === null) {
+    // Keep the confirmed rate while the new one is unresolved, but withhold the assessment.
+    if (!missing.includes("hourlyRateRm")) missing.unshift("hourlyRateRm");
+  }
   if (!caseType || missing.length > 0) {
     return { ...base, steps: steps("clarify"), questions: buildQuestions(missing, language), findings: [], totalRm: 0, conditionalRm: 0, report: null, portals: [], handoff: null };
   }
@@ -480,7 +484,7 @@ export function runAgent(req: AgentRequest, now: Date = new Date()): AgentRespon
   const counted = findings.filter((x) => x.level === "verified" || x.level === "potential");
   const totalRm = round2(counted.reduce((s, x) => s + x.amountRm, 0));
   const conditionalRm = round2(findings.filter((x) => x.level === "conditional").reduce((s, x) => s + x.amountRm, 0));
-  const hasReportable = findings.some((x) => x.level !== "info" || x.amountRm > 0) || (caseType === "part_time" && findings.length > 0);
+  const hasReportable = findings.some((x) => x.level !== "info" || x.amountRm > 0);
   const counterparty = partyOrPlaceholder(caseType, facts.counterpartyName);
   const report = buildFormalBmReport(caseType, findings, totalRm, facts.counterpartyName, { conditionalRm, facts });
   const routes: PortalId[] =
