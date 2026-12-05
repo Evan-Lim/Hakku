@@ -77,22 +77,22 @@ export function stopSpeaking() {
 interface RecognitionLike {
   lang: string;
   interimResults: boolean;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((e: { results: ArrayLike<{ isFinal?: boolean; [index: number]: { transcript: string } }> }) => void) | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
   start: () => void;
   stop: () => void;
 }
 
 /** Returns a speech recogniser, or null when the browser has none. */
-export function createRecognizer(lang: string): RecognitionLike | null {
+export function createRecognizer(lang: string, interim = false): RecognitionLike | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as { SpeechRecognition?: new () => RecognitionLike; webkitSpeechRecognition?: new () => RecognitionLike };
   const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
   if (!Ctor) return null;
   const r = new Ctor();
   r.lang = lang;
-  r.interimResults = false;
+  r.interimResults = interim;
   return r;
 }
 

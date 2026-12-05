@@ -76,6 +76,7 @@ export function MultimodalIntakePanel({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
@@ -126,7 +127,7 @@ export function MultimodalIntakePanel({
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((tr) => tr.stop());
-        const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+        const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
         const reader = new FileReader();
         reader.onloadend = () => {
           const b64 = typeof reader.result === "string" ? reader.result : undefined;
@@ -135,7 +136,7 @@ export function MultimodalIntakePanel({
         reader.readAsDataURL(blob);
       };
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setIsRecording(true);
     } catch {
       // If browser microphone permission is unavailable, cleanly fall back to sample Manglish ASR

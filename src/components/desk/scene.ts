@@ -44,7 +44,7 @@ export const SCENE_SVG = `
 <circle class="rec" cx="648" cy="122" r="2.6" fill="#ff8a80"/>
 <g class="scr s-listen"><g fill="#1f4fd8">
 <rect class="bar" x="560" y="146" width="6" height="26" rx="3"/><rect class="bar e2" x="572" y="146" width="6" height="26" rx="3"/><rect class="bar e3" x="584" y="146" width="6" height="26" rx="3"/><rect class="bar e4" x="596" y="146" width="6" height="26" rx="3"/><rect class="bar e2" x="608" y="146" width="6" height="26" rx="3"/><rect class="bar" x="620" y="146" width="6" height="26" rx="3"/></g></g>
-<g class="scr s-ask"><text x="542" y="144" font-size="8" font-weight="700" fill="#0a1b45">Gaji terakhir dibayar?</text>
+<g class="scr s-ask"><text x="542" y="144" font-size="8" font-weight="700" fill="#0a1b45" data-t="askQ">Quick question…</text>
 <rect x="542" y="152" width="104" height="16" rx="4" fill="#fff" stroke="#1f4fd8" stroke-width="1.5"/><line class="cursor" x1="548" y1="155" x2="548" y2="165" stroke="#1f4fd8" stroke-width="1.5"/>
 <rect x="542" y="174" width="44" height="12" rx="6" fill="#dbe7ff"/><rect x="590" y="174" width="44" height="12" rx="6" fill="#dbe7ff"/></g>
 <g class="scr s-law"><rect x="542" y="134" width="106" height="13" rx="6" fill="#eef3ff" stroke="#bcd0f7"/><text x="548" y="143.5" font-size="7" fill="#0a1b45">Akta Kerja 1955</text>
@@ -52,7 +52,7 @@ export const SCENE_SVG = `
 <rect x="542" y="168" width="90" height="5" rx="2.5" fill="#e3e9f7"/><rect x="542" y="177" width="74" height="5" rx="2.5" fill="#e3e9f7"/><rect x="542" y="186" width="84" height="4" rx="2" fill="#e3e9f7"/></g>
 <g class="scr s-calc"><text x="646" y="145" text-anchor="end" font-size="8" fill="#4f5f85">2 × 2,100.00</text><text x="646" y="157" text-anchor="end" font-size="8" fill="#4f5f85">+ 2,100.00</text>
 <line x1="590" y1="162" x2="646" y2="162" stroke="#bcd0f7" stroke-width="1.5"/><text id="calcTxt" x="646" y="180" text-anchor="end" font-size="13" font-weight="800" fill="#1f4fd8">RM 6,300</text></g>
-<g class="scr s-write"><text x="542" y="141" font-size="7" font-weight="800" fill="#0a1b45">LAPORAN ADUAN</text>
+<g class="scr s-write"><text x="542" y="141" font-size="7" font-weight="800" fill="#0a1b45" data-t="writeH">COMPLAINT DRAFT</text>
 <rect class="wl l1" x="542" y="147" width="104" height="5" rx="2.5" fill="#1f4fd8"/><rect class="wl l2" x="542" y="156" width="90" height="5" rx="2.5" fill="#8fa6d9"/><rect class="wl l3" x="542" y="165" width="100" height="5" rx="2.5" fill="#8fa6d9"/><rect class="wl l4" x="542" y="174" width="70" height="5" rx="2.5" fill="#8fa6d9"/><rect class="wl l5" x="542" y="183" width="86" height="5" rx="2.5" fill="#8fa6d9"/></g>
 <g class="scr s-read"><rect x="556" y="133" width="78" height="57" rx="3" fill="#fff" stroke="#bcd0f7"/><rect x="562" y="140" width="40" height="5" rx="2.5" fill="#1f4fd8"/><rect x="562" y="150" width="64" height="4" rx="2" fill="#dbe7ff"/><rect x="562" y="158" width="56" height="4" rx="2" fill="#dbe7ff"/><rect x="562" y="166" width="62" height="4" rx="2" fill="#dbe7ff"/><rect x="562" y="174" width="44" height="4" rx="2" fill="#dbe7ff"/><rect class="scan" x="556" y="133" width="78" height="3" fill="#1f4fd8" opacity=".55"/></g>
 <g class="scr s-confirm"><circle cx="595" cy="152" r="15" fill="#1f4fd8"/><path d="M587 152 l6 6 l11 -12" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
