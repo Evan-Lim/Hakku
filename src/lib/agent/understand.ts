@@ -35,6 +35,11 @@ const CASE_PATTERNS: [AgentCaseType, RegExp][] = [
 
 export function classifyCase(text: string): AgentCaseType | null {
   const normalized = normalizeTypos(text);
+  // "my company potong gaji I" / "syarikat saya tak bayar saya": the company is the worker's employer.
+  if (/\b(?:my company|syarikat saya)\b/i.test(normalized) && /(potong|deduct|cut|tak bayar|tidak bayar|x bayar|didn'?t pay|not pay|pecat|fired|sack|terminate|suruh|force|paksa|扣|没有?付)[^.?!]{0,25}(?:\b(?:i|me|saya|aku|my salary|my pay)\b|gaji (?:i|saya|aku)\b)|\b(?:gaji|salary) (?:i|saya|aku)\b/i.test(normalized)) {
+    const rider = CASE_PATTERNS.find(([k]) => k === "gig_rider")?.[1].test(normalized);
+    if (!rider) return "employee";
+  }
   for (const [type, re] of CASE_PATTERNS) if (re.test(normalized)) return type;
   return null;
 }
@@ -79,20 +84,24 @@ function money(text: string, keywords: string, gap = 24): number | undefined {
 /** Salary amount next to a salary word, skipping "potong gaji RM200" / "deducted salary RM200" / "扣薪水RM200". */
 function salaryAmount(text: string): number | undefined {
   const re = new RegExp(`(salary|gaji|earning|earn|pay is|சம்பளம்|工资|薪水|月薪)${gapRe(24)}(?<![A-Za-z])RM\\s?${NUM}`, "gi");
+  let skipped = false;
   for (const m of text.matchAll(re)) {
     const pre = text.slice(Math.max(0, (m.index ?? 0) - 14), m.index ?? 0);
-    if (/(potong|dipotong|tolak|deduct\w*|cut|kurang|minus|扣|罚|denda)\s*(?:my\s*|saya\s*|我)?$/i.test(pre)) continue;
+    if (/(potong|dipotong|tolak|deduct\w*|cut|kurang|minus|扣|罚|denda)\s*(?:my\s*|saya\s*|我|I\s*)?$/i.test(pre)) {
+      skipped = true;
+      continue;
+    }
     const v = toNum(m[2]);
     if (v !== undefined) return v;
   }
-  return money(text, "salary|gaji|earning|earn|pay is|சம்பளம்|工资|薪水|月薪");
+  return skipped ? undefined : money(text, "salary|gaji|earning|earn|pay is|சம்பளம்|工资|薪水|月薪");
 }
 
 export const OT = "\\bOT\\b|overtime|lebih masa|加班|கூடுதல் நேர(?:\\s*வேலை|ம்)?";
-const HOURS = "jam|hours?|hrs?|h\\b|小时|小時|மணி(?:\\s*நேரம்)?";
+const HOURS = "jam|hours?|hrs?|h\\b|个小时|個小時|个钟头?|個鐘頭?|钟头|小时|小時|மணி(?:\\s*நேரம்)?";
 const DAYS = "hari|days?|天|日|நாட்கள்|நாள்";
 const UNIT_WORDS = "jam|hours?|hrs?|小时|小時|மணி|hari|days?|天|日|நாட்கள்|நாள்";
-const UNPAID = "unpaid|not paid|never paid|doesn'?t pay|does not pay|don'?t pay|never pays?|wasn'?t paid|weren'?t paid|was not paid|not been paid|haven'?t been paid|never pay(?:ing)?|didn'?t pay|did not pay|not pay(?:ing)?|no pay|tak bayar|x bayar|tk bayar|tak byr|x byr|x dibayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|没给|沒給|没有给|没付|未付|拖欠|欠薪|未发|கொடுக்கவில்லை|செலுத்தவில்லை";
+const UNPAID = "unpaid|not paid|never paid|没有pay|没pay|没有付|没有给|没给钱|没发|没拿到|tak dapat (?:extra )?(?:pay|bayaran|duit|gaji|ot)|tidak dapat (?:bayaran|gaji)|didn'?t get (?:paid|any|extra)|never got paid|no (?:extra |ot )?pay|doesn'?t pay|does not pay|don'?t pay|never pays?|wasn'?t paid|weren'?t paid|was not paid|not been paid|haven'?t been paid|never pay(?:ing)?|didn'?t pay|did not pay|not pay(?:ing)?|no pay|tak bayar|x bayar|tk bayar|tak byr|x byr|x dibayar|tidak dibayar|tak dibayar|belum dibayar|belum bayar|没给|沒給|没有给|没付|未付|拖欠|欠薪|未发|கொடுக்கவில்லை|செலுத்தவில்லை";
 const MONTHS_UNIT = "months?|mos?|bulan|个月|個月|மாதம்";
 const WORD_NUMS: Record<string, number> = {
   one: 1, satu: 1, sebulan: 1, 一: 1,
@@ -254,6 +263,10 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
         "i"
       ).exec(t)?.[1];
     f.otHours = toNum(otHrs);
+    if (f.otHours === undefined && new RegExp(OT, "i").test(t) && new RegExp(UNPAID, "i").test(t)) {
+      const loose = [...t.matchAll(new RegExp(`${NUM}\\s*(?:${HOURS})(?!\\s*(?:a|per|each|se|一)?\\s*(?:day|hari|天|week|minggu|周|星期))`, "gi"))];
+      if (loose.length === 1 && f.restDayHours === undefined && f.publicHolidayHours === undefined) f.otHours = toNum(loose[0][1]);
+    }
     const hasOtMention = new RegExp(OT, "i").test(t);
     const PAID_WORDS = "dapat|dibayar|paid|got|only|cuma|bayar|gave|bagi|只拿|只给|只有|பெற்ற";
     if (hasOtMention) {

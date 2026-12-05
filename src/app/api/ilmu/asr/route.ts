@@ -16,7 +16,7 @@ const asrRequestSchema = z.object({
 });
 
 const ASR_HINT =
-  "Malaysian speaker using bahasa rojak: Bahasa Melayu, English and 中文 mixed in one sentence. Keep English words in English and Malay words in Malay. Common words: HR, boss, bos, sign, contract, kontrak, offer letter, OT, overtime, gaji, salary, payslip, slip gaji, EPF, KWSP, SOCSO, PERKESO, resign, notice, probation, annual leave, MC, cuti, part-time, Grab, rider, tak, nak, faham, ok tak.";
+  "Malaysian speaker using bahasa rojak: Bahasa Melayu, English and 中文 mixed in one sentence, e.g. \"boss saya tak bayar OT, I kerja 20 jam\", \"我的boss没有pay我OT\", \"HR suruh I sign contract\". Write each word in the language it was spoken: English words in English, Malay words in Malay, Chinese in Chinese characters. Do not translate. Common words: HR, boss, bos, sign, contract, kontrak, offer letter, OT, overtime, gaji, salary, payslip, slip gaji, EPF, KWSP, SOCSO, PERKESO, resign, notice, probation, annual leave, MC, cuti, part-time, Grab, rider, potong gaji, tak, nak, faham, ok tak, lah, meh, 老板, 加班, 薪水, 合约.";
 
 export async function POST(req: NextRequest) {
   try {

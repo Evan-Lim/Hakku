@@ -41,7 +41,7 @@ type SpeechLang = "auto" | "ms" | "en" | "zh" | "ta";
 
 const RATES = [0.75, 1, 1.25, 1.5];
 const STAGES: Stage[] = ["listen", "ask", "read", "law", "calc", "write", "confirm"];
-const SPEECH: [SpeechLang, string, string][] = [["ms", "BM", "ms-MY"], ["en", "EN", "en-MY"], ["zh", "中文", "zh-CN"], ["ta", "தமிழ்", "ta-IN"]];
+const SPEECH: [SpeechLang, string, string][] = [["ms", "BM + EN", "ms-MY"], ["en", "EN", "en-MY"], ["zh", "中文 + EN", "zh-CN"], ["ta", "தமிழ்", "ta-IN"]];
 const rm = (n: number) => "RM" + n.toLocaleString("en-MY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Enough to act on: 3+ Chinese characters, or 2+ words. A single "我" or "hello" is not. */
 const isMeaningful = (text: string) => {
@@ -69,6 +69,7 @@ const T = {
     } as Record<Stage, string>,
     stGo: { listen: "Start talking", ask: "Type an answer", read: "Open documents", law: "See the findings", calc: "See the amounts", write: "Open the report", confirm: "Open the report" } as Record<Stage, string>,
     howBtn: "How it works", recNow: "Recording", recStop: "tap the mic to stop",
+    vdHeard: "Is this what you said?", vdSending: (n: number) => `Sending in ${n}s.`, vdEditing: "Fix it in the box, then send.", vdEdit: "Edit", vdSend: "Send now",
     pill: { listen: "Listening", ask: "Waiting for you", read: "Reading your document", law: "Checking the law", calc: "Calculating", write: "Writing", confirm: "Waiting for your check" } as Record<Stage, string>,
     greet: "Hi, I'm Hakku. Ask me anything about your job: a contract you're about to sign, your pay, overtime or leave. Talk or type, in any language.",
     contractAsk: "Sure, let's check it before you sign. Send me a photo of the contract, or paste its text.",
@@ -155,6 +156,7 @@ const T = {
     } as Record<Stage, string>,
     stGo: { listen: "Mula bercakap", ask: "Taip jawapan", read: "Buka dokumen", law: "Lihat dapatan", calc: "Lihat jumlah", write: "Buka laporan", confirm: "Buka laporan" } as Record<Stage, string>,
     howBtn: "Cara guna", recNow: "Merakam", recStop: "tekan mikrofon untuk berhenti",
+    vdHeard: "Betul ini yang anda cakap?", vdSending: (n: number) => `Dihantar dalam ${n} saat.`, vdEditing: "Betulkan dalam kotak, kemudian hantar.", vdEdit: "Edit", vdSend: "Hantar sekarang",
     pill: { listen: "Sedang mendengar", ask: "Menunggu anda", read: "Membaca dokumen anda", law: "Menyemak undang-undang", calc: "Mengira", write: "Menulis", confirm: "Menunggu semakan anda" } as Record<Stage, string>,
     greet: "Hai, saya Hakku. Tanya apa sahaja tentang kerja anda: kontrak yang hendak ditandatangani, gaji, kerja lebih masa atau cuti. Bercakap atau taip, dalam apa-apa bahasa.",
     contractAsk: "Baik, mari semak sebelum anda tandatangan. Hantar gambar kontrak, atau tampal teksnya.",
@@ -340,6 +342,25 @@ export default function HakkuDesk() {
   const [toast, setToast] = useState("");
   const [cases, setCases] = useState<TrackedCase[]>([]);
   const [listening, setListening] = useState(false);
+  // What the mic heard waits in the box for a moment so it can be fixed before it's sent.
+  const [voiceDraft, setVoiceDraft] = useState<{ audio?: string; left: number } | null>(null);
+  const draftTimer = useRef(0);
+  const draftAudio = useRef<string | undefined>(undefined);
+  const inputLatest = useRef("");
+  const sendDraftRef = useRef<() => void>(() => {});
+  const stopDraftTimer = () => {
+    window.clearInterval(draftTimer.current);
+    draftTimer.current = 0;
+  };
+  const editDraft = () => {
+    stopDraftTimer();
+    setVoiceDraft((d) => (d ? { ...d, left: -1 } : d));
+    window.setTimeout(() => {
+      const el = document.querySelector(".hkd .box input") as HTMLInputElement | null;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    }, 0);
+  };
   // A sound + vibration when the mic starts and stops, so people know their tap worked.
   const wasListening = useRef(false);
   useEffect(() => {
@@ -365,7 +386,7 @@ export default function HakkuDesk() {
   };
   const [recSecs, setRecSecs] = useState(0);
   const [transcribing, setTranscribing] = useState(false);
-  const [speechLang, setSpeechLang] = useState<SpeechLang>("en");
+  const [speechLang, setSpeechLang] = useState<SpeechLang>("ms");
   const [ilmuAsr, setIlmuAsr] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -435,7 +456,7 @@ export default function HakkuDesk() {
     };
   }, []);
   useEffect(() => {
-    setSpeechLang((cur) => (cur === "auto" || cur === "ta" ? cur : L === "ms" ? "ms" : "en"));
+    // Voice language stays "BM + EN" (rojak) by default; switching the screen to English doesn't force English-only voice.
     setCaps((cur) =>
       cur.length === 1 && cur[0].w === "h" && (cur[0].text === T.en.greet || cur[0].text === T.ms.greet)
         ? [{ w: "h", text: T[L].greet }]
@@ -450,7 +471,7 @@ export default function HakkuDesk() {
 
   const asrLive = ilmuMode === "live" && ilmuAsr;
   useEffect(() => {
-    setSpeechLang((cur) => (asrLive ? (cur === "ta" ? "ta" : "auto") : cur === "auto" ? (langRef.current === "ms" ? "ms" : "en") : cur));
+    setSpeechLang((cur) => (asrLive ? (cur === "ta" ? "ta" : "auto") : cur === "auto" ? "ms" : cur));
   }, [asrLive]);
   const speechOptions: [SpeechLang, string][] = asrLive ? [["auto", t.autoLang], ["ta", "தமிழ்"]] : SPEECH.map(([id, name]) => [id, name]);
 
@@ -1084,8 +1105,18 @@ export default function HakkuDesk() {
         setInput(text);
         return showToast(t.tooShort(text));
       }
-      setInput("");
-      handle(text, audio);
+      // Show it in the box and send in 4 seconds, unless the user taps Edit or starts typing.
+      setInput(text);
+      inputLatest.current = text;
+      draftAudio.current = audio;
+      stopDraftTimer();
+      let left = 4;
+      setVoiceDraft({ audio, left });
+      draftTimer.current = window.setInterval(() => {
+        left -= 1;
+        if (left <= 0) sendDraftRef.current();
+        else setVoiceDraft((d) => (d && d.left > 0 ? { ...d, left } : d));
+      }, 1000);
     };
     if (asrLive && speechLang !== "ta") {
       try {
@@ -1448,6 +1479,16 @@ export default function HakkuDesk() {
   // Speech bubble: only Hakku's latest line, above the helper's head; the user's latest line is a
   // small bubble on the desk. Older lines are not stacked over the scene.
   const lastHIdx = caps.map((c) => c.w).lastIndexOf("h");
+  inputLatest.current = input;
+  sendDraftRef.current = () => {
+    stopDraftTimer();
+    const text = inputLatest.current.trim();
+    const audio = draftAudio.current;
+    draftAudio.current = undefined;
+    setVoiceDraft(null);
+    setInput("");
+    if (text) handle(text, audio);
+  };
   const lastH = lastHIdx >= 0 ? caps[lastHIdx] : null;
   const lastUIdx = caps.map((c) => c.w).lastIndexOf("u");
   const lastU = lastUIdx >= 0 && lastUIdx >= caps.length - 2 ? caps[lastUIdx] : null;
@@ -1722,11 +1763,28 @@ export default function HakkuDesk() {
               </button>
             ))}
           </div>
+          {voiceDraft && (
+            <div className="vdraft" role="status">
+              <span className="vd-t">
+                <b>🎙 {t.vdHeard}</b> {voiceDraft.left > 0 ? t.vdSending(voiceDraft.left) : t.vdEditing}
+              </span>
+              {voiceDraft.left > 0 && (
+                <button type="button" className="vd-edit" onClick={editDraft}>
+                  {t.vdEdit}
+                </button>
+              )}
+              <button type="button" className="vd-send" onClick={() => sendDraftRef.current()}>
+                {t.vdSend}
+              </button>
+              {voiceDraft.left > 0 && <span className="vd-bar" style={{ animationDuration: `${voiceDraft.left}s` }} key={voiceDraft.left === 4 ? "a" : "b"} />}
+            </div>
+          )}
           <form
             className="comp"
             onSubmit={(e) => {
               e.preventDefault();
               if (busy) return;
+              if (voiceDraft) return sendDraftRef.current();
               const v = input;
               setInput("");
               handle(v);
@@ -1738,7 +1796,18 @@ export default function HakkuDesk() {
                   <path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" />
                 </svg>
               </button>
-              <input type="text" autoComplete="off" aria-label="Message" placeholder={t.ph} value={input} onChange={(e) => setInput(e.target.value)} />
+              <input
+                type="text"
+                autoComplete="off"
+                aria-label="Message"
+                placeholder={t.ph}
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  if (voiceDraft && voiceDraft.left > 0) editDraft();
+                }}
+                onFocus={() => voiceDraft && voiceDraft.left > 0 && editDraft()}
+              />
               <select className="hkd-sl" aria-label={t.speakIn} value={speechLang} onChange={(e) => setSpeechLang(e.target.value as SpeechLang)}>
                 {speechOptions.map(([id, name]) => (
                   <option key={id} value={id}>

@@ -4,10 +4,10 @@
 export type TalkLang = "en" | "ms" | "zh";
 
 const MS = new Set(
-  "saya aku awak kau kamu dia kami kita mereka tak tidak nak mahu hendak boleh kerja gaji dah sudah belum lagi bulan hari minggu tahun satu dua tiga empat lima suruh faham tapi tetapi dan atau ini ni itu tu ke kah lah je saja apa macam mana bila kenapa sebab kena bayar dibayar kontrak majikan pekerja ada tiada untuk dengan yang pun juga tolong semak eh betul salah cuti sakit lebih masa jam sehari seminggu sebulan berapa minta beri bagi kat dekat sini sana".split(" ")
+  "saya aku awak kau kamu dia kami kita mereka tak tidak nak mahu hendak boleh kerja gaji dah sudah belum lagi bulan hari minggu tahun satu dua tiga empat lima suruh faham tapi tetapi dan atau ini ni itu tu ke kah lah je saja apa macam mana bila kenapa sebab kena bayar dibayar kontrak majikan pekerja ada tiada untuk dengan yang pun juga tolong semak eh betul salah cuti sakit lebih masa jam sehari dapat berapa buat pergi cakap sikit banyak lepas kat dekat bos tahan potong lewat lambat bagi terima baru lama sangat memang jangan mesti patut seminggu sebulan berapa minta beri bagi kat dekat sini sana".split(" ")
 );
 const EN = new Set(
-  "the a an i you your my me he she we they is are was were be to of for in on at it this that with have has had what when how why can could will would should please pay paid work worked working not no and but or if do does did my our their want need help check sign signed contract salary boss overtime hours days month months week leave sick".split(" ")
+  "the a an i you your my me he she we they is are was were be to of for in on at it this that with have has had what when how why can could will would should please pay paid work worked working not no and but or if do does did my our their want need help check sign signed contract salary boss overtime hours days month months week leave sick get got claim late company manager extra last legal fired notice resign know think said told".split(" ")
 );
 
 export function detectTalkLang(text: string, fallback: TalkLang): TalkLang {
