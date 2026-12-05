@@ -80,6 +80,11 @@ export function buildFormalBmReport(
     facts.payPeriod ? `Tempoh: ${facts.payPeriod}` : "",
   ].filter(Boolean);
   const contributionsOnly = caseType === "part_time" && totalRm === 0 && conditionalRm === 0;
+  const partTimeOtOnly =
+    caseType === "part_time" &&
+    totalRm > 0 &&
+    !findings.some((f) => f.titleEn === "Hourly pay below the minimum") &&
+    findings.some((f) => f.titleEn.includes("overtime"));
   const totalLine = contributionsOnly
     ? "3. Tiada tunggakan gaji dikira, tetapi caruman KWSP dan PERKESO yang sepatutnya dibuat untuk saya perlu disemak."
     : conditionalRm > 0
@@ -107,11 +112,19 @@ export function buildFormalBmReport(
   // Every RM figure in the template (totals and engine working) is the allow-list for the polish guard.
   const amountsUsedRm = [...new Set((body.match(/RM\s?[0-9][0-9,]*(?:\.[0-9]{1,2})?/gi) ?? []).map((s) => Number(s.replace(/RM\s?|,/gi, ""))))];
   return {
-    perkara: contributionsOnly ? CONTRIBUTIONS_ONLY_PERKARA : PERKARA[caseType],
+    perkara: contributionsOnly
+      ? CONTRIBUTIONS_ONLY_PERKARA
+      : partTimeOtOnly
+        ? "Aduan Bayaran Kerja Lebih Masa (OT) Pekerja Sambilan Tidak Dibayar"
+        : PERKARA[caseType],
     body,
     lampiran: LAMPIRAN[caseType],
     amountsUsedRm,
-    ...(contributionsOnly ? { categoryMs: "Caruman KWSP / PERKESO tidak dibuat" } : {}),
+    ...(contributionsOnly
+      ? { categoryMs: "Caruman KWSP / PERKESO tidak dibuat" }
+      : partTimeOtOnly
+        ? { categoryMs: "Kerja lebih masa (OT) pekerja sambilan tidak dibayar" }
+        : {}),
   };
 }
 

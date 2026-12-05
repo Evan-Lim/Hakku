@@ -44,6 +44,10 @@ const PROTECTED_WORDS = new Set<string>([
   "belum", "tidak", "tetapi", "kerana", "kerja", "kedai", "sewa", "kawan", "dapat", "kena",
   "buat", "siap", "lepas", "terus", "cuma", "bukan", "sila", "tolong", "minta", "surat",
   "tawaran", "semak", "kira", "bayaran", "tanya", "cuba", "mana", "maca", "macam",
+  "sejak", "sebab", "semua", "setiap", "sahaja", "sedang", "seperti", "selain",
+  "selepas", "sebelum", "selamat", "semasa", "senarai", "seorang", "sesiapa",
+  "setuju", "siapa", "supaya", "syarat", "syarikat", "sakit", "sangkut", "masih",
+  "purata", "lewat",
 ]);
 
 function damerauLevenshtein(a: string, b: string): number {
@@ -98,7 +102,8 @@ export function normalizeTypos(text: string): string {
     .replace(/\bfre+l+a+n+c+e+r?\b/gi, "freelancer")
     .replace(/\bp[ae]y\s*sl[iy]p\b/gi, "payslip")
     .replace(/\bsgin\b/gi, "sign")
-    .replace(/\bgajii+\b/gi, "gaji");
+    .replace(/\bgajii+\b/gi, "gaji")
+    .replace(/\b(?:neer|nevr|nver|nevver)\b/gi, "never");
 
   // 2. Single-word fuzzy correction (alphabetic tokens only; skip digits/RM/proper nouns).
   return pre.replace(/\b([A-Za-z]{4,})\b/g, (token, _w, offset: number, full: string) => {

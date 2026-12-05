@@ -170,6 +170,51 @@ describe("runAgent", () => {
     expect(isContractQuestion("web design invoice RM2,000")).toBe(false);
     expect(classifyCase("web design invoice RM2,000")).toBe("freelancer");
   });
+
+  it("multi-day part-time OT, GIG-4 sejak guard, PT-4 weekly hours, SME stamp priority & EMP precision", () => {
+    // PT-0: "part time neer pay ot 2 hours for 5 days" -> 10 OT hours -> RM150.00
+    const pt0q = runAgent({ message: "part time neer pay ot 2 hours for 5 days" }, NOW);
+    expect(pt0q.caseType).toBe("part_time");
+    expect(pt0q.facts.otHours).toBe(10);
+    expect(pt0q.facts.otPaidRm).toBe(0);
+    expect(pt0q.questions.map((q) => q.key)).toEqual(["hourlyRateRm"]);
+
+    const pt0done = runAgent({ message: "part time neer pay ot 2 hours for 5 days", answers: { hourlyRateRm: 10 } }, NOW);
+    expect(pt0done.totalRm).toBe(150);
+    expect(pt0done.report?.perkara).toMatch(/Kerja Lebih Masa/);
+
+    // GIG-4: "sejak" must stay protected from mutating to "sejam"
+    const gig4 = runAgent({ message: "Grab gantung akaun saya 18 hari, purata RM120 sehari, dan bayaran RM480 masih sangkut sejak 14 hari lepas." }, NOW);
+    expect(gig4.caseType).toBe("gig_rider");
+    expect(gig4.totalRm).toBe(480);
+    expect(gig4.conditionalRm).toBe(1080);
+
+    // PT-4: weekly Chinese hours -> 108.25h/month -> RM77.94
+    const pt4 = runAgent({ message: "我做兼职店员，时薪RM8，每周25小时，老板排班，没扣EPF" }, NOW);
+    expect(pt4.caseType).toBe("part_time");
+    expect(pt4.facts.hoursThisMonth).toBe(108.25);
+    expect(pt4.totalRm).toBe(77.94);
+
+    // SME-1 & SME-2: stamp duty takes priority even if smeWorkerSalaryRm is set
+    const sme1 = runAgent({ message: "I own a small cafe. How much stamp duty for an employment contract of RM2,800/month?", answers: { smeWorkerSalaryRm: 2800 } }, NOW);
+    expect(sme1.caseType).toBe("sme");
+    expect(sme1.totalRm).toBe(0);
+    expect(sme1.findings[0]?.titleEn).toMatch(/Exempt from stamp duty/i);
+
+    const sme2 = runAgent({ message: "As an SME owner, what is the stamp duty to stamp an employment contract paying RM5,200 a month?", answers: { smeWorkerSalaryRm: 5200 } }, NOW);
+    expect(sme2.caseType).toBe("sme");
+    expect(sme2.totalRm).toBe(10);
+    expect(sme2.findings[0]?.titleEn).toMatch(/Stamp duty/i);
+
+    // EMP-3 & EMP-5: exact deterministic extraction
+    const emp3 = runAgent({ message: "Basic salary RM2,600. Last month I worked 10 hours normal overtime and 4 hours on my rest day, both unpaid." }, NOW);
+    expect(emp3.facts.otHours).toBe(10);
+    expect(emp3.totalRm).toBe(187.5);
+
+    const emp5 = runAgent({ message: "我底薪RM2,080，我已经退出Lindung 24 Jam了，但老板还是扣我RM18.50，而且加班12小时没给钱" }, NOW);
+    expect(emp5.facts.lindungDeductedRm).toBe(18.5);
+    expect(emp5.totalRm).toBe(198.5);
+  });
 });
 
 describe("partTimeEngine", () => {
