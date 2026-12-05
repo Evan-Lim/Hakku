@@ -40,6 +40,35 @@ describe("grounded financial updates", () => {
     expect(guardFactsAgainstText({ bossSetsShifts: false }, "I work part-time. My employer sets shifts.")).toEqual({});
     expect(guardFactsAgainstText({ bossSetsShifts: false }, "I work part-time. My employer does not set shifts.")).toEqual({ bossSetsShifts: false });
   });
+
+  it("keeps the contribution statuses separate and out of the wage shortfall", () => {
+    const message = "I work part-time in Selangor at RM7.60 per hour. I worked 36 hours this month and my boss sets my shifts.";
+    const paid = runAgent({ message: message + " My EPF and SOCSO contributions were paid." });
+    expect(paid.facts).toMatchObject({ epfStatus: "paid", socsoStatus: "paid" });
+    expect(paid.totalRm).toBe(40.32);
+    expect(paid.report?.body).not.toMatch(/KWSP|PERKESO/);
+    const mixed = runAgent({ message: message + " EPF was paid, but SOCSO was not paid." });
+    expect(mixed.facts).toMatchObject({ epfStatus: "paid", socsoStatus: "unpaid" });
+    expect(mixed.findings.find((finding) => finding.titleEn.includes("SOCSO"))?.level).toBe("conditional");
+    const unknown = runAgent({ message });
+    expect(unknown.facts).toMatchObject({ epfStatus: "unknown", socsoStatus: "unknown" });
+    expect(unknown.report?.body).not.toMatch(/KWSP|PERKESO/);
+  });
+
+  it("respects Net 30 for riders and asks when an agreed payment term is missing", () => {
+    const message = "I am a delivery rider for Grab. RM450 payout is still pending, job completed 9 days ago";
+    const dated = runAgent({ message: message + ", the agreed payment term is Net 30." });
+    expect(dated.facts).toMatchObject({ hasPaymentTerm: true, contractPaymentDays: 30, daysSinceWorkCompleted: 9 });
+    expect(dated.totalRm).toBe(0);
+    expect(dated.report).toBeNull();
+    expect(dated.findings[0]?.workingEn).toContain("21 days");
+    const pending = runAgent({ message: message + ", we have an agreed payment term." });
+    expect(pending.questions[0]?.key).toBe("contractPaymentDays");
+    expect(pending.report).toBeNull();
+    const overdue = runAgent({ message: message.replace("9 days", "32 days") + ", the agreed payment term is Net 30." });
+    expect(overdue.totalRm).toBe(450);
+    expect(overdue.findings[0]?.workingEn).toContain("your agreement gives 30 days");
+  });
 });
 import { auditPartTimePay } from "@/lib/engines/partTimeEngine";
 

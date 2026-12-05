@@ -3,6 +3,7 @@
 // but every number must still appear in the user's own words (see guardFactsAgainstText).
 
 import { MIN_HOURLY_WAGE_2026_RM } from "@/lib/engines/partTimeEngine";
+import { readContributionStatuses, readDayHoursList, readPaymentTerm, readSpecialDayHours } from "./payEvidence";
 import { normalizeTypos } from "./typos";
 import type {
   AgentCaseType,
@@ -269,10 +270,25 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
       if (yrM) f.yearsOfService = Number(yrM[1]);
     }
     if (f.otPaidRm === undefined && f.otHours !== undefined && new RegExp(`(?:${OT})[^.]{0,40}(?:${UNPAID})|(?:${UNPAID})[^.]{0,30}(?:${OT})`, "i").test(t)) f.otPaidRm = 0;
-    f.restDayHours = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:rest day|hari rehat|休息日)`, "i").exec(t)?.[1] ?? new RegExp(`(?:rest day|hari rehat|休息日)[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]);
+    const RD = "rest day|hari rehat|休息日";
+    f.restDayHours = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:${RD})`, "i").exec(t)?.[1] ?? new RegExp(`(?:${RD})[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]);
     const PH = "public holiday|cuti umum|\\bPH\\b|公共假期|hari raya|deepavali|chinese new year|\\bCNY\\b|christmas|krismas|merdeka|national day|hari kebangsaan|malaysia day|hari malaysia|labour day|hari pekerja|开斋节|屠妖节|圣诞节|新年|国庆日";
     f.publicHolidayHours = toNum(new RegExp(`${NUM}\\s*(?:${HOURS})[^.]{0,20}(?:${PH})`, "i").exec(t)?.[1] ?? new RegExp(`(?:${PH})[^0-9]{0,20}${NUM}\\s*(?:${HOURS})`, "i").exec(t)?.[1]);
-    if (((f.restDayHours ?? 0) > 0 || (f.publicHolidayHours ?? 0) > 0) && new RegExp(UNPAID, "i").test(t)) f.specialDayUnpaid = true;
+    f.restDayHoursByDay = readSpecialDayHours(t, RD, f.restDayHours);
+    f.publicHolidayHoursByDay = readSpecialDayHours(t, PH, f.publicHolidayHours);
+    if (f.restDayHoursByDay) f.restDayHours = f.restDayHoursByDay.reduce((sum, hours) => sum + hours, 0);
+    if (f.publicHolidayHoursByDay) f.publicHolidayHours = f.publicHolidayHoursByDay.reduce((sum, hours) => sum + hours, 0);
+    if (f.restDayHours || f.publicHolidayHours) {
+      const normal = /(?:normal\s+(?:work(?:ing)?\s+)?hours|regular\s+workday|waktu kerja biasa|正常工时)(?:\s+are|\s+is|[:：])?\s*(\d+(?:\.\d{1,2})?)\s*(?:hours?|hrs?|jam|小时)/i.exec(t);
+      const n = Number(normal?.[1]);
+      if (Number.isFinite(n) && n > 0 && n <= 24) f.normalDayHours = n;
+      const unpaid = String.raw`(?:${UNPAID}|none of (?:it|them) was paid)`;
+      const both = /\b(?:both (?:unpaid|were unpaid|were not paid)|neither (?:was|were) paid)\b/i.test(t);
+      const hasOtherUnpaidClaim = f.otHours !== undefined || f.unpaidSalaryMonths !== undefined || f.unpaidSalaryRm !== undefined;
+      const near = (label: string) => new RegExp(String.raw`(?:${label})s?(?:(?!\b(?:overtime|ot|salary|gaji)\b)[^.;。；]){0,55}${unpaid}`, "i").test(t);
+      if (f.restDayHours && (both || near(RD) || (!f.publicHolidayHours && !hasOtherUnpaidClaim && new RegExp(unpaid, "i").test(t)))) f.restDayUnpaid = true;
+      if (f.publicHolidayHours && (both || near(PH) || (!f.restDayHours && !hasOtherUnpaidClaim && new RegExp(unpaid, "i").test(t)))) f.publicHolidayUnpaid = true;
+    }
     // Fines / cuts from salary for lateness, mistakes or damage (EA s.24): "deducted RM200 for being late", "denda lewat RM30", "迟到扣了RM50"
     const FINE = "late(?:ness)?|lewat|lambat|迟到|遲到|mistakes?|silap|kesilapan|damage|rosak|kerosakan|弄坏|penalty|penalti|denda|fines?\\b|罚款|罚";
     // "Late penalty: RM50" (label first, as on payslips) beats "RM9.25 Late…" (an amount from the line before).
@@ -306,9 +322,10 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
   }
 
   if (caseType === "part_time") {
+    Object.assign(f, readContributionStatuses(t));
     f.hourlyRateRm =
       toNum(new RegExp(`(?:(?<![A-Za-z])RM)?\\s?${NUM}\\s*(?:\\/\\s*(?:hr|hour|jam)|sejam|per hour|an hour|一小时|每小时)`, "i").exec(t)?.[1]) ??
-      numAfter(t, "时薪|時薪|一小时|一小時|每小时|每小時|一个小时|hourly|per hour|an hour|kadar sejam|sejam|ஒரு மணி நேரத்திற்கு", 8);
+      numAfter(t, "时薪|時薪|一小时|一小時|每小时|每小時|一个小时|hourly(?:\\s+rate)?|per hour|an hour|kadar sejam|sejam|ஒரு மணி நேரத்திற்கு", 8);
     const MONTH = "sebulan|a month|per month|this month|bulan ni|bulan ini|一个月|这个月|这个月份|本月|மாதம்";
     const WEEK = "a week|per week|seminggu|every week|each week|weekly|一周|每周|வாரம்";
     const DAY = "a day|per day|daily|sehari|每天|一天";
@@ -412,19 +429,16 @@ export function extractFacts(rawText: string, caseType: AgentCaseType | null): A
     );
   }
 
+  if (caseType === "gig_rider" || caseType === "freelancer") {
+    Object.assign(f, readPaymentTerm(t));
+    const ago = new RegExp(`${NUM}\\s*(?:${DAYS})\\s*(?:lepas|ago|lalu|前)`, "i").exec(t)?.[1];
+    if (ago !== undefined) f.daysSinceWorkCompleted = toNum(ago);
+  }
+
   if (caseType === "freelancer") {
     f.invoiceAmountRm = toNum(/(?<![A-Za-z])RM\s?([0-9][0-9,]*(?:\.[0-9]{1,2})?)/i.exec(t)?.[1]) ?? numAfter(t, "invoice|invois|发票|விலைப்பட்டியல்", 28);
     f.daysSinceWorkCompleted =
       toNum(new RegExp(`${NUM}\\s*(?:${DAYS})\\s*(?:lepas|ago|lalu|前)`, "i").exec(t)?.[1]) ?? numBefore(t, DAYS);
-    const term = /(?:net|payment term|terms?|within|dalam tempoh|bayar dalam|due in|付款期)\s*(?:of\s)?([0-9]{1,3})\s*(?:days?|hari|天)?/i.exec(t) ?? /\bnet\s?([0-9]{1,3})\b/i.exec(t);
-    const noTerm = /\b(?:no|without|tiada|takde|tak ada|belum|didn'?t agree)\s+(?:agreed\s+)?(?:payment\s+terms?|due\s+date|tempoh\s+bayaran)/i.test(t);
-    if (!noTerm && /(net\s?\d+|payment term|tarikh bayar|due date|due in|付款期|agreed (?:to pay|payment)|pay within|bayar dalam)/i.test(t)) {
-      f.hasPaymentTerm = true;
-      if (term) f.contractPaymentDays = Number(term[1]);
-      // "delivered 12 days ago, Net 30" — the first "N days" may be the term; prefer the one marked "ago/lalu".
-      const ago = new RegExp(`${NUM}\\s*(?:${DAYS})\\s*(?:lepas|ago|lalu|前)`, "i").exec(t)?.[1];
-      if (ago) f.daysSinceWorkCompleted = toNum(ago);
-    }
     if (/(gig platform|platform|fiverr|upwork|freelancer\.com|grab|lalamove|aplikasi|app)/i.test(t)) f.viaPlatform = true;
   }
 
@@ -487,6 +501,8 @@ export function missingFacts(caseType: AgentCaseType | null, facts: AgentFacts, 
     if (unpaidSal && facts.unpaidSalaryRm === undefined) req.push("unpaidSalaryMonths");
     if (facts.firedWithoutNotice) req.push("yearsOfService");
     if (mentionsOt || facts.otHours !== undefined || facts.otPaidRm !== undefined) req.push("otHours", "otPaidRm");
+    if ((facts.restDayHours ?? 0) > 0) req.push("restDayHoursByDay");
+    if ((facts.publicHolidayHours ?? 0) > 0) req.push("publicHolidayHoursByDay");
   }
   if (caseType === "part_time") {
     const ptOt = mentionsOt || facts.otHours !== undefined || facts.otPaidRm !== undefined || (facts.hoursPerDay ?? 0) > 8;
@@ -510,6 +526,7 @@ export function missingFacts(caseType: AgentCaseType | null, facts: AgentFacts, 
     if (hasPenalty) req.push("penaltyDeductionRm");
     if (suspended || (!payout && !hasPenalty)) req.push("suspensionDays", "averageDailyEarningsRm");
     if (payout) req.push("pendingPayoutRm", "daysSinceWorkCompleted");
+    if ((payout || (facts.pendingPayoutRm ?? 0) > 0) && facts.hasPaymentTerm) req.push("contractPaymentDays");
   }
   if (caseType === "freelancer") {
     req.push("invoiceAmountRm", "daysSinceWorkCompleted");
@@ -528,6 +545,8 @@ export function missingFacts(caseType: AgentCaseType | null, facts: AgentFacts, 
 
 type Q = Record<AgentLanguage, string>;
 const QUESTIONS: Partial<Record<AgentFactKey, { kind: AgentQuestion["kind"]; text: Q }>> = {
+  restDayHoursByDay: { kind: "text", text: { en: "How many hours did you work on each separate rest day? For example: 5, 5, 5, 5.", ms: "Berapa jam anda bekerja pada setiap hari rehat? Contohnya: 5, 5, 5, 5.", zh: "你在每个休息日各工作了几小时？例如：5、5、5、5。", ta: "ஒவ்வொரு ஓய்வு நாளிலும் எத்தனை மணி நேரம் பணிபுரிந்தீர்கள்? உதாரணம்: 5, 5, 5, 5." } },
+  publicHolidayHoursByDay: { kind: "text", text: { en: "How many hours did you work on each public holiday? For example: 5, 8.", ms: "Berapa jam anda bekerja pada setiap hari cuti umum? Contohnya: 5, 8.", zh: "你在每个公共假期各工作了几小时？例如：5、8。", ta: "ஒவ்வொரு பொது விடுமுறை நாளிலும் எத்தனை மணி நேரம் பணிபுரிந்தீர்கள்? உதாரணம்: 5, 8." } },
   basicSalaryRm: { kind: "number", text: { en: "What is the basic salary on your payslip?", ms: "Berapakah gaji pokok dalam slip gaji anda?", zh: "你工资单上的底薪是多少？", ta: "உங்கள் சம்பளச் சீட்டில் அடிப்படை சம்பளம் எவ்வளவு?" } },
   unpaidSalaryMonths: { kind: "number", text: { en: "How many months of salary were not paid?", ms: "Berapa bulan gaji anda tidak dibayar?", zh: "你被拖欠了几个月的薪水？", ta: "எத்தனை மாத சம்பளம் கொடுக்கப்படவில்லை?" } },
   yearsOfService: { kind: "number", text: { en: "How many years have you worked with this employer?", ms: "Sudah berapa tahun anda bekerja dengan majikan ini?", zh: "你在这家公司工作了多少年？", ta: "இந்த நிறுவனத்தில் எத்தனை ஆண்டுகள் வேலை செய்தீர்கள்?" } },
@@ -542,7 +561,7 @@ const QUESTIONS: Partial<Record<AgentFactKey, { kind: AgentQuestion["kind"]; tex
   averageDailyEarningsRm: { kind: "number", text: { en: "What were your average daily earnings before the suspension?", ms: "Berapa purata pendapatan sehari sebelum digantung?", zh: "被停号前你平均每天赚多少？", ta: "இடைநிறுத்தத்திற்கு முன் உங்கள் சராசரி தினசரி வருமானம் என்ன?" } },
   invoiceAmountRm: { kind: "number", text: { en: "How much is the unpaid invoice?", ms: "Berapa jumlah invois yang belum dibayar?", zh: "未付款的发票金额是多少？", ta: "செலுத்தப்படாத விலைப்பட்டியல் தொகை எவ்வளவு?" } },
   pendingPayoutRm: { kind: "number", text: { en: "How much is the unpaid payout (RM)?", ms: "Berapa jumlah bayaran yang belum diterima (RM)?", zh: "还没收到的收入是多少令吉？", ta: "செலுத்தப்படாத தொகை எவ்வளவு (RM)?" } },
-  contractPaymentDays: { kind: "number", text: { en: "How many days does your agreement give the client to pay (e.g. 30 for Net 30)?", ms: "Berapa hari perjanjian membenarkan klien membayar (cth. 30 untuk Net 30)?", zh: "合约给客户多少天付款（例如 Net 30 就是30）？", ta: "ஒப்பந்தப்படி வாடிக்கையாளர் எத்தனை நாட்களில் செலுத்த வேண்டும் (எ.கா. Net 30 என்றால் 30)?" } },
+  contractPaymentDays: { kind: "number", text: { en: "How many days after completion does the payment agreement allow? For Net 30, enter 30.", ms: "Berapa hari selepas kerja siap tempoh bayaran yang dipersetujui? Untuk Net 30, masukkan 30.", zh: "协议约定在完工后多少天内付款？如果是 Net 30，请输入 30。", ta: "வேலை முடிந்த பின் எத்தனை நாட்களுக்குள் பணம் வழங்க ஒப்பந்தம் கூறுகிறது? Net 30 என்றால் 30 என உள்ளிடுங்கள்." } },
   stampMonthlyRm: { kind: "number", text: { en: "What is the monthly rent or salary in the document (RM)?", ms: "Berapakah sewa atau gaji bulanan dalam dokumen itu (RM)?", zh: "文件里的月租或月薪是多少令吉？", ta: "ஆவணத்தில் உள்ள மாத வாடகை அல்லது சம்பளம் எவ்வளவு (RM)?" } },
   stampYears: { kind: "number", text: { en: "How many years is the lease?", ms: "Berapa tahun tempoh sewaan?", zh: "租约是几年？", ta: "குத்தகை எத்தனை ஆண்டுகள்?" } },
   daysSinceWorkCompleted: { kind: "number", text: { en: "How many days ago did you finish the work?", ms: "Berapa hari lalu kerja itu siap?", zh: "你完成工作多少天了？", ta: "வேலையை முடித்து எத்தனை நாட்கள் ஆகின்றன?" } },
@@ -590,6 +609,18 @@ export function applyAnswers(facts: AgentFacts, answers: Record<string, unknown>
   const out: AgentFacts = { ...facts };
   for (const [k, raw] of Object.entries(answers)) {
     if (k === "caseType" || k === "payrollFile" || raw === undefined || raw === "" || bad.has(k)) continue;
+    if (k === "restDayHoursByDay" || k === "publicHolidayHoursByDay") {
+      const hours = readDayHoursList(raw);
+      if (hours) {
+        out[k] = hours;
+        out[k === "restDayHoursByDay" ? "restDayHours" : "publicHolidayHours"] = hours.reduce((sum, day) => sum + day, 0);
+      }
+      continue;
+    }
+    if (k === "epfStatus" || k === "socsoStatus") {
+      if (raw === "paid" || raw === "unpaid" || raw === "unknown") out[k] = raw;
+      continue;
+    }
     if (k === "bossSetsShifts" || k === "optedOutLindung" || k === "hasPaymentTerm") {
       (out as Record<string, unknown>)[k] = raw === true || raw === "true";
     } else if (k === "counterpartyName") {
@@ -597,6 +628,7 @@ export function applyAnswers(facts: AgentFacts, answers: Record<string, unknown>
     } else {
       const cleaned = String(raw).replace(/[^0-9.]/g, "");
       const n = Number(cleaned);
+      if (k === "contractPaymentDays" && (!/^\d{1,3}$/.test(String(raw).trim()) || n < 1)) continue;
       if (cleaned !== "" && Number.isFinite(n)) (out as Record<string, unknown>)[k] = n;
     }
   }

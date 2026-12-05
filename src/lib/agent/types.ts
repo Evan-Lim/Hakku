@@ -2,6 +2,7 @@
 // (shared contract, Evan-led) is untouched. Merge into types.ts after review.
 
 export type AgentLanguage = "en" | "ms" | "zh" | "ta";
+export type ContributionStatus = "paid" | "unpaid" | "unknown";
 
 export type AgentCaseType = "employee" | "part_time" | "gig_rider" | "freelancer" | "sme";
 
@@ -55,11 +56,18 @@ export interface AgentFacts {
   /** Overtime / rest-day / public-holiday detail for employees. */
   restDayHours?: number;
   publicHolidayHours?: number;
+  restDayHoursByDay?: number[];
+  publicHolidayHoursByDay?: number[];
+  restDayUnpaid?: boolean;
+  publicHolidayUnpaid?: boolean;
+  normalDayHours?: number;
   /** The user said the rest-day / public-holiday work was not paid. */
   specialDayUnpaid?: boolean;
   /** Job is manual work or driving (EA First Schedule para 2): OT rules apply above RM4,000. */
   manualOrDriver?: boolean;
   epfNotDeducted?: boolean;
+  epfStatus?: ContributionStatus;
+  socsoStatus?: ContributionStatus;
   /** Part-time: the user themselves called the job "freelance". */
   calledFreelance?: boolean;
   /** Freelancer found the work through a gig platform (Act 872) rather than a direct client. */
@@ -79,7 +87,7 @@ export type AgentFactKey = keyof AgentFacts | "payrollFile" | "caseType";
 export interface AgentQuestion {
   key: AgentFactKey;
   text: string;
-  kind: "number" | "yes_no" | "choice" | "upload";
+  kind: "number" | "text" | "yes_no" | "choice" | "upload";
   options?: { value: string; label: string }[];
 }
 

@@ -481,3 +481,26 @@
 .hkd .hkd-details input:focus{outline:2px solid var(--blue);outline-offset:1px}
 .hkd .hkd-linkbtn{background:none;border:0;padding:2px 0;color:var(--blue);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;justify-self:start}
 .hkd .hkd-warn{background:#fff7e6;border:1px solid #f5c26b;color:#8a4b00;border-radius:10px;padding:8px 10px;font-size:14px}
+
+.hkd .hkd-upload-privacy{border:1px solid var(--line);background:var(--soft);border-radius:12px;padding:10px 12px;margin:0 0 12px}
+.hkd button.drop{width:100%;font:inherit}
+.hkd .hkd-fact-review{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:14px}
+.hkd .hkd-fact-review h3,.hkd .hkd-fact-review p{margin:0 0 8px}
+.hkd .hkd-fact-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.hkd .hkd-fact-grid label{display:grid;gap:4px;font-size:13px;color:var(--ink)}
+.hkd .hkd-fact-grid input,.hkd .hkd-fact-grid select{width:100%;min-height:42px;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:inherit}
+.hkd .hkd-fact-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+@media(max-width:600px){
+  .hkd .stage{overflow:auto;gap:8px}
+  .hkd .hkd-start .scene{flex:0 0 clamp(210px,44dvh,340px)}
+  .hkd .hkd-start-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}
+  .hkd .hkd-start-actions .chip{white-space:normal;text-align:center}
+  .hkd .hkd-start-actions .chip:nth-child(-n+2){background:var(--blue);color:white}
+  .hkd .hkd-start-actions .chip:nth-child(3){grid-column:1/-1;justify-self:start}
+  .hkd .comp{align-items:start}
+  .hkd .box{display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"attach message send" ". voice voice"}
+  .hkd .box .clip{grid-area:attach}
+  .hkd .box input{grid-area:message;width:100%}
+  .hkd .box .send{grid-area:send}
+  .hkd .box .hkd-sl{grid-area:voice;justify-self:start;min-height:34px;max-width:100%;margin:2px 0 0}
+}
