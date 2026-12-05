@@ -11,6 +11,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation";
 import { useHakku } from "@/lib/store/HakkuContext";
 import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
+import { isPdf, readPdf } from "@/lib/pdf/readPdf";
 import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/lib/agent/contract";
 import { detectTalkLang, type TalkLang } from "@/lib/agent/language";
 import { classifyCase } from "@/lib/agent/understand";
@@ -69,10 +70,10 @@ const T = {
     chips0: ["HR wants me to sign a contract. Is it OK?", "HR叫我签合约，这个ok吗？", "I worked 20 hours overtime last month but OT was not paid. My basic salary is RM2,000."],
     upload: "Upload a photo of my contract", sample: "Try a sample contract", paste: "Paste the text", signedChip: "I already signed, and they're doing this", newChip: "Start a new case",
     tabEv: "Documents", tabRep: "Report",
-    dropH: "Drop a photo of your contract or payslip", dropS: "or tap to choose (JPG or PNG). PDFs are kept as evidence only.",
+    dropH: "Drop your contract or payslip (PDF or photo)", dropS: "or tap to choose (PDF, JPG or PNG).",
     pasteH: "Or paste the contract text", pasteBtn: "Check this text",
     kinds: { contract: "Contract or offer letter", payslip: "Payslip", other: "Other document" },
-    readThis: "Check this contract", pdfNote: "I can't read PDFs yet. Take a photo of each page, or paste the text.",
+    readThis: "Check this contract", pdfNote: "I couldn't read this PDF. Take a photo of each page, or paste the text.", pdfLocked: "This PDF has a password. Open it, save a copy without the password, or paste the text.",
     tooBig: (n: string) => `${n} is over 10 MB, so it was skipped.`,
     verdict: { risk: "Don't sign yet", ask: "Ask HR first", ok: "No problems found in the basics" },
     verdictSub: { risk: "Some terms are below the legal minimum.", ask: "Some points are unclear or unusual.", ok: "Hakku checked the legal minimums only." },
@@ -127,10 +128,10 @@ const T = {
     chips0: ["HR suruh saya tandatangan kontrak. Okey ke?", "HR叫我签合约，这个ok吗？", "Saya kerja lebih masa 20 jam bulan lepas tapi tak dibayar. Gaji pokok saya RM2,000."],
     upload: "Muat naik gambar kontrak saya", sample: "Cuba kontrak contoh", paste: "Tampal teks", signedChip: "Saya sudah tandatangan, dan syarikat buat begini", newChip: "Mula kes baharu",
     tabEv: "Dokumen", tabRep: "Laporan",
-    dropH: "Letak gambar kontrak atau slip gaji di sini", dropS: "atau tekan untuk memilih (JPG atau PNG). PDF disimpan sebagai bukti sahaja.",
+    dropH: "Letak kontrak atau slip gaji di sini (PDF atau gambar)", dropS: "atau tekan untuk memilih (PDF, JPG atau PNG).",
     pasteH: "Atau tampal teks kontrak", pasteBtn: "Semak teks ini",
     kinds: { contract: "Kontrak atau surat tawaran", payslip: "Slip gaji", other: "Dokumen lain" },
-    readThis: "Semak kontrak ini", pdfNote: "Saya belum boleh membaca PDF. Ambil gambar setiap muka surat, atau tampal teksnya.",
+    readThis: "Semak kontrak ini", pdfNote: "Saya tidak dapat membaca PDF ini. Ambil gambar setiap muka surat, atau tampal teksnya.", pdfLocked: "PDF ini ada kata laluan. Buka dan simpan salinan tanpa kata laluan, atau tampal teksnya.",
     tooBig: (n: string) => `${n} melebihi 10 MB, jadi ia tidak dimuat naik.`,
     verdict: { risk: "Jangan tandatangan dulu", ask: "Tanya HR dahulu", ok: "Tiada masalah pada perkara asas" },
     verdictSub: { risk: "Ada terma di bawah syarat minimum undang-undang.", ask: "Ada perkara yang tidak jelas atau luar biasa.", ok: "Hakku hanya menyemak syarat minimum undang-undang." },
@@ -181,7 +182,8 @@ const sayZh = (btn: string) => ({
   tellMore: "多说一点吧：工作上发生了什么事，或者你想让我帮你检查什么？",
   signedSub: "我已经帮你写好给劳工局（JTKSM）的正式报告。请填好 [括号] 里的资料，检查后自己发送。",
   noReport: "没有条款低于法定标准，所以没有需要投诉的地方。",
-  pdfNote: "我暂时读不了 PDF。请把每一页拍照，或者把内容贴进来。",
+  pdfNote: "这个 PDF 我读不到。请把每一页拍照，或者把内容贴进来。",
+  pdfLocked: "这个 PDF 有密码。请打开后另存一份没有密码的，或者把内容贴进来。",
   sent: "好了，我把这个案件存到「我的案件」，到时候会提醒你跟进。",
 });
 
@@ -511,7 +513,7 @@ export default function HakkuDesk() {
     setTab("ev");
   };
 
-  const checkContractNow = async (req: { text?: string; imageBase64?: string }, sample = false) => {
+  const checkContractNow = async (req: { text?: string; imageBase64?: string; images?: string[] }, sample = false) => {
     const my = ++run.current;
     const ok = () => my === run.current;
     setMode("contract");
@@ -726,6 +728,11 @@ export default function HakkuDesk() {
       await checkContractNow({ text: d.textContent });
       return;
     }
+    if (d.file && isPdf(d.file)) {
+      user(`📎 ${d.name}`);
+      await checkPdfNow(d.file);
+      return;
+    }
     if (d.file && d.file.type.startsWith("image/")) {
       try {
         const data = await compressImage(d.file);
@@ -737,8 +744,22 @@ export default function HakkuDesk() {
     }
   };
 
+  // Typed PDFs are read right here in the browser; scanned ones go page by page to ILMU vision.
+  const checkPdfNow = async (file: File) => {
+    setBusy(true);
+    go("read", true);
+    const pdf = await readPdf(file);
+    setBusy(false);
+    if (pdf.kind === "text") return void checkContractNow({ text: pdf.text });
+    if (pdf.kind === "scanned") return void checkContractNow({ images: pdf.images });
+    go("ask");
+    say(pdf.kind === "locked" ? S().pdfLocked : S().pdfNote);
+    window.setTimeout(() => document.getElementById("hkd-paste")?.focus(), 300);
+  };
+
   const addFiles = async (list: File[]) => {
     let firstImage: File | null = null;
+    let firstPdf: File | null = null;
     let firstTextDoc: { name: string; text: string } | null = null;
     const added: Doc[] = [];
     for (const f of list) {
@@ -767,6 +788,7 @@ export default function HakkuDesk() {
         textContent,
       });
       if (isImg && !firstImage) firstImage = f;
+      if (isPdf(f) && !firstPdf) firstPdf = f;
     }
     if (!added.length) return;
     setDocs((d) => [...d, ...added]);
@@ -779,6 +801,11 @@ export default function HakkuDesk() {
     if (firstTextDoc) {
       user(`📎 ${firstTextDoc.name}`);
       void checkContractNow({ text: firstTextDoc.text });
+      return;
+    }
+    if (firstPdf) {
+      user(`📎 ${firstPdf.name}`);
+      void checkPdfNow(firstPdf);
       return;
     }
     if (!firstImage) {
@@ -1491,7 +1518,7 @@ export default function HakkuDesk() {
                           <br />
                           <small>{d.name}</small>
                         </span>
-                        {(d.textContent || (d.file && d.file.type.startsWith("image/"))) && (
+                        {(d.textContent || (d.file && (d.file.type.startsWith("image/") || isPdf(d.file)))) && (
                           <button type="button" className="hkd-doc-btn" disabled={busy} onClick={() => void checkDoc(d)}>
                             {t.readThis}
                           </button>

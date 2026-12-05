@@ -11,6 +11,8 @@ export interface ContractRequest {
   text?: string;
   /** A photo of the contract as a data URL (live mode reads it with ILMU vision). */
   imageBase64?: string;
+  /** Pages of a scanned PDF as image data URLs (live mode reads each with ILMU vision). */
+  images?: string[];
 }
 
 export interface ContractResponse extends ContractCheck {
