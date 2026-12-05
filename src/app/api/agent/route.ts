@@ -1,20 +1,19 @@
 // POST /api/agent — one-prompt agent. Any language in, formal BM report + portal fill plan out.
-// Live mode: ILMU (ilmu-v3.1) extracts facts (guarded: numbers must appear in the user's text)
-// and polishes the BM letter (guarded: ringgit amounts must be unchanged). All RM amounts
-// come from the TypeScript engines via runAgent — the LLM never calculates money.
+// Live mode: ILMU proposes facts for field-level validation. The engine owns
+// the financial assessment, legal conclusions, formal letter and portal fields.
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getIlmuClient, ILMU_CONFIG, resolveEffectiveMode } from "@/lib/ilmu/client";
 import { runAgent } from "@/lib/agent/runAgent";
 import { classifyCase, extractFacts, guardFactsAgainstText } from "@/lib/agent/understand";
-import { checkAmountsPreserved } from "@/lib/agent/report";
 import type { AgentCaseType, AgentFacts } from "@/lib/agent/types";
 
 const CASE_TYPES = ["employee", "part_time", "gig_rider", "freelancer", "sme"] as const;
 
 const agentSchema = z.object({
   message: z.string().min(1).max(4000),
+  correction: z.string().trim().min(1).max(4000).optional(),
   mode: z.enum(["demo", "live"]).optional(),
   answers: z.record(z.union([z.string(), z.number(), z.boolean()])).optional(),
   caseTypeHint: z.enum(CASE_TYPES).optional(),
@@ -24,9 +23,6 @@ const EXTRACT_PROMPT = `You extract facts from a Malaysian worker's or business 
 Handle common spelling typos naturally (e.g. "pert timme" -> caseType "part_time", "ovrtime" -> otHours, "salry" -> basicSalaryRm, "invoce" -> invoiceAmountRm).
 Return ONLY JSON: {"caseType": one of ${CASE_TYPES.join("|")} or null, "facts": {basicSalaryRm, fixedAllowanceRm, unpaidSalaryMonths, unpaidSalaryRm, firedWithoutNotice, yearsOfService, penaltyDeductionRm, smeWorkerSalaryRm, smeForeignWorker, otHours, otPaidRm, optedOutLindung, hourlyRateRm, hoursThisMonth, hoursPerDay, daysWorked, partTimeScope, jurisdiction, bossSetsShifts, suspensionDays, averageDailyEarningsRm, pendingPayoutRm, daysSinceWorkCompleted, invoiceAmountRm, hasPaymentTerm, counterpartyName}}.
 Only include a number if the user literally wrote it. Never compute, estimate or convert amounts. Omit unknown keys.`;
-
-const POLISH_PROMPT = `Anda penyunting surat rasmi kerajaan Malaysia. Perbaiki bahasa surat aduan ini supaya menggunakan Bahasa Melayu rasmi yang betul dan sopan.
-JANGAN ubah, tambah atau buang sebarang angka, jumlah RM, nama akta, seksyen atau tanda kurung segi empat seperti [nama penuh]. Kembalikan surat sahaja.`;
 
 export async function POST(req: NextRequest) {
   let body: unknown;
@@ -55,7 +51,6 @@ export async function POST(req: NextRequest) {
     });
     const raw = extraction.choices[0]?.message?.content ?? "{}";
     const json = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1) || "{}") as { caseType?: AgentCaseType | null; facts?: AgentFacts };
-    const llmFacts = guardFactsAgainstText(json.facts ?? {}, data.message);
     // Deterministic specific roles (part_time, gig_rider, freelancer, sme) stay authoritative over
     // the LLM guess; generic "employee" or null lets ILMU's more specific classification win.
     const detType = classifyCase(data.message);
@@ -63,6 +58,7 @@ export async function POST(req: NextRequest) {
     const caseTypeHint =
       data.caseTypeHint ??
       (detType && detType !== "employee" ? detType : llmType ?? detType ?? undefined);
+    const llmFacts = guardFactsAgainstText(json.facts ?? {}, data.message, caseTypeHint ?? null);
 
     // Facts from ILMU only fill gaps where deterministic extractFacts found nothing;
     // explicit UI follow-up answers always win.
@@ -82,22 +78,7 @@ export async function POST(req: NextRequest) {
     }
     const answers = { ...safeLlmFacts, ...(data.answers ?? {}) };
     const result = runAgent({ ...data, caseTypeHint, answers });
-    const live = { ...result, executionMode: "live" as const, modelUsed: ILMU_CONFIG.chatModel };
-
-    // 2) Polish the formal BM letter, but only accept it if every RM amount is unchanged.
-    if (result.report) {
-      const polish = await client.chat.completions.create({
-        model: ILMU_CONFIG.chatModel,
-        temperature: 0.2,
-        messages: [{ role: "system", content: POLISH_PROMPT }, { role: "user", content: result.report.body }],
-      });
-      const text = polish.choices[0]?.message?.content?.trim() ?? "";
-      if (text && checkAmountsPreserved(text, result.report.amountsUsedRm)) {
-        live.report = { ...result.report, body: text };
-        live.portals = live.portals.map((p) => ({ ...p, fields: p.fields.map((f) => (f.key === "description" ? { ...f, value: text } : f)) }));
-      }
-    }
-    return NextResponse.json(live);
+    return NextResponse.json({ ...result, executionMode: "live", modelUsed: ILMU_CONFIG.chatModel });
   } catch (err) {
     console.warn("ILMU agent fallback triggered:", err);
     return NextResponse.json({ ...runAgent(data), fallbackNotice: "ILMU tidak dapat dihubungi; keputusan dijana oleh enjin Hakku." });

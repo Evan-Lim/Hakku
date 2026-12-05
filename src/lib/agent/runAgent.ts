@@ -19,6 +19,7 @@ import type { AgentCaseType, AgentFacts, AgentFinding, AgentLanguage, AgentReque
 import { applyAnswers, buildQuestions, classifyCase, detectLanguage, extractFacts, hasNegativeNumber, invalidAnswerKeys, missingFacts, OT } from "./understand";
 import { buildFillPlan, rmText, routeAgencies } from "./portals";
 import { buildFormalBmReport, partyOrPlaceholder } from "./report";
+import { readPartTimeUpdate } from "./answers";
 
 export const AGENT_DISCLAIMER_MS =
   "Kiraan dibuat oleh enjin Hakku berdasarkan maklumat anda, bukan oleh AI. Ini panduan, bukan nasihat undang-undang. Anda sendiri yang log masuk, menyemak dan menghantar aduan.";
@@ -459,15 +460,24 @@ const CATEGORY_MS: Record<AgentCaseType, string> = {
 
 export function runAgent(req: AgentRequest, now: Date = new Date()): AgentResponse {
   const text = (req.message ?? "").slice(0, 4000);
-  const language = detectLanguage(text);
+  const language = detectLanguage(req.correction ?? text);
   const answeredType = req.answers?.caseType as AgentCaseType | undefined;
   const caseType = answeredType ?? req.caseTypeHint ?? classifyCase(text);
   const answers = req.answers as Record<string, unknown> | undefined;
   const facts = applyAnswers(extractFacts(text, caseType), answers);
+  const correctionInMessage = [...text.matchAll(/(?:\bcorrection\b|\bpembetulan\b|更正)\s*[:：,，]?\s*/gi)].pop();
+  const correction = req.correction ?? (correctionInMessage ? text.slice(correctionInMessage.index + correctionInMessage[0].length) : undefined);
+  const update = caseType === "part_time" && correction ? readPartTimeUpdate(correction) : {};
+  if (typeof update.hourlyRateRm === "number") facts.hourlyRateRm = update.hourlyRateRm;
+  if (update.hoursThisMonth !== undefined) facts.hoursThisMonth = update.hoursThisMonth;
   const inputWarnings = hasNegativeNumber(text) || invalidAnswerKeys(answers).length > 0 ? [NEGATIVE_WARNING[language]] : [];
   const base = { executionMode: "demo" as const, modelUsed: "hakku-agent-rules (Sovereign Sandbox)", language, caseType, facts, disclaimerMs: AGENT_DISCLAIMER_MS, inputWarnings };
 
   const missing = missingFacts(caseType, facts, Boolean(req.answers?.payrollFile), new RegExp(OT, "i").test(text), text);
+  if (update.hourlyRateRm === null) {
+    // Keep the confirmed rate while the new one is unresolved, but withhold the assessment.
+    if (!missing.includes("hourlyRateRm")) missing.unshift("hourlyRateRm");
+  }
   if (!caseType || missing.length > 0) {
     return { ...base, steps: steps("clarify"), questions: buildQuestions(missing, language), findings: [], totalRm: 0, conditionalRm: 0, report: null, portals: [], handoff: null };
   }

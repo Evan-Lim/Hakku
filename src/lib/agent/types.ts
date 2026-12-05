@@ -135,6 +135,8 @@ export interface FormalBmReport {
 
 export interface AgentRequest {
   message: string;
+  /** A new turn that changes pay or hours in the existing part-time case. */
+  correction?: string;
   mode?: "demo" | "live";
   answers?: Partial<Record<AgentFactKey, string | number | boolean>>;
   caseTypeHint?: AgentCaseType;

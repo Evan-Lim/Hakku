@@ -121,8 +121,8 @@ export function checkContract(f: ContractFacts): ContractCheck {
         explainEn: `Full-time basic pay must be at least ${rm(C.minimumWageRm)} a month. The gap is ${rm(C.minimumWageRm - salary)} every month.`,
         explainMs: `Gaji pokok sepenuh masa mesti sekurang-kurangnya ${rm(C.minimumWageRm)} sebulan. Kekurangannya ${rm(C.minimumWageRm - salary)} setiap bulan.`,
         citation: "Minimum Wages Order (RM1,700)",
-        askEn: `Can the basic salary be at least ${rm(C.minimumWageRm)}, as the minimum wage requires?`,
-        askMs: `Bolehkah gaji pokok sekurang-kurangnya ${rm(C.minimumWageRm)}, seperti yang dikehendaki gaji minimum?`,
+        askEn: `The contract lists a basic salary of ${rm(salary)}. Could it be adjusted to at least ${rm(C.minimumWageRm)}?`,
+        askMs: `Kontrak menyatakan gaji pokok ${rm(salary)}. Bolehkah ia diselaraskan kepada sekurang-kurangnya ${rm(C.minimumWageRm)}?`,
       });
     } else if (salary < C.minimumWageRm && type === "intern") {
       out.push({
@@ -284,7 +284,8 @@ export function checkContract(f: ContractFacts): ContractCheck {
       titleEn: `Training bond ${rm(f.trainingBondRm)}`, titleMs: `Bon latihan ${rm(f.trainingBondRm)}`,
       explainEn: "You may have to pay this if you leave early. Check what training it covers and whether it goes down each month you stay.",
       explainMs: "Anda mungkin perlu membayarnya jika berhenti awal. Semak latihan apa yang dilindungi dan sama ada jumlahnya berkurang setiap bulan anda kekal.",
-      askEn: "What training does the bond cover, and does the amount reduce over time?", askMs: "Latihan apakah yang dilindungi bon ini, dan adakah jumlahnya berkurang dari semasa ke semasa?",
+      askEn: `What training does the ${rm(f.trainingBondRm)} bond cover, and does the amount reduce over time?`,
+      askMs: `Latihan apakah yang dilindungi bon ${rm(f.trainingBondRm)} ini, dan adakah jumlahnya berkurang dari semasa ke semasa?`,
     });
   }
   if (f.nonCompeteMonths !== undefined && f.nonCompeteMonths > 0) {

@@ -87,6 +87,9 @@ describe("contract check", () => {
     expect(result.facts.trainingBondRm).toBe(10000);
     expect(result.findings.find((finding) => finding.id === "bond")?.titleEn).toContain("10,000");
     expect(result.hrMessage.en).toContain("1,700");
+    expect(result.hrMessage.en).toContain("1,500");
+    expect(result.hrMessage.en).toContain("10,000");
+    expect(result.report?.body).toContain("RM1,500.00");
     expect(result.report?.body).toContain("RM200.00");
     expect(contractToAnswers(result.facts).basicSalaryRm).toBe(1500);
   });

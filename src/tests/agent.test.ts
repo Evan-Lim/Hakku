@@ -3,6 +3,44 @@ import { isContractQuestion } from "@/lib/agent/contract";
 import { runAgent } from "@/lib/agent/runAgent";
 import { classifyCase, detectLanguage, extractFacts, guardFactsAgainstText } from "@/lib/agent/understand";
 import { checkAmountsPreserved } from "@/lib/agent/report";
+
+describe("grounded financial updates", () => {
+  const initial = {
+    message: "I am a part-time worker in Selangor. My hourly rate is RM7.20 and I worked 36 hours this month.",
+    answers: { caseType: "part_time", hourlyRateRm: 7.2, hoursThisMonth: 36, bossSetsShifts: true },
+  };
+
+  it("replaces stale pay and hours while preserving confirmed shifts", () => {
+    expect(runAgent(initial).totalRm).toBe(54.72);
+    const correction = "Correction: my hourly rate is RM7.60 and I worked 40 hours.";
+    for (const request of [{ ...initial, correction }, { ...initial, message: initial.message + " " + correction }]) {
+      const result = runAgent(request);
+      expect(result.facts).toMatchObject({ hourlyRateRm: 7.6, hoursThisMonth: 40, bossSetsShifts: true });
+      expect(result.totalRm).toBe(44.8);
+      expect(result.report?.body).toContain("RM44.80");
+      expect(result.report?.body).not.toContain("RM54.72");
+      expect(result.portals[0]?.fields.find((field) => field.key === "description")?.value).toContain("RM44.80");
+    }
+  });
+
+  it("withholds the prior report while a rate correction is unresolved", () => {
+    const pending = runAgent({ ...initial, correction: "My hourly rate is RM7.60 or RM8.00, I worked 40 hours." });
+    expect(pending.facts).toMatchObject({ hourlyRateRm: 7.2, hoursThisMonth: 40, bossSetsShifts: true });
+    expect(pending.questions[0]?.key).toBe("hourlyRateRm");
+    expect(pending.report).toBeNull();
+    expect(pending.portals).toEqual([]);
+    const clarified = runAgent({ ...initial, answers: { ...initial.answers, hoursThisMonth: pending.facts.hoursThisMonth, hourlyRateRm: 7.6 } });
+    expect(clarified.report?.body).toContain("RM44.80");
+  });
+
+  it("rejects swapped overtime facts and unsupported shift control", () => {
+    const source = "I worked 10 hours OT and received RM100 for OT.";
+    expect(guardFactsAgainstText({ otHours: 100, otPaidRm: 10, bossSetsShifts: false }, source)).toEqual({});
+    expect(guardFactsAgainstText({ otHours: 10, otPaidRm: 100 }, source)).toEqual({ otHours: 10, otPaidRm: 100 });
+    expect(guardFactsAgainstText({ bossSetsShifts: false }, "I work part-time. My employer sets shifts.")).toEqual({});
+    expect(guardFactsAgainstText({ bossSetsShifts: false }, "I work part-time. My employer does not set shifts.")).toEqual({ bossSetsShifts: false });
+  });
+});
 import { auditPartTimePay } from "@/lib/engines/partTimeEngine";
 
 const NOW = new Date("2026-12-03T10:00:00+08:00");
