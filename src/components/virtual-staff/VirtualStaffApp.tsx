@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { callStaffHealth, callStaffTurn, getStaffGreeting } from "@/lib/staff/staffBridge";
+import { recentStaffHistory } from "@/lib/staff/types";
 import type {
   StaffCaseFacts,
   StaffCategory,
@@ -419,7 +420,7 @@ export default function VirtualStaffApp() {
       userInput: clean,
       category,
       facts,
-      history,
+      history: recentStaffHistory(history),
     });
     if (!ok()) return;
 
@@ -441,6 +442,17 @@ export default function VirtualStaffApp() {
     }
 
     if (res.action === "ask") {
+      if (res.pendingCorrection) {
+        // The displayed draft was calculated from an earlier confirmed value.
+        // Remove it until the correction is clarified so it cannot be submitted.
+        setReport(null);
+        setEditedReport(null);
+        setPoliteDraft("");
+        setRepReady(false);
+        setRepOpen(false);
+        setCheckedEvidence({});
+        setCopied(false);
+      }
       advanceScene("ask", false);
       setCaptions((prev) => [...prev, { who: "h", text: res.replyText }]);
       setHistory([...nextHistory, { role: "assistant", text: res.replyText }]);

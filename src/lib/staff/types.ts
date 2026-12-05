@@ -128,6 +128,11 @@ export interface StaffHistoryItem {
   text: string;
 }
 
+export const STAFF_API_HISTORY_LIMIT = 24;
+export function recentStaffHistory(history: StaffHistoryItem[] = []): StaffHistoryItem[] {
+  return history.slice(-STAFF_API_HISTORY_LIMIT);
+}
+
 export interface StaffSummaryChip {
   label: string;
   value: string;
@@ -156,6 +161,8 @@ export interface StaffTurnResponse {
   modelUsed: string;
   fallbackNotice?: string;
   action: "ask" | "resolve";
+  /** True when a correction needs clarification; any prior draft is stale. */
+  pendingCorrection?: boolean;
   category: StaffCategory;
   categoryLabel: string;
   subIssue: StaffSubIssue;

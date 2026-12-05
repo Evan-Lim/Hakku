@@ -13,12 +13,12 @@ import {
   resolveEffectiveMode,
 } from "@/lib/ilmu/client";
 import {
-  checkAmountsPreserved,
   guardStaffFactsAgainstText,
   runStaffTurn,
   scrubPiiText,
 } from "@/lib/staff/staffEngine";
 import type { StaffCaseFacts, StaffCategory, StaffSubIssue } from "@/lib/staff/types";
+import { STAFF_API_HISTORY_LIMIT } from "@/lib/staff/types";
 
 const CATEGORIES = ["worker", "gig_rider", "freelancer", "sme", "unclassified"] as const;
 const SUB_ISSUES = [
@@ -34,12 +34,38 @@ const SUB_ISSUES = [
   "unknown",
 ] as const;
 
+const boundedNumber = (max = 10_000_000) => z.number().finite().min(0).max(max);
+const staffFactsSchema = z.object({
+  categoryConfirmed: z.boolean().optional(),
+  subIssue: z.enum(SUB_ISSUES).optional(),
+  location: z.enum(["peninsular", "sabah", "sarawak"]).optional(),
+  counterpartyName: z.string().max(160).optional(),
+  referenceIds: z.array(z.string().max(100)).max(20).optional(),
+  employmentType: z.enum(["full_time", "part_time"]).optional(),
+  basicSalaryRm: boundedNumber().optional(), fixedAllowanceRm: boundedNumber().optional(), unpaidAllowanceRm: boundedNumber().optional(),
+  unpaidMonths: boundedNumber(120).optional(), terminatedWithoutNotice: z.boolean().optional(), yearsOfService: boundedNumber(80).optional(),
+  noticeWeeks: boundedNumber(520).optional(), otHours: boundedNumber(10000).optional(), otType: z.enum(["normal", "rest", "ph"]).optional(),
+  otPaidRm: boundedNumber().optional(), manualOrDriver: z.boolean().optional(), lindungOptedOut: z.boolean().optional(),
+  lindungDeductedRm: boundedNumber().optional(), epfNotDeducted: z.boolean().optional(), extraChecked: z.boolean().optional(),
+  hourlyRateRm: boundedNumber(200).optional(), hoursThisMonth: boundedNumber(10000).optional(), hoursPerDay: boundedNumber(24).optional(),
+  daysWorked: boundedNumber(366).optional(), partTimeScope: z.enum(["event", "monthly"]).optional(), bossSetsShifts: z.boolean().optional(),
+  riderIssue: z.enum(["payout", "suspension", "both"]).optional(), pendingPayoutRm: boundedNumber().optional(),
+  daysSinceWorkCompleted: boundedNumber(10000).optional(), hasAgreedPayoutTerm: z.boolean().optional(), contractPaymentDays: boundedNumber(10000).optional(),
+  suspensionDays: boundedNumber(10000).optional(), averageDailyEarningsRm: boundedNumber(100000).optional(),
+  inquiryOutcome: z.enum(["no_reason", "ongoing", "no_fault"]).optional(), suspensionAlreadyPaidRm: boundedNumber().optional(),
+  wrongfulDeductionRm: boundedNumber().optional(), hiredVia: z.enum(["direct_client", "platform"]).optional(), invoiceAmountRm: boundedNumber().optional(),
+  hasPaymentTerm: z.boolean().optional(), smeFocus: z.enum(["payroll", "stamp_lease", "stamp_contract"]).optional(),
+  staffCitizenship: z.enum(["local", "foreign", "mixed"]).optional(), staffBasicSalaryRm: boundedNumber().optional(),
+  stampMonthlyRm: boundedNumber().optional(), stampYears: boundedNumber(100).optional(), signedDaysAgo: boundedNumber(10000).optional(),
+  alreadyStamped: z.boolean().optional(), duplicateCopies: boundedNumber(1000).optional(),
+}).strict();
+
 const staffTurnSchema = z.object({
   lang: z.enum(["en", "ms"]).default("en"),
   userInput: z.string().min(1).max(4000),
   mode: z.enum(["live", "demo"]).optional(),
   category: z.enum(CATEGORIES).nullable().optional(),
-  facts: z.record(z.unknown()).optional(),
+  facts: staffFactsSchema.optional(),
   history: z
     .array(
       z.object({
@@ -47,8 +73,29 @@ const staffTurnSchema = z.object({
         text: z.string().max(4000),
       })
     )
-    .max(24)
+    .max(STAFF_API_HISTORY_LIMIT)
     .optional(),
+}).superRefine((value, ctx) => {
+  const category = value.category;
+  if (!category || category === "unclassified" || !value.facts) return;
+  const explicitSwitch =
+    /^[1-4]\.(?!\d)/.test(value.userInput.trim()) ||
+    /(?:actually|sebenarnya|maaf|sorry).{0,35}(?:boss|employer|majikan|freelancer|rider|pekerja|worker|staf)/i.test(value.userInput);
+  if (explicitSwitch) return;
+
+  const shared = new Set(["categoryConfirmed", "subIssue", "location", "counterpartyName", "referenceIds"]);
+  const categoryFields: Record<Exclude<(typeof CATEGORIES)[number], "unclassified">, Set<string>> = {
+    worker: new Set(["employmentType", "basicSalaryRm", "fixedAllowanceRm", "unpaidAllowanceRm", "unpaidMonths", "terminatedWithoutNotice", "yearsOfService", "noticeWeeks", "otHours", "otType", "otPaidRm", "manualOrDriver", "lindungOptedOut", "lindungDeductedRm", "epfNotDeducted", "extraChecked", "hourlyRateRm", "hoursThisMonth", "hoursPerDay", "daysWorked", "partTimeScope", "bossSetsShifts"]),
+    gig_rider: new Set(["riderIssue", "pendingPayoutRm", "daysSinceWorkCompleted", "hasAgreedPayoutTerm", "contractPaymentDays", "suspensionDays", "averageDailyEarningsRm", "inquiryOutcome", "suspensionAlreadyPaidRm", "wrongfulDeductionRm"]),
+    freelancer: new Set(["hiredVia", "invoiceAmountRm", "hasPaymentTerm", "daysSinceWorkCompleted"]),
+    sme: new Set(["smeFocus", "staffCitizenship", "staffBasicSalaryRm", "stampMonthlyRm", "stampYears", "signedDaysAgo", "alreadyStamped", "duplicateCopies"]),
+  };
+  const allowed = categoryFields[category];
+  for (const key of Object.keys(value.facts)) {
+    if (!shared.has(key) && !allowed.has(key)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["facts", key], message: `Fact ${key} does not apply to ${category}` });
+    }
+  }
 });
 
 const CLASSIFY_EXTRACT_PROMPT = `You are Hakku, a Malaysian workplace rights virtual staff assistant covering 4 exact categories:
@@ -110,8 +157,17 @@ Return ONLY valid JSON:
 CRITICAL: Only extract numbers literally written by the user. Never invent, compute, or estimate Ringgit amounts. Omit unknown keys.`;
 
 const LIVE_TIMEOUT_MS = 8000;
+const MAX_BODY_BYTES = 128 * 1024;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_REQUESTS = 40;
+const recentRequestBuckets = new Map<string, { start: number; count: number }>();
 
 export async function POST(req: NextRequest) {
+  const declaredLength = Number(req.headers.get("content-length") ?? 0);
+  if (declaredLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Request too large" }, { status: 413 });
+  }
+
   let rawBody: unknown;
   try {
     rawBody = await req.json();
@@ -122,6 +178,34 @@ export async function POST(req: NextRequest) {
   const parsed = staffTurnSchema.safeParse(rawBody);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid staff turn payload" }, { status: 400 });
+  }
+
+  const actualLength = new TextEncoder().encode(JSON.stringify(rawBody)).byteLength;
+  if (actualLength > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: "Request too large" }, { status: 413 });
+  }
+
+  const forwardedFor = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const clientIp = req.headers.get("x-real-ip") ?? forwardedFor ?? "unknown";
+  const now = Date.now();
+  const bucket = recentRequestBuckets.get(clientIp);
+  if (bucket && now - bucket.start < RATE_LIMIT_WINDOW_MS && bucket.count >= RATE_LIMIT_REQUESTS) {
+    return NextResponse.json({ error: "Too many requests; try again shortly." }, { status: 429 });
+  }
+  if (!bucket || now - bucket.start >= RATE_LIMIT_WINDOW_MS) {
+    recentRequestBuckets.set(clientIp, { start: now, count: 1 });
+  } else {
+    bucket.count += 1;
+  }
+  if (recentRequestBuckets.size > 2000) {
+    for (const [key, value] of recentRequestBuckets) {
+      if (now - value.start >= RATE_LIMIT_WINDOW_MS) recentRequestBuckets.delete(key);
+    }
+    while (recentRequestBuckets.size > 2000) {
+      const oldestKey = recentRequestBuckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      recentRequestBuckets.delete(oldestKey);
+    }
   }
 
   const data = parsed.data;
@@ -181,18 +265,13 @@ export async function POST(req: NextRequest) {
           })
         : {};
 
-    const fullConversationText = [
-      ...(data.history ?? []).filter((h) => h.role === "user").map((h) => h.text),
-      data.userInput,
-    ].join(" ");
-
     const guardedFacts = guardStaffFactsAgainstText(
       parsedJson.facts ?? {},
-      fullConversationText
+      data.userInput
     );
     const mergedFacts: StaffCaseFacts = {
-      ...(data.facts as StaffCaseFacts),
       ...guardedFacts,
+      ...(data.facts as StaffCaseFacts),
       ...(parsedJson.categoryConfirmed === false && !baseReq.facts.categoryConfirmed
         ? { categoryConfirmed: false }
         : {}),
@@ -217,7 +296,7 @@ export async function POST(req: NextRequest) {
     });
 
     // Warm phrasing for clarifying question (retains deterministic question clarity & numbers)
-    if (result.action === "ask") {
+    if (result.action === "ask" && !result.pendingCorrection) {
       try {
         const phrasingPrompt =
           data.lang === "ms"
@@ -243,38 +322,6 @@ export async function POST(req: NextRequest) {
         }
       } catch {
         // Keep deterministic replyText cleanly
-      }
-    } else if (result.report && result.narration) {
-      try {
-        const polishNarrationPrompt =
-          data.lang === "ms"
-            ? "Haluskan ayat penerangan undang-undang ini dalam 1-2 ayat yang jelas dan mesra. JANGAN ubah atau tambah sebarang jumlah RM atau nombor seksyen."
-            : "Refine this 1-2 sentence workplace law explanation to sound warm and clear. Do NOT alter, add, or remove any RM amounts or section numbers.";
-        const polished = await client.chat.completions.create(
-          {
-            model: ILMU_CONFIG.chatModel,
-            temperature: 0.15,
-            messages: [
-              { role: "system", content: polishNarrationPrompt },
-              { role: "user", content: result.narration.lawText },
-            ],
-          },
-          { signal: controller.signal }
-        );
-        const lawCandidate = polished.choices[0]?.message?.content?.trim();
-        const origNums = (result.narration.lawText.match(/RM\s?[0-9][0-9,]*(?:\.[0-9]{1,2})?/gi) ?? []).map((s) =>
-          Number(s.replace(/RM\s?|,/gi, ""))
-        );
-        if (
-          lawCandidate &&
-          lawCandidate.length > 15 &&
-          lawCandidate.length < 360 &&
-          (origNums.length === 0 || checkAmountsPreserved(lawCandidate, origNums))
-        ) {
-          result.narration.lawText = lawCandidate;
-        }
-      } catch {
-        // Keep deterministic narration cleanly
       }
     }
 

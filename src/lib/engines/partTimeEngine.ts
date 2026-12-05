@@ -8,7 +8,7 @@ export interface PartTimeInput {
   hourlyRateRm: number;
   hoursThisMonth: number;
   bossSetsShifts: boolean;
-  epfDeducted: boolean;
+  epfDeducted?: boolean;
 }
 
 export interface PartTimeResult {
@@ -19,7 +19,7 @@ export interface PartTimeResult {
   shortfallRm: number;
   isBelowMinimum: boolean;
   likelyEmployee: boolean;
-  missingStatutoryContributions: boolean;
+  missingStatutoryContributions?: boolean;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -38,6 +38,8 @@ export function auditPartTimePay(input: PartTimeInput): PartTimeResult {
     shortfallRm: round2(hourlyShortfall * hours),
     isBelowMinimum: rate < MIN_HOURLY_WAGE_2026_RM,
     likelyEmployee: input.bossSetsShifts,
-    missingStatutoryContributions: input.bossSetsShifts && !input.epfDeducted,
+    ...(input.bossSetsShifts && input.epfDeducted !== undefined
+      ? { missingStatutoryContributions: !input.epfDeducted }
+      : {}),
   };
 }
