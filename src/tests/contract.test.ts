@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkContract, extractContractFacts, guardContractFacts } from "@/lib/engines/contractEngine";
 import { isContractQuestion, runContractCheck, SAMPLE_CONTRACT } from "@/lib/agent/contract";
+import { contractToAnswers } from "@/lib/agent/answers";
 
 const ids = (r: ReturnType<typeof runContractCheck>, level: string) => r.findings.filter((f) => f.level === level).map((f) => f.id).sort();
 
@@ -58,7 +59,48 @@ describe("contract check", () => {
 
   it("drops numbers an AI invented", () => {
     const g = guardContractFacts({ monthlySalaryRm: 1500, annualLeaveDays: 30, otNotPaid: true }, "Salary RM1,500. Annual leave eight days.");
-    expect(g).toEqual({ monthlySalaryRm: 1500, otNotPaid: true });
+    expect(g).toEqual({ monthlySalaryRm: 1500 });
+  });
+
+  it.each([
+    ["Basic salary RM2500", 2500],
+    ["Basic salary RM10000", 10000],
+    ["Gaji pokok RM1800", 1800],
+    ["底薪RM2500", 2500],
+    ["Basic salary RM12,500.75", 12500.75],
+  ])("reads the complete salary token in %s", (clause, amount) => {
+    const result = runContractCheck(clause);
+    expect(result.facts.monthlySalaryRm).toBe(amount);
+    expect(result.findings.some((finding) => finding.titleEn.includes(amount.toLocaleString("en-MY", { minimumFractionDigits: 2 })))).toBe(true);
+    expect(contractToAnswers(result.facts).basicSalaryRm).toBe(amount);
+  });
+
+  it.each(["RM2,50", "RM2500.1.0", "RM2500e2", "RM-2500"])("omits malformed contract salary %s", (token) => {
+    const result = runContractCheck(`Basic salary ${token}.`);
+    expect(result.facts.monthlySalaryRm).toBeUndefined();
+    expect(contractToAnswers(result.facts).basicSalaryRm).toBeUndefined();
+    expect(result.findings.find((finding) => finding.id === "pay_missing")?.level).toBe("ask");
+  });
+
+  it("reads a complete bond and carries an underpayment through the findings and drafts", () => {
+    const result = runContractCheck("Basic salary RM1500. Training bond RM10000.");
+    expect(result.facts.trainingBondRm).toBe(10000);
+    expect(result.findings.find((finding) => finding.id === "bond")?.titleEn).toContain("10,000");
+    expect(result.hrMessage.en).toContain("1,700");
+    expect(result.report?.body).toContain("RM200.00");
+    expect(contractToAnswers(result.facts).basicSalaryRm).toBe(1500);
+  });
+
+  it("filters mismatched fields, unsupported clauses, and invalid model values before checking or transferring facts", () => {
+    const source = "Basic salary RM2500. Annual leave 8 days. Sick leave 14 days. EPF and SOCSO.";
+    const model = { monthlySalaryRm: 8, annualLeaveDays: 14, sickLeaveDays: 8, otNotPaid: true, noticeWeeks: [999], unknownField: "x" };
+    expect(guardContractFacts(model, source)).toEqual({});
+    expect(guardContractFacts({ employmentType: "invalid", hoursPerDay: 25, annualLeaveDays: "8", epfMentioned: false }, source)).toEqual({});
+    expect(guardContractFacts({ noticeWeeks: [2, 4] }, "Give two weeks notice. Employer gives four weeks notice.")).toEqual({ noticeWeeks: [2, 4] });
+    const result = runContractCheck(source, model);
+    expect(result).toEqual(runContractCheck(source));
+    expect(result.facts).toMatchObject({ monthlySalaryRm: 2500, annualLeaveDays: 8, sickLeaveDays: 14 });
+    expect(contractToAnswers(result.facts)).toEqual({ caseType: "employee", basicSalaryRm: 2500 });
   });
 
   it("knows a contract question in any language", () => {

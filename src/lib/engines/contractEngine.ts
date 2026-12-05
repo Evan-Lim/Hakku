@@ -329,7 +329,7 @@ export function checkContract(f: ContractFacts): ContractCheck {
 
 // ---------------- text → facts (works offline; the live route lets ILMU fill the gaps) ----------------
 
-const NUM = "(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)";
+const NUM = String.raw`(?<![\d.,+\-])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\da-z]|[.,]\d|[.,]{2})`;
 const toNum = (s?: string) => (s === undefined ? undefined : Number(s.replace(/,/g, "")));
 const WORD_NUM: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12, satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, lapan: 8, sembilan: 9, sepuluh: 10 };
 const n = (s?: string) => (s === undefined ? undefined : WORD_NUM[s.toLowerCase()] ?? toNum(s));
@@ -376,7 +376,7 @@ function extractChineseFacts(t: string, f: ContractFacts) {
     else if (/实习|實習/.test(t)) f.employmentType = "intern";
   }
   const num = (re: RegExp) => toNum(re.exec(t)?.[1]);
-  f.hourlyRateRm ??= num(new RegExp(`(?:时薪|時薪|每小时|每小時|一小时)[^0-9]{0,8}?(?:RM|令吉)?\\s?${NUM}`)) ?? num(new RegExp(`(?:RM|令吉)\\s?${NUM}\\s*(?:/|每)\\s*(?:小时|小時)`));
+  f.hourlyRateRm ??= num(new RegExp(`(?:时薪|時薪|每小时|每小時|一小时)[^0-9.,+\\-]{0,8}?(?:RM|令吉)?\\s*${NUM}`, "i")) ?? num(new RegExp(`(?:RM|令吉)\\s*${NUM}\\s*(?:/|每)\\s*(?:小时|小時)`, "i"));
   f.monthlySalaryRm ??= num(new RegExp(`(?:底薪|月薪|基本薪金|基本工资|基本薪水|薪水|薪金|工资|工資)[^0-9]{0,12}?(?:RM|令吉)\\s?${NUM}`)) ?? num(new RegExp(`(?:每月|每个月)\\s*(?:RM|令吉)\\s?${NUM}`));
   if (f.hourlyRateRm !== undefined && f.monthlySalaryRm === f.hourlyRateRm) f.monthlySalaryRm = undefined;
   f.hoursPerDay ??= zhNum(new RegExp(`(?:每天|每日|一天)(?:工作)?\\s*${ZN}\\s*(?:个)?(?:小时|小時)`).exec(t)?.[1]) ?? zhNum(new RegExp(`${ZN}\\s*(?:小时|小時)\\s*/\\s*天`).exec(t)?.[1]);
@@ -415,6 +415,7 @@ export function extractContractFacts(raw: string): ContractFacts {
   if (/part[- ]?time|separuh masa|sambilan/i.test(t)) f.employmentType = "part_time";
   else if (/freelanc|independent contractor|pekerja bebas|kontraktor bebas/i.test(t)) f.employmentType = "freelance";
   else if (/\bintern(ship)?\b|latihan industri|praktikal|pelatih/i.test(t)) f.employmentType = "intern";
+  else if (/\bfull[- ]time\b|sepenuh masa|全职|全職/i.test(t)) f.employmentType = "full_time";
 
   f.monthlySalaryRm = toNum(
     first(t, [
@@ -478,24 +479,52 @@ export function extractContractFacts(raw: string): ContractFacts {
   f.socsoMentioned = /\b(SOCSO|PERKESO|EIS|SIP|Social Security)\b/i.test(t);
   extractChineseFacts(t, f);
 
-  for (const k of Object.keys(f) as (keyof ContractFacts)[]) if (f[k] === undefined || (typeof f[k] === "number" && Number.isNaN(f[k] as number))) delete f[k];
+  for (const key of Object.keys(f) as (keyof ContractFacts)[]) {
+    if (!validContractFact(key, f[key])) delete f[key];
+  }
   return f;
 }
 
-/** Keeps only numbers that literally appear in the contract text, so an AI can't invent terms. */
-export function guardContractFacts(facts: ContractFacts, text: string): ContractFacts {
-  const digits = new Set((text.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) ?? []).map(Number));
-  const words = text.toLowerCase();
-  const zhSeen = new Set((text.match(/[一二两兩三四五六七八九十]{1,3}/g) ?? []).map((z) => zhNum(z)).filter((x): x is number => x !== undefined));
-  const seen = (v: number) => digits.has(v) || zhSeen.has(v) || Object.entries(WORD_NUM).some(([w, x]) => x === v && words.includes(w));
+const CONTRACT_FACT_LIMITS = {
+  monthlySalaryRm: 10_000_000, hourlyRateRm: 100_000, hoursPerDay: 24, hoursPerWeek: 168,
+  daysPerWeek: 7, otRateMultiplier: 100, annualLeaveDays: 366, sickLeaveDays: 366,
+  probationMonths: 120, paymentDay: 31, trainingBondRm: 10_000_000, nonCompeteMonths: 1_200,
+} satisfies Partial<Record<keyof ContractFacts, number>>;
+
+function validContractFact(key: string, value: unknown): boolean {
+  if (Object.hasOwn(CONTRACT_FACT_LIMITS, key)) {
+    const max = CONTRACT_FACT_LIMITS[key as keyof typeof CONTRACT_FACT_LIMITS];
+    return typeof value === "number" && Number.isFinite(value) && value >= (key === "paymentDay" ? 1 : 0) && value <= max
+      && (!(key === "paymentDay" || key === "daysPerWeek") || Number.isInteger(value));
+  }
+  switch (key) {
+    case "employmentType":
+      return ["full_time", "part_time", "freelance", "intern", "contract"].some((type) => type === value);
+    case "noticeWeeks":
+      return Array.isArray(value) && value.length > 0 && value.length <= 40
+        && value.every((weeks) => typeof weeks === "number" && Number.isFinite(weeks) && weeks >= 0 && weeks <= 520);
+    case "otNotPaid":
+    case "penaltyDeduction":
+    case "epfMentioned":
+    case "socsoMentioned":
+      return typeof value === "boolean";
+    default:
+      return false;
+  }
+}
+
+/** Only pass model facts corroborated for the same field by the contract reader. */
+export function guardContractFacts(facts: Record<string, unknown>, text: string): ContractFacts {
+  const evidence = extractContractFacts(text);
   const out: ContractFacts = {};
-  for (const [k, v] of Object.entries(facts) as [keyof ContractFacts, unknown][]) {
-    if (typeof v === "number") {
-      if (Number.isFinite(v) && v >= 0 && (seen(v) || k === "noticeWeeks")) (out as Record<string, unknown>)[k] = v;
-    } else if (Array.isArray(v)) {
-      const arr = v.filter((x) => typeof x === "number" && Number.isFinite(x) && x > 0);
-      if (arr.length) (out as Record<string, unknown>)[k] = arr;
-    } else if (typeof v === "boolean" || typeof v === "string") (out as Record<string, unknown>)[k] = v;
+  for (const [key, value] of Object.entries(facts)) {
+    if (!validContractFact(key, value) || !Object.hasOwn(evidence, key)) continue;
+    const found = evidence[key as keyof ContractFacts];
+    if (Array.isArray(found) && Array.isArray(value)) {
+      if (found.length === value.length && found.every((period, index) => period === value[index])) out.noticeWeeks = found;
+    } else if (found === value) {
+      (out as Record<string, unknown>)[key] = found;
+    }
   }
   return out;
 }
