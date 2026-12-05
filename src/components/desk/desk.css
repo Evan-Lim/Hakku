@@ -504,3 +504,129 @@
   .hkd .box .send{grid-area:send}
   .hkd .box .hkd-sl{grid-area:voice;justify-self:start;min-height:34px;max-width:100%;margin:2px 0 0}
 }
+
+/* ---- sidebar: solid, clearly tappable steps (no faded look) ---- */
+.hkd .side{background:#fff}
+.hkd .stepw{display:flex;flex-direction:column}
+.hkd button.step{cursor:pointer;border:1.5px solid transparent;font-family:inherit;transition:background .2s,border-color .2s}
+.hkd button.step .sl{flex:1}
+.hkd button.step .chev{flex:none;color:var(--blue);opacity:.55;transition:transform .2s,opacity .2s}
+.hkd button.step:hover{background:var(--soft);border-color:var(--line)}
+.hkd button.step:hover .chev{opacity:1;transform:translateX(2px)}
+.hkd button.step:focus-visible{outline:3px solid #8fb0ff;outline-offset:2px}
+.hkd button.step.open .chev{transform:rotate(90deg);opacity:1}
+.hkd button.step .dot{background:#fff;border:2px solid var(--blue);color:var(--blue)}
+.hkd button.step.done .dot{background:var(--blue);border-color:var(--blue);color:#fff}
+.hkd button.step.cur{border-color:transparent}
+.hkd button.step.cur .dot{background:#fff;border-color:#fff;color:var(--blue)}
+.hkd button.step.cur .chev{color:#fff;opacity:.9}
+.hkd .stinfo{margin:4px 6px 8px 50px;padding:10px 12px;border-radius:12px;background:var(--soft);border:1px solid var(--line);font-size:13.5px;animation:hkd-drop .22s ease-out}
+.hkd .stinfo p{margin:0 0 8px;color:var(--ink);white-space:normal;line-height:1.45}
+.hkd .stinfo button{border:0;border-radius:9px;background:var(--blue);color:#fff;font:700 13px "Plus Jakarta Sans",sans-serif;padding:8px 12px;min-height:36px;cursor:pointer}
+@keyframes hkd-drop{from{opacity:0;transform:translateY(-4px)}}
+.hkd .hkd-how{white-space:nowrap}
+
+/* ---- mic: clear "I'm listening" state ---- */
+.hkd .mic.on{background:#fff;color:#e5484d;border-color:#e5484d;transform:scale(1.06);transition:transform .2s}
+.hkd .mic.on::before{content:"";position:absolute;inset:-6px;border-radius:50%;border:3px solid rgba(229,72,77,.55);animation:hkd-ring 1.2s ease-out infinite}
+.hkd .mic.on::after{border-color:rgba(229,72,77,.35);animation-delay:.6s}
+.hkd .mic .bars{display:flex;align-items:center;gap:3px;height:30px}
+.hkd .mic .bars i{width:4px;border-radius:2px;background:#e5484d;animation:hkd-eq .9s ease-in-out infinite}
+.hkd .mic .bars i:nth-child(1){animation-delay:-.2s}.hkd .mic .bars i:nth-child(2){animation-delay:-.5s}.hkd .mic .bars i:nth-child(3){animation-delay:0s}.hkd .mic .bars i:nth-child(4){animation-delay:-.35s}.hkd .mic .bars i:nth-child(5){animation-delay:-.65s}
+@keyframes hkd-eq{0%,100%{height:6px}50%{height:28px}}
+.hkd .micrec{position:absolute;bottom:calc(100% + 14px);right:0;display:flex;align-items:center;gap:8px;background:#e5484d;color:#fff;font-weight:800;font-size:13px;padding:8px 12px;border-radius:999px;white-space:nowrap;box-shadow:0 10px 24px -10px rgba(229,72,77,.8);animation:hkd-drop .2s ease-out}
+.hkd .micrec i{width:9px;height:9px;border-radius:50%;background:#fff;animation:hkd-blinkc 1s steps(1) infinite}
+
+/* content sits above the decorative blur blobs (they were fogging the sidebar) */
+.hkd .top,.hkd .main{position:relative;z-index:1}
+
+/* ---- animated introduction ---- */
+.hkd .hkd-intro{position:fixed;inset:0;z-index:80;overflow:hidden auto;color:#fff;display:grid;place-items:center;padding:56px 16px 28px;background:radial-gradient(900px 560px at 50% 40%,#3e6bf0 0,transparent 70%),radial-gradient(900px 600px at 50% 120%,#0a1f6e 0,transparent 70%),linear-gradient(#1f4fd8,#143aa8);transition:opacity .45s,transform .45s}
+.hkd .hkd-intro.out{opacity:0;transform:scale(1.03)}
+/* words: fly in from outside, gather toward the middle, then drift back and fade behind the content */
+.hkd .iwords{position:fixed;inset:0;pointer-events:none}
+.hkd .iw{position:absolute;left:0;top:0;translate:-50% -50%;font-weight:800;font-size:clamp(12px,1.4vw,16px);letter-spacing:.04em;padding:6px 12px;border-radius:8px;white-space:nowrap;opacity:0;animation:hkd-iwin .9s cubic-bezier(.2,.8,.2,1) var(--d,0ms) forwards}
+.hkd .iw.w{background:#fff;color:#143aa8}.hkd .iw.s{background:#cfe0ff;color:#0a1b45}.hkd .iw.b{background:#5b84f5;color:#fff}.hkd .iw.d{background:#0f2f95;color:#cfe0ff}
+@keyframes hkd-iwin{0%{opacity:0;transform:translate(calc(var(--gx) * -1.4),calc(var(--gy) * -1.4)) scale(1.6) rotate(-6deg)}100%{opacity:1;transform:none}}
+.hkd .p1 .iw{animation:hkd-gather 1.3s cubic-bezier(.6,0,.3,1) forwards;opacity:1}
+@keyframes hkd-gather{0%{transform:none;opacity:1}55%{transform:translate(var(--gx),var(--gy)) scale(.85);opacity:1}100%{transform:none;opacity:.3}}
+.hkd .p2 .iw{opacity:.28;animation:hkd-float 6s ease-in-out infinite alternate;animation-delay:var(--d,0ms)}
+@keyframes hkd-float{from{transform:translateY(0)}to{transform:translateY(-12px)}}
+.hkd .iskip{position:fixed;top:16px;right:16px;z-index:3;border:1.5px solid rgba(255,255,255,.6);background:transparent;color:#fff;font:700 14px "Plus Jakarta Sans",sans-serif;padding:8px 16px;border-radius:999px;min-height:40px;cursor:pointer}
+.hkd .iskip:hover{background:rgba(255,255,255,.12)}
+.hkd .icore{position:relative;z-index:1;width:min(680px,100%);text-align:center;display:grid;justify-items:center;gap:14px}
+.hkd .ilogo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:22px}
+.hkd .ilogo i{font-style:normal;width:40px;height:40px;border-radius:12px;background:#fff;color:#1f4fd8;display:grid;place-items:center}
+.hkd .icore h1{margin:0;font-size:clamp(30px,4.6vw,52px);line-height:1.06;letter-spacing:-.02em;text-wrap:balance}
+.hkd .hw{display:inline-block;opacity:0;transform:translateY(.5em) rotate(4deg);transition:opacity .5s,transform .6s cubic-bezier(.2,.9,.3,1.3);transition-delay:calc(var(--i) * 70ms)}
+.hkd .isub{margin:0;font-size:clamp(15px,1.6vw,18px);line-height:1.5;color:#dbe6ff;max-width:52ch}
+.hkd .ilogo,.hkd .isub,.hkd .idemo,.hkd .igo{opacity:0;transform:translateY(16px);transition:opacity .6s,transform .6s cubic-bezier(.2,.8,.2,1)}
+.hkd .p1 .ilogo,.hkd .p2 .ilogo,.hkd .p1 .hw,.hkd .p2 .hw{opacity:1;transform:none}
+.hkd .p1 .isub,.hkd .p2 .isub{opacity:1;transform:none;transition-delay:.55s}
+.hkd .p2 .idemo{opacity:1;transform:none}
+.hkd .p2 .igo{opacity:1;transform:none;transition-delay:.5s}
+/* the live demo */
+.hkd .idemo{width:100%;margin-top:6px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:20px;padding:10px;backdrop-filter:blur(6px)}
+.hkd .itabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.hkd .itabs button{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:12px;background:transparent;color:#dbe6ff;font:700 14px "Plus Jakarta Sans",sans-serif;padding:10px 8px;min-height:44px;cursor:pointer}
+.hkd .itabs button:hover{background:rgba(255,255,255,.08)}
+.hkd .itabs button.on{background:#fff;color:#1f4fd8}
+.hkd .itabs .n{flex:none;width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.2);display:grid;place-items:center;font-size:12px}
+.hkd .itabs button.on .n{background:#1f4fd8;color:#fff}
+.hkd .itabs .bar{position:absolute;left:0;bottom:0;height:3px;background:#1f4fd8;animation:hkd-bar linear forwards}
+@keyframes hkd-bar{from{width:0}to{width:100%}}
+.hkd .istage{position:relative;height:210px;display:grid;place-items:center;overflow:hidden}
+.hkd .sc{position:absolute;inset:0;display:grid;place-items:center;animation:hkd-scin .45s cubic-bezier(.2,.8,.2,1)}
+@keyframes hkd-scin{from{opacity:0;transform:translateX(40px)}}
+/* scene 1: contract scanned, lines marked, stamped */
+.hkd .paper{position:relative;width:min(300px,86%);background:#fff;color:#0a1b45;border-radius:10px;padding:14px 16px;text-align:left;box-shadow:0 18px 36px -16px rgba(0,0,0,.5);overflow:hidden}
+.hkd .paper>b{display:block;font-size:15px;margin-bottom:8px}
+.hkd .ln{display:flex;align-items:center;gap:8px;font-size:13.5px;padding:4px 6px;border-radius:6px;margin:2px 0;animation:hkd-mark .4s ease-out both;animation-delay:calc(.35s + var(--i) * .35s)}
+.hkd .ln .mk{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;color:#fff;opacity:0;animation:hkd-pop .3s cubic-bezier(.3,1.6,.5,1) both;animation-delay:calc(.45s + var(--i) * .35s)}
+.hkd .ln.bad{--c:#fde8e8}.hkd .ln.bad .mk{background:#e5484d}
+.hkd .ln.ok{--c:#e3f7e8}.hkd .ln.ok .mk{background:#2f9e5b}
+@keyframes hkd-mark{from{background:transparent}to{background:var(--c)}}
+@keyframes hkd-pop{from{opacity:0;transform:scale(.2)}to{opacity:1;transform:none}}
+.hkd .scan{position:absolute;left:0;right:0;top:0;height:36px;background:linear-gradient(transparent,rgba(31,79,216,.25),transparent);animation:hkd-scan 1.6s ease-in-out .2s both}
+@keyframes hkd-scan{from{transform:translateY(-36px)}to{transform:translateY(180px)}}
+.hkd .stamp{position:absolute;right:10px;bottom:12px;border:3px solid #e5484d;color:#e5484d;font-weight:800;font-size:15px;padding:4px 10px;border-radius:6px;transform:rotate(-10deg);background:rgba(255,255,255,.9);animation:hkd-stamp .35s cubic-bezier(.3,1.5,.5,1) 2s both}
+@keyframes hkd-stamp{from{opacity:0;transform:rotate(-10deg) scale(2.4)}to{opacity:1;transform:rotate(-10deg) scale(1)}}
+/* scene 2: pay counted up */
+.hkd .calc{position:relative;width:min(320px,88%);background:#fff;color:#0a1b45;border-radius:12px;padding:14px 16px;text-align:left;box-shadow:0 18px 36px -16px rgba(0,0,0,.5)}
+.hkd .calc .lb{display:inline-block;font-size:12px;font-weight:800;color:#b42318;background:#fde8e8;border-radius:999px;padding:3px 10px;margin-bottom:8px}
+.hkd .calc .row{display:flex;justify-content:space-between;font-size:14px;padding:4px 0;border-bottom:1px dashed #d3e0fb;animation:hkd-pop .35s ease-out both;animation-delay:calc(.2s + var(--i) * .3s)}
+.hkd .calc .tot{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px}
+.hkd .calc .tot b{font-size:34px;color:#1f4fd8;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.hkd .coins i{position:absolute;right:22px;top:12px;width:16px;height:16px;border-radius:50%;background:#ffd84a;border:2px solid #e0a800;opacity:0;animation:hkd-coin 1s ease-out both}
+.hkd .coins i:nth-child(1){animation-delay:1.9s}.hkd .coins i:nth-child(2){animation-delay:2.1s;right:44px}.hkd .coins i:nth-child(3){animation-delay:2.3s;right:66px}
+@keyframes hkd-coin{0%{opacity:0;transform:translateY(40px) scale(.5)}40%{opacity:1}100%{opacity:0;transform:translateY(-30px) scale(1)}}
+/* scene 3: report typed, then flies off */
+.hkd .letter{width:min(340px,90%);background:#fff;color:#0a1b45;border-radius:12px;padding:14px 16px;text-align:left;box-shadow:0 18px 36px -16px rgba(0,0,0,.5);animation:hkd-fold .6s ease-in 2.6s forwards}
+.hkd .letter .to{display:block;font-size:12px;font-weight:800;color:#4f5f85;margin-bottom:6px}
+.hkd .letter p{margin:0;font-size:14px;line-height:1.45;min-height:3em}
+.hkd .letter .caret{display:inline-block;width:2px;height:1em;background:#1f4fd8;vertical-align:-2px;margin-left:1px;animation:hkd-blinkc 1s steps(1) infinite}
+.hkd .letter .ok{display:inline-block;margin-top:8px;font-size:12px;font-weight:800;color:#2f9e5b;opacity:0;animation:hkd-pop .3s ease-out 2.1s both}
+@keyframes hkd-fold{to{transform:scale(.2) rotate(-12deg);opacity:0}}
+.hkd .plane{position:absolute;width:40px;height:40px;left:50%;top:55%;opacity:0;animation:hkd-fly2 1s cubic-bezier(.4,0,.2,1) 2.9s forwards}
+@keyframes hkd-fly2{0%{opacity:1;transform:translate(-50%,-50%) scale(.6)}100%{opacity:0;transform:translate(220px,-160px) rotate(-14deg) scale(1.1)}}
+.hkd .igo{margin-top:4px;border:0;border-radius:999px;background:#fff;color:#1f4fd8;font:800 17px "Plus Jakarta Sans",sans-serif;padding:16px 28px;min-height:54px;cursor:pointer;box-shadow:0 16px 32px -12px rgba(0,0,0,.45)}
+.hkd .igo:hover{translate:0 -2px}
+.hkd .igo:focus-visible,.hkd .iskip:focus-visible,.hkd .itabs button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media (max-width:700px){
+  .hkd .iw.mid{display:none}
+  .hkd .itabs button{font-size:12px;flex-direction:column;gap:4px;padding:8px 4px}
+  .hkd .istage{height:200px}
+  .hkd .hkd-intro{place-items:start center}
+  .hkd .hkd-how{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  .hkd .iw{animation:none!important;opacity:.28;transform:none}
+  .hkd .hw,.hkd .ilogo,.hkd .isub,.hkd .idemo,.hkd .igo{opacity:1;transform:none;transition:none}
+  .hkd .sc,.hkd .ln,.hkd .ln .mk,.hkd .stamp,.hkd .calc .row,.hkd .letter,.hkd .letter .ok{animation:none;opacity:1}
+  .hkd .ln.bad{background:#fde8e8}.hkd .ln.ok{background:#e3f7e8}
+  .hkd .coins,.hkd .plane,.hkd .scan{display:none}
+  .hkd .mic .bars i{animation:none;height:16px}
+}
+/* logo B */
+.hkd .brand .hkd-logo{flex:none;border-radius:10px;box-shadow:0 6px 14px -6px rgba(31,79,216,.7)}
+.hkd .ilogo-mark{display:grid;place-items:center;background:#fff;border-radius:14px;padding:3px}
