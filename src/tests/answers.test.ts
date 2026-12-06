@@ -3,6 +3,21 @@ import { contractToAnswers, interpretAnswer, readAmount } from "@/lib/agent/answ
 import { runContractCheck, SAMPLE_CONTRACT } from "@/lib/agent/contract";
 import { runAgent } from "@/lib/agent/runAgent";
 
+describe("safe rate corrections", () => {
+  it.each([
+    "RM7.60 or RM8.00, not sure", "-7.60", "RM7.6.0", "RM.60", "RM7e2",
+    "I worked 40 hours", "I do not know, maybe 7.60",
+    "RM7.60 atau RM8.00", "时薪RM7.60或者RM8.00",
+  ])("does not confirm %s as an hourly rate", (input) => {
+    expect(["none", "unknown"]).toContain(interpretAnswer("hourlyRateRm", input, "part_time").kind);
+  });
+
+  it.each(["Not RM7.20, actually RM7.60", "RM7.60, not RM7.20", "Bukan RM7.20, sebenarnya RM7.60", "不是RM7.20，而是RM7.60"])(
+    "uses the affirmative rate in %s",
+    (input) => expect(interpretAnswer("hourlyRateRm", input, "part_time")).toEqual({ kind: "value", value: 7.6 }),
+  );
+});
+
 describe("smarter follow-up answers (no repeated questions)", () => {
   it("'paid monthly' to the hourly question switches to a monthly employee case", () => {
     const first = runAgent({ message: "I work part time and I think my boss underpays me" });
