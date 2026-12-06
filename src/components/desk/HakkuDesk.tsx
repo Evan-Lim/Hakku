@@ -16,9 +16,9 @@ import { isDocx, readDocx } from "@/lib/files/readDocx";
 import { contractToAnswers, interpretAnswer, readPartTimeUpdate } from "@/lib/agent/answers";
 import { readDayHoursList } from "@/lib/agent/payEvidence";
 import CaseFactsReview, { canReviewCaseFacts } from "./CaseFactsReview";
-import { answerFaq, isGeneralQuestion, isQuestion, justAsking, looksLikeClaim, smallTalk, type FaqAnswer } from "@/lib/agent/faq";
+import { answerFaq, hasContentBeyond, isGeneralQuestion, isQuestion, justAsking, looksLikeClaim, misunderstood, offTopicForNumber, smallTalk, type FaqAnswer } from "@/lib/agent/faq";
 import { answerGov } from "@/lib/agent/gov";
-import { askHakku } from "@/lib/agent/askBridge";
+import { askHakku, chatHakku } from "@/lib/agent/askBridge";
 import Intro from "./Intro";
 import HakkuLogo from "./HakkuLogo";
 import { chime } from "./chime";
@@ -56,6 +56,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** Government topics that beat a similar work-rights answer ("EPF 怎么提款" is about withdrawing, not contributions). */
+/** Both Chinese or both not: don't tack a Chinese case question onto a BM answer, or the reverse. */
+const sameScript = (a: string, b: string) => /[\u3400-\u9fff]/.test(a) === /[\u3400-\u9fff]/.test(b);
 const GOV_FIRST = new Set(["epf_withdraw", "socso_claim", "passport_ic", "scam", "emergency", "tax", "str"]);
 
 const T = {
@@ -113,6 +115,9 @@ const T = {
     askFallback: "I'm not sure about that one, and I'd rather not guess. I can answer questions about pay, minimum wage, overtime, leave, deductions, notice, EPF and SOCSO, and point you to the right government office (LHDN, KWSP, JPJ, Imigresen…). Could you ask it another way?",
     dontKnow2: "No problem. If you only wanted to ask a question, just ask it and I'll answer. If you want me to work out what you're owed, a rough number is enough to start.",
     backTo: (q: string) => `Back to your case: ${q}`,
+    sorry: "Sorry, I misunderstood you. I've stopped the pay questions.",
+    sayAgain: "Could you tell me again what you'd like to know?",
+    leaveCase: "OK, let's leave that question for now.",
     afterReport: "Your report is ready. Tell me more details to update it, ask me a question, or tap New case to start something else.",
     dH: "Your details (fills in the [brackets] in the letter)", dName: "Your full name (as in MyKad)", dCo: "Company / employer name", dPhone: "Phone number",
     mLeft: (xs: string) => `Still blank: ${xs}. Fill these in before you send.`,
@@ -128,6 +133,11 @@ const T = {
     verdict: { risk: "Don't sign yet", ask: "Ask HR first", ok: "No problems found in the basics" },
     verdictSub: { risk: "Some terms are below the legal minimum.", ask: "Some points are unclear or unusual.", ok: "Hakku checked the legal minimums only." },
     lv: { risk: "Below the law", ask: "Ask about this", ok: "OK" },
+    vHead: { risk: (n: number) => `Don't sign yet: ${n} term${n === 1 ? " is" : "s are"} below the law`, ask: (n: number) => `Ask HR about ${n} point${n === 1 ? "" : "s"} before you sign`, ok: () => "No problems found in the basics" },
+    vLine: (risk: number, ask: number, ok: number, verdict: "risk" | "ask" | "ok") =>
+      verdict === "ok" ? "Hakku checked the legal minimums only." : [verdict === "risk" && ask ? `${ask} point${ask === 1 ? "" : "s"} to ask HR about.` : "", ok ? `${ok} point${ok === 1 ? " looks" : "s look"} fine.` : "", risk ? "" : "No serious problems found."].filter(Boolean).join(" "),
+    grp: { risk: "Below the law", ask: "Ask HR about this", ok: "Looks fine" },
+    subj: "Subject",
     askHrH: "Your message to HR", copy: "Copy (for WhatsApp)", to: "To", toPh: "hr@company.com", gmail: "Open in Gmail", emailNeed: "Type an email address to open Gmail.",
     signedH: "Already signed, and the company is doing this?", signedSub: "Hakku wrote a formal report for the Labour Department (JTKSM). Fill in the [brackets], check it, then send it yourself.",
     noReport: "Nothing here is below the legal minimum, so there's nothing to report.",
@@ -207,6 +217,9 @@ const T = {
     askFallback: "Saya kurang pasti tentang itu, dan saya tidak mahu meneka. Saya boleh jawab soalan tentang gaji, gaji minimum, kerja lebih masa, cuti, potongan gaji, notis, KWSP dan PERKESO, dan tunjukkan pejabat kerajaan yang betul (LHDN, KWSP, JPJ, Imigresen…). Boleh tanya dengan cara lain?",
     dontKnow2: "Tak apa. Kalau anda cuma nak tanya soalan, tanya sahaja dan saya jawab. Kalau nak saya kira berapa yang patut anda dapat, anggaran pun cukup untuk mula.",
     backTo: (q: string) => `Berbalik kepada kes anda: ${q}`,
+    sorry: "Maaf, saya salah faham. Saya berhenti tanya soalan tentang gaji.",
+    sayAgain: "Boleh beritahu sekali lagi apa yang anda mahu tahu?",
+    leaveCase: "Baik, kita tinggalkan soalan tadi dulu.",
     afterReport: "Laporan anda sudah siap. Beritahu butiran lanjut untuk mengemas kininya, tanya soalan, atau tekan Kes baharu untuk mula perkara lain.",
     dH: "Butiran anda (mengisi [kurungan] dalam surat)", dName: "Nama penuh (seperti dalam MyKad)", dCo: "Nama syarikat / majikan", dPhone: "Nombor telefon",
     mLeft: (xs: string) => `Masih kosong: ${xs}. Isi sebelum menghantar.`,
@@ -222,6 +235,11 @@ const T = {
     verdict: { risk: "Jangan tandatangan dulu", ask: "Tanya HR dahulu", ok: "Tiada masalah pada perkara asas" },
     verdictSub: { risk: "Ada terma di bawah syarat minimum undang-undang.", ask: "Ada perkara yang tidak jelas atau luar biasa.", ok: "Hakku hanya menyemak syarat minimum undang-undang." },
     lv: { risk: "Bawah undang-undang", ask: "Tanya tentang ini", ok: "OK" },
+    vHead: { risk: (n: number) => `Jangan tandatangan dulu: ${n} terma di bawah undang-undang`, ask: (n: number) => `Tanya HR tentang ${n} perkara sebelum tandatangan`, ok: () => "Tiada masalah pada perkara asas" },
+    vLine: (risk: number, ask: number, ok: number, verdict: "risk" | "ask" | "ok") =>
+      verdict === "ok" ? "Hakku hanya menyemak syarat minimum undang-undang." : [verdict === "risk" && ask ? `${ask} perkara perlu ditanya kepada HR.` : "", ok ? `${ok} perkara nampak baik.` : "", risk ? "" : "Tiada masalah serius ditemui."].filter(Boolean).join(" "),
+    grp: { risk: "Bawah undang-undang", ask: "Tanya HR tentang ini", ok: "Nampak baik" },
+    subj: "Perkara",
     askHrH: "Mesej anda kepada HR", copy: "Salin (untuk WhatsApp)", to: "Kepada", toPh: "hr@syarikat.com", gmail: "Buka dalam Gmail", emailNeed: "Taip alamat e-mel untuk membuka Gmail.",
     signedH: "Sudah tandatangan, dan syarikat buat begini?", signedSub: "Hakku telah menulis laporan rasmi untuk Jabatan Tenaga Kerja (JTKSM). Isi [kurungan], semak, kemudian hantar sendiri.",
     noReport: "Tiada terma di bawah syarat minimum, jadi tiada apa untuk dilaporkan.",
@@ -279,6 +297,9 @@ const sayZh = (btn: string) => ({
   askFallback: "这个我不太确定，不想乱回答。薪水、最低工资、加班、假期、扣薪、通知期、公积金和社险的问题我都可以答，也可以告诉你该找哪个政府部门（LHDN、KWSP、JPJ、移民局等）。可以换个方式问吗？",
   dontKnow2: "没关系。如果你只是想问问题，直接问我就好，我会回答你。如果想让我算你应该拿多少钱，给个大概的数字就可以开始。",
   backTo: (q: string) => `回到你刚才的情况：${q}`,
+  sorry: "对不起，我刚才理解错了，先不问薪水的事了。",
+  sayAgain: "可以再说一次你想问什么吗？",
+  leaveCase: "好，刚才的问题先放下。",
   pickRole: "请在下面选一个最符合你的，或多说一点，例如「我是全职收银员」或「我是 Grab 骑手」。",
   noMatch2: "我还需要一些数字才能算。例如：「底薪RM2,000，加班10小时没付」、「迟到被扣RM50」或「两个月薪水没发」。你也可以直接问我问题。",
   otherContract: "如果要检查另一份合约，请上传或贴上内容。",
@@ -716,20 +737,30 @@ export default function HakkuDesk() {
     let reply = faq.text[lang];
     const hit = contract?.findings.find((f) => f.level !== "ok" && faq.findingIds?.includes(f.id));
     if (hit) reply += " " + S().faqContract(lang === "ms" ? hit.titleMs : hit.titleEn);
-    if (mode === "complaint" && question) reply += " " + S().backTo(question.text);
+    if (mode === "complaint" && question && sameScript(question.text, reply)) reply += " " + S().backTo(question.text);
     say(reply);
   };
   // A general question with no ready answer: ILMU (live) with the recent chat, else the
   // government directory, else say honestly what Hakku can answer. Then pick up any open question.
-  const askNow = async (text: string, resume?: string) => {
+  const askNow = async (text: string, resume?: string, lead?: string) => {
     setBusy(true);
     go("law", true);
     const history = caps.slice(-8).map((c) => ({ role: c.w === "u" ? ("user" as const) : ("assistant" as const), content: c.text })).filter((m) => m.content);
     const gov = answerGov(text);
     const answer = await askHakku({ question: text, lang: talkLang(), mode: ilmuMode, contractText: contract?.sourceText, history });
     go("ask");
-    say((answer ?? (gov ? gov.text[talkLang()] : S().askFallback)) + (resume ? " " + resume : ""));
+    const body = answer ?? (gov ? gov.text[talkLang()] : S().askFallback);
+    say((lead ? lead + " " : "") + body + (resume && sameScript(resume, body) ? " " + resume : ""));
     setBusy(false);
+  };
+  // Stop asking form questions; keep the case so a later number can pick it up again.
+  const holdCase = () => {
+    parked.current = question ? { message, answers, key: question.key } : null;
+    setQuestion(null);
+    setAgent(null);
+    setMode(null);
+    lastAsked.current = null;
+    unknownCount.current = 0;
   };
   const nudgeFor = (key: string) => (key === "hourlyRateRm" || key === "basicSalaryRm" ? S().payNudge : S().numNudge);
   const runAgentStep = async (msg: string, ans: AgentRequest["answers"], correction?: string) => {
@@ -821,6 +852,94 @@ export default function HakkuDesk() {
       talkRef.current = detectTalkLang(text, talkRef.current ?? langRef.current);
     }
     user(displayLabel ?? text, audio);
+    // Live: ILMU reads the message in context first. Plain numbers, greetings, chips and pasted
+    // contracts keep the instant rule path.
+    if (!displayLabel && useBrain(text)) {
+      void think(text);
+      return;
+    }
+    routeByRules(text, displayLabel);
+  };
+
+  const brainOn = ilmuMode === "live" && liveReady;
+  const useBrain = (text: string) => {
+    if (!brainOn || text.length > 400 || smallTalk(text)) return false;
+    if (mode === "contract" && !contract) return false;
+    if (question?.kind === "number" && /\d/.test(text)) {
+      const read = interpretAnswer(question.key, text, agent?.caseType ?? null);
+      if (read.kind === "value" && !misunderstood(text) && !isQuestion(text)) return false;
+    }
+    if (question?.options?.some((o) => o.label.toLowerCase() === text.toLowerCase() || o.value.toLowerCase() === text.toLowerCase())) return false;
+    return true;
+  };
+
+  const think = async (text: string) => {
+    setBusy(true);
+    go("listen", true);
+    const pending = mode === "complaint" && question ? { key: question.key, text: question.text, kind: question.kind, options: question.options?.map((o) => o.label) } : null;
+    const known = agent ? Object.entries(agent.facts ?? {}).filter(([, v]) => typeof v === "number") : [];
+    const facts = known.map(([k, v]) => `${k}=${v}`).join(", ");
+    const decision = await chatHakku({
+      text,
+      lang: talkLang(),
+      mode: ilmuMode,
+      history: caps.slice(-8).map((c) => ({ role: c.w === "u" ? ("user" as const) : ("assistant" as const), content: c.text })).filter((m) => m.content),
+      pending,
+      caseSummary: mode === "complaint" && message ? `${agent?.caseType ?? "unknown role"}: "${message.slice(0, 300)}"${facts ? `; known: ${facts}` : ""}` : undefined,
+      knownKeys: mode === "complaint" ? known.map(([k]) => k) : [],
+      contractText: contract?.sourceText,
+    });
+    setBusy(false);
+    go("ask");
+    if (!decision) return routeByRules(text);
+    if (decision.action === "answer" && pending && question) {
+      const opt = question.options?.find((o) => o.label.toLowerCase() === decision.value.toLowerCase() || o.value.toLowerCase() === decision.value.toLowerCase());
+      if (question.kind !== "number" && question.options?.length && !opt) return routeByRules(text);
+      const next = { ...answers, [question.key]: opt ? opt.value : decision.value };
+      setAnswers(next);
+      unknownCount.current = 0;
+      void runAgentStep(message, next);
+      return;
+    }
+    if (decision.action === "correct") {
+      // "不是2000，是2500": fix that fact and carry on with the case.
+      const next = { ...answers, ...(agent?.caseType ? { caseType: agent.caseType } : {}), [decision.key]: decision.value };
+      setAnswers(next);
+      lastAsked.current = null;
+      void runAgentStep(message, next);
+      return;
+    }
+    if (decision.action === "reply") {
+      const keep = mode === "complaint" && question && !decision.dropCase;
+      if (decision.dropCase && mode === "complaint") holdCase();
+      // A reply that already asks something ("你大概做了几天？") doesn't need the case question too.
+      const asks = /[?？]\s*$/.test(decision.reply);
+      say(decision.reply + (keep && question && !asks && sameScript(question.text, decision.reply) ? " " + S().backTo(question.text) : ""));
+      return;
+    }
+    if (decision.action === "contract") {
+      if (text.length > 200) void checkContractNow({ text });
+      else startContract();
+      return;
+    }
+    // "case": a work problem to calculate. Add to the open case, or start one.
+    if (mode === "complaint" && message) {
+      const merged = `${message}. ${text}`;
+      setMessage(merged);
+      setQuestion(null);
+      void runAgentStep(merged, answers);
+      return;
+    }
+    lastAsked.current = null;
+    parked.current = null;
+    const seed: AgentRequest["answers"] = mode === "contract" && contract ? contractToAnswers(contract.facts) : {};
+    setMessage(text);
+    setAnswers(seed);
+    void runAgentStep(text, seed);
+  };
+
+  // The rule path: instant, offline, and the fallback whenever ILMU isn't available.
+  const routeByRules = (text: string, displayLabel?: string) => {
     // Answering a pay question with "they want me to sign a contract…" means a new topic.
     if (mode === "complaint" && question && isContractQuestion(text) && !/\d/.test(text)) {
       setAgent(null);
@@ -836,6 +955,13 @@ export default function HakkuDesk() {
         return;
       }
       // A general question ("Can they cut my pay for being late?") gets a direct answer.
+      // "你听不懂", "不是这个", "that's not what I meant": say sorry, stop the form, listen again.
+      if (misunderstood(text)) {
+        if (mode === "complaint") holdCase();
+        if (hasContentBeyond(text)) void askNow(text, undefined, S().sorry);
+        else say(S().sorry + " " + S().sayAgain);
+        return;
+      }
       // "I don't know, I just want to know the minimum wage": they're asking, not opening a case.
       const onlyAsking = justAsking(text);
       if (onlyAsking && mode === "complaint") {
@@ -918,7 +1044,24 @@ export default function HakkuDesk() {
           return say(unknownCount.current > 1 ? S().dontKnow2 : S().dontKnow);
         }
         unknownCount.current = 0;
-        if (read.kind === "none") return say(nudgeFor(question.key));
+        if (read.kind === "none") {
+          // "我讲的是 face mask program" while asked for hours: a new topic, not a bad number.
+          // "老板也没有付我工资" while asked for hours: more about the case, not a bad number.
+          if (looksLikeClaim(text) || classifyCase(text)) {
+            const merged = `${message}. ${text}`;
+            setMessage(merged);
+            setQuestion(null);
+            lastAsked.current = null;
+            void runAgentStep(merged, answers);
+            return;
+          }
+          if (offTopicForNumber(text) && !classifyCase(text)) {
+            holdCase();
+            void askNow(text, undefined, S().leaveCase);
+            return;
+          }
+          return say(nudgeFor(question.key));
+        }
         const update = question.key === "hourlyRateRm" && agent?.caseType === "part_time" ? readPartTimeUpdate(text) : {};
         const next = { ...answers, ...(update.hoursThisMonth === undefined ? {} : { hoursThisMonth: update.hoursThisMonth }), [question.key]: String(read.value) };
         setAnswers(next);
@@ -993,6 +1136,11 @@ export default function HakkuDesk() {
     // A question Hakku has no ready answer for: ask ILMU (live) or explain what it can answer.
     if (isQuestion(text) && !/\d/.test(text) && !classifyCase(text) && !isContractQuestion(text) && !looksLikeClaim(text)) {
       void askNow(text);
+      return;
+    }
+    // Nothing about work at all ("今天心情不好"): ask what happened instead of opening a pay form.
+    if (mode === null && !classifyCase(text) && !looksLikeClaim(text) && !/(boss|bos\b|老板|老闆|majikan|employer|company|公司|syarikat|kerja|工作|做工|打工|work|job|\bHR\b|gaji|薪|工资|工資|salary|pay|bayar|contract|kontrak|合约|合約|kilang|kedai|shop|店)/i.test(text)) {
+      say(S().tellMore);
       return;
     }
     // After a contract check, reuse what the contract already says (job type, salary).
@@ -1429,17 +1577,18 @@ export default function HakkuDesk() {
   };
 
   // ---------- render pieces ----------
-  const lvColor = { risk: "#b42318", ask: "#b45309", ok: "#1f4fd8" } as const;
-  const lvBg = { risk: "#fef3f2", ask: "#fff7e6", ok: "#eaf1ff" } as const;
 
-  const sendBox = (target: "hr" | "report" | "complaint") => {
+  const toField = (
+    <label className="hkd-to">
+      <span>{t.to}</span>
+      <input type="email" inputMode="email" autoComplete="email" value={emailTo} placeholder={t.toPh} onChange={(e) => setEmailTo(e.target.value)} />
+    </label>
+  );
+  const sendBox = (target: "hr" | "report" | "complaint", toInDraft = false) => {
     const gmailOk = isValidEmail(emailTo);
     return (
       <div className="hkd-send">
-        <label className="hkd-to">
-          <span>{t.to}</span>
-          <input type="email" inputMode="email" autoComplete="email" value={emailTo} placeholder={t.toPh} onChange={(e) => setEmailTo(e.target.value)} />
-        </label>
+        {!toInDraft && toField}
         <div className="ract hkd-ract">
           <button type="button" className="g" disabled={!gmailOk} onClick={() => ask(coarse ? "mail" : "gmail", target)}>
             {coarse ? t.mailApp : t.gmail}
@@ -1470,29 +1619,52 @@ export default function HakkuDesk() {
 
   const contractPanel = contract && (
     <>
-      <div className="hkd-verdict" style={{ background: lvBg[contract.verdict], borderColor: lvColor[contract.verdict] }}>
-        <b style={{ color: lvColor[contract.verdict] }}>{t.verdict[contract.verdict]}</b>
-        <span>{t.verdictSub[contract.verdict]}</span>
-        <span className="hkd-counts">
-          <i style={{ background: lvColor.risk }} /> {contract.counts.risk} · <i style={{ background: lvColor.ask }} /> {contract.counts.ask} · <i style={{ background: lvColor.ok }} /> {contract.counts.ok}
-        </span>
+      <div className={`hkd-vd2 ${contract.verdict}`}>
+        <h3>{contract.verdict === "risk" ? t.vHead.risk(contract.counts.risk) : contract.verdict === "ask" ? t.vHead.ask(contract.counts.ask) : t.vHead.ok()}</h3>
+        <p>{t.vLine(contract.counts.risk, contract.counts.ask, contract.counts.ok, contract.verdict)}</p>
       </div>
-      <ul className="hkd-findings">
-        {contract.findings.map((f) => (
-          <li key={f.id} style={{ borderLeftColor: lvColor[f.level] }}>
-            <span className="hkd-lv" style={{ color: lvColor[f.level], background: lvBg[f.level] }}>
-              {t.lv[f.level]}
-            </span>
-            <b>{L === "ms" ? f.titleMs : f.titleEn}</b>
-            <p>{L === "ms" ? f.explainMs : f.explainEn}</p>
-            {f.citation && <small>{f.citation}</small>}
-          </li>
-        ))}
-      </ul>
+      <div className="hkd-sheet">
+        {(["risk", "ask", "ok"] as const).map((lv) => {
+          const fs = contract.findings.filter((f) => f.level === lv);
+          if (!fs.length) return null;
+          return (
+            <section key={lv} className={`hkd-grp ${lv}`}>
+              <h4>{t.grp[lv]}</h4>
+              <ul>
+                {fs.map((f) => (
+                  <li key={f.id} className="hkd-row">
+                    <span className="ic" aria-label={t.lv[lv]}>
+                      {lv === "ok" ? (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                      ) : lv === "ask" ? (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14" /><circle cx="12" cy="18" r=".6" fill="currentColor" /></svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 6.5v7" /><circle cx="12" cy="18" r=".6" fill="currentColor" /></svg>
+                      )}
+                    </span>
+                    <div>
+                      <b>{L === "ms" ? f.titleMs : f.titleEn}</b>
+                      <p>{L === "ms" ? f.explainMs : f.explainEn}</p>
+                      {f.citation && <small className="law">{f.citation}</small>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </div>
       <h3 className="sh">{t.askHrH}</h3>
-      <textarea className="hkd-ta" rows={8} value={hrBody} onChange={(e) => setHrText(e.target.value)} aria-label={t.askHrH} />
+      <div className="hkd-draft">
+        {toField}
+        <div className="hkd-subj">
+          <span>{t.subj}</span>
+          <span>{subjectFor("hr")}</span>
+        </div>
+        <textarea className="hkd-ta" rows={8} value={hrBody} onChange={(e) => setHrText(e.target.value)} aria-label={t.askHrH} />
+      </div>
       <p className="rnote">{t.edit}</p>
-      {sendBox("hr")}
+      {sendBox("hr", true)}
       <div id="hkd-signed">
         <button type="button" className="hkd-signed-btn" aria-expanded={showSigned} onClick={() => setShowSigned((v) => !v)}>
           {t.signedH} {showSigned ? "▲" : "▼"}
@@ -1543,29 +1715,47 @@ export default function HakkuDesk() {
           void runAgentStep(message, next);
         }} />
       {agent.findings.length > 0 && (
-        <ul className="hkd-findings">
-          {agent.findings.map((f, i) => (
-            <li key={i} style={{ borderLeftColor: f.level === "conditional" ? lvColor.ask : f.level === "info" ? lvColor.ok : lvColor.risk }}>
-              <span className="hkd-lv" style={{ color: f.level === "conditional" ? lvColor.ask : lvColor.risk, background: f.level === "conditional" ? lvBg.ask : lvBg.risk }}>
-                {f.level === "conditional" ? t.later : f.level === "info" ? "Info" : t.owedNow}
-              </span>
-              <b>
-                {L === "ms" ? f.titleMs : f.titleEn}
-                {f.amountRm > 0 && !(L === "ms" ? f.titleMs : f.titleEn).includes(rm(f.amountRm)) && <span className="hkd-amt"> {rm(f.amountRm)}</span>}
-              </b>
-              <details>
-                <summary>{t.how}</summary>
-                <p>{L === "ms" ? f.workingMs : f.workingEn}</p>
-              </details>
-              <small>{f.citation}</small>
-            </li>
-          ))}
-        </ul>
-      )}
-      {agent.totalRm > 0 && (
-        <div className="hkd-verdict" style={{ background: lvBg.risk, borderColor: lvColor.risk }}>
-          <span>{t.total}</span>
-          <b style={{ color: lvColor.risk, fontSize: 22 }}>{rm(agent.totalRm)}</b>
+        <div className="hkd-sheet">
+          {(["owed", "conditional", "info"] as const).map((g) => {
+            const fs = agent.findings.filter((f) => (g === "owed" ? f.level !== "conditional" && f.level !== "info" : f.level === g));
+            if (!fs.length) return null;
+            const cls = g === "owed" ? "risk" : g === "conditional" ? "ask" : "ok";
+            return (
+              <section key={g} className={`hkd-grp ${cls}`}>
+                <h4>{g === "owed" ? t.owedNow : g === "conditional" ? t.later : "Info"}</h4>
+                <ul>
+                  {fs.map((f, i) => (
+                    <li key={i} className="hkd-row">
+                      <span className="ic" aria-hidden="true">
+                        {g === "info" ? (
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M12 11v6.5" /><circle cx="12" cy="7" r=".6" fill="currentColor" /></svg>
+                        ) : (
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M7 7h10M7 12h10M7 17h6" /></svg>
+                        )}
+                      </span>
+                      <div>
+                        <b>
+                          {L === "ms" ? f.titleMs : f.titleEn}
+                          {f.amountRm > 0 && !(L === "ms" ? f.titleMs : f.titleEn).includes(rm(f.amountRm)) && <span className="hkd-amt"> {rm(f.amountRm)}</span>}
+                        </b>
+                        <details>
+                          <summary>{t.how}</summary>
+                          <p>{L === "ms" ? f.workingMs : f.workingEn}</p>
+                        </details>
+                        {f.citation && <small className="law">{f.citation}</small>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+          {agent.totalRm > 0 && (
+            <div className="hkd-total">
+              <span>{t.total}</span>
+              <b>{rm(agent.totalRm)}</b>
+            </div>
+          )}
         </div>
       )}
       {agent.report && (!canReviewCaseFacts(agent) || reviewedAgent === agent) && (

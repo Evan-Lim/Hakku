@@ -16,6 +16,7 @@ export type AnswerRead =
 
 const MONTHLY = /(month|monthly|per\s*mth|\bmth\b|sebulan|bulanan|setiap bulan|tiap bulan|gaji bulan|月薪|每个?月|一个月|按月|மாத)/i;
 const HOURLY = /(per\s*hour|an hour|hourly|\/\s*(?:hr|hour|jam)\b|\bper\s*hr\b|sejam|setiap jam|ikut jam|时薪|每小时|一小时|按小时|மணி)/i;
+const NOTHING_PAID = /(没有?付|沒有?付|没有?给|沒有?給|没有?发|沒有?發|没有?拿到|一分钱?都没|一毛都没|没有$|沒有$|tak (?:bayar|dapat|dibayar)|tidak (?:bayar|dibayar|dapat)|x bayar|belum (?:di)?bayar|langsung tak|satu sen pun|tiada|didn'?t (?:pay|get)|did not (?:pay|get)|not paid|never paid|unpaid|nothing|none|zero|nil|\bno\b)/i;
 const DONT_KNOW = /(do not know|don'?t know|dunno|not sure|unsure|no idea|forgot|can'?t remember|\bmaybe\b|tak tahu|tidak tahu|tak pasti|tidak pasti|mungkin|lupa|不知道|不确定|不清楚|可能|忘了|不记得|தெரியாது)/i;
 
 const ALTERNATIVE = /\b(?:or|atau)\b|或者?|还是/i;
@@ -74,6 +75,8 @@ export function readPartTimeUpdate(text: string): { hourlyRateRm?: number | null
 
 export function interpretAnswer(key: AgentFactKey, text: string, caseType: AgentCaseType | null): AnswerRead {
   if (DONT_KNOW.test(text)) return { kind: "unknown" };
+  // "How much OT pay did you get?" → "没有付 / tak bayar langsung / nothing": that's RM0.
+  if (/PaidRm$/.test(key) && !/\d/.test(text) && NOTHING_PAID.test(text)) return { kind: "value", value: 0 };
   const isPay = key === "hourlyRateRm" || key === "basicSalaryRm";
   if (isPay && DURATION.test(text) && !HOURLY.test(text)) return { kind: "none" };
   if (!isPay && /^(?:otHours|hoursThisMonth|hoursPerDay|daysWorked|restDayHours|publicHolidayHours|suspensionDays|daysSinceWorkCompleted|contractPaymentDays|yearsOfService|unpaidSalaryMonths|stampYears)$/.test(key) && /\bRM\s*[.\d]/i.test(text)) return { kind: "none" };
