@@ -155,13 +155,13 @@ export function DraftingAndRagStudio({
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
       {/* Left: Drafting Studio + TTS + Portal Sync */}
-      <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card lg:col-span-7">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-otl-gray-200 pb-3">
+      <div className="hk-card p-5 lg:col-span-7">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ebfb] pb-3 dark:border-[#23335a]">
           <div>
-            <h3 className="font-heading text-heading-2xs font-semibold text-txt-black-900">
+            <h3 className="font-heading text-base font-bold">
               {t(locale, "draftingTitle")}
             </h3>
-            <p className="text-body-xs text-txt-black-500">
+            <p className="text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
               {t(locale, "draftingSubtitle")}
             </p>
           </div>
@@ -289,19 +289,19 @@ export function DraftingAndRagStudio({
             <Button
               variant="default-outline"
               size="small"
+              className="rounded-full"
               disabled={ttsLoading}
               onClick={() => void speakSummary()}
             >
-              <Volume2 className="mr-1.5 h-3.5 w-3.5 text-txt-primary" />
-              {locale === "bm"
-                ? "Dengar Ringkasan (TTS)"
-                : "Listen Summary (ilmu-tts-v2.1)"}
+              <Volume2 className="mr-1.5 h-3.5 w-3.5 text-[#1f4fd8] dark:text-[#93b4ff]" />
+              {locale === "bm" ? "Dengar Ringkasan" : "Listen Summary"}
             </Button>
           </div>
 
           <Button
             variant="primary-fill"
             size="medium"
+            className="rounded-xl"
             onClick={handleSyncToPortals}
           >
             <Landmark className="mr-1.5 h-4 w-4" />
@@ -310,20 +310,18 @@ export function DraftingAndRagStudio({
         </div>
       </div>
 
-      {/* Right: Statutory RAG Q&A (bge-m3 + ilmu-v3.1) */}
-      <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card lg:col-span-5">
-        <div className="flex items-center justify-between border-b border-otl-gray-200 pb-3">
+      {/* Right: Statutory RAG Q&A */}
+      <div className="hk-card p-5 lg:col-span-5">
+        <div className="flex items-center justify-between border-b border-[#e3ebfb] pb-3 dark:border-[#23335a]">
           <div>
-            <h3 className="font-heading text-heading-2xs font-semibold text-txt-black-900">
-              {locale === "bm"
-                ? "Tanya Undang-Undang Kerja 2026"
-                : "2026 Malaysian Law RAG Copilot"}
+            <h3 className="font-heading text-base font-bold">
+              {locale === "bm" ? "Soal Jawab Undang-Undang" : "Law Q&A"}
             </h3>
-            <p className="text-body-xs text-txt-black-500">
-              <code>bge-m3</code> + <code>ilmu-v3.1</code> · Cited statutory answers
+            <p className="text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
+              {locale === "bm" ? "Jawapan berasaskan Akta Kerja & 2026" : "Cited Malaysian statutory answers"}
             </p>
           </div>
-          <MessageSquareText className="h-5 w-5 text-txt-primary" />
+          <MessageSquareText className="h-5 w-5 text-[#1f4fd8] dark:text-[#93b4ff]" />
         </div>
 
         <div className="mt-4 space-y-3">

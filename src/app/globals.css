@@ -14,17 +14,58 @@
   }
 
   body {
-    font-family: "Inter", sans-serif;
-    background-color: rgb(var(--bg-white));
-    color: rgb(var(--txt-black-900));
+    font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+    background-color: #f6f9ff;
+    color: #0a1b45;
+  }
+
+  .dark body {
+    background-color: #0a1226;
+    color: #edf2ff;
   }
 
   h1,
   h2,
   h3,
   h4 {
-    font-family: "Poppins", sans-serif;
+    font-family: "Plus Jakarta Sans", "Poppins", system-ui, sans-serif;
   }
+}
+
+/* Unified Hakku Desk sky-aura canvas & calm soft cards across all routes */
+.hk-aura {
+  background:
+    radial-gradient(900px 520px at 8% -10%, #dfe9ff 0, transparent 60%),
+    radial-gradient(800px 600px at 108% 110%, #d6e3ff 0, transparent 60%),
+    #f6f9ff;
+  color: #0a1b45;
+}
+.dark .hk-aura {
+  background:
+    radial-gradient(900px 520px at 8% -10%, #172852 0, transparent 60%),
+    radial-gradient(800px 600px at 108% 110%, #0f1c3d 0, transparent 60%),
+    #0a1226;
+  color: #edf2ff;
+}
+.hk-card {
+  border-radius: 18px;
+  border: 1px solid #d3e0fb;
+  background-color: #ffffff;
+  box-shadow: 0 16px 36px -26px rgba(5, 20, 70, 0.42);
+}
+.dark .hk-card {
+  border-color: #2d406b;
+  background-color: #14203d;
+  box-shadow: 0 18px 36px -26px rgba(0, 0, 0, 0.65);
+}
+.hk-soft {
+  border-radius: 14px;
+  border: 1px solid #e3ebfb;
+  background-color: #f5f8ff;
+}
+.dark .hk-soft {
+  border-color: #23335a;
+  background-color: #131f3b;
 }
 
 .tabular-nums {

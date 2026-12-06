@@ -63,7 +63,7 @@ const GOV_FIRST = new Set(["epf_withdraw", "socso_claim", "passport_ic", "scam",
 
 const T = {
   en: {
-    steps: "Steps", tag: "Your work rights helper", voice: "Voice reply", report: "Report",
+    steps: "Steps", tag: "Work rights helper", voice: "Voice", report: "Report",
     sideH: "Case steps", casesH: "My cases", sideHint: "What Hakku is doing now.", newc: "New case", send: "Send",
     ph: "Ask Hakku anything about your job…", you: "You", sign: "not a government agency", b3: "Please check", askQ: "Quick question…", writeH: "COMPLAINT DRAFT",
     st: { listen: "Listen", ask: "Ask", read: "Read document", law: "Check the law", calc: "Calculate", write: "Write it up", confirm: "Your check" } as Record<Stage, string>,
@@ -103,7 +103,7 @@ const T = {
     uploadPrivacy: "Cover MyKad or passport numbers, home addresses and bank details before sharing. In live mode, contract text and images may be sent to ILMU for reading.",
     checkPay: "Check my pay", payPrompt: "Tell me your pay, hours and what looks wrong. You can also add a payslip.", payExample: "Try an overtime example",
     reviewPrompt: "Check the case details in the report panel before opening your draft.",
-    askShort: "Ask about your job",
+    askShort: "Ask Hakku…",
     startRecording: "Start recording", stopRecording: "Stop recording",
     pasteH: "Or paste the contract text", pasteBtn: "Check this text",
     kinds: { contract: "Contract or offer letter", payslip: "Payslip", other: "Other document" },
@@ -164,11 +164,11 @@ const T = {
     edit: "You can edit the text before sending.", disclaimer: "Guidance, not legal advice. Hakku is not a government agency.",
     sampleNote: "Sample contract with made-up names.", checked: "What Hakku read",
     printPdf: "Print / Save PDF", explainBtn: "Explain simply",
-    moreTools: "More tools", toolWorkspace: "SME & Stamp Hub", toolPortals: "Portal Mirrors", toolTanya: "One-Prompt Form", toolVision: "MyDigital ID Vision",
+    toolWorkspace: "Hub", toolPortals: "Portals", toolTanya: "Form", toolVision: "Vision",
     darkMode: "Dark mode", lightMode: "Light mode",
   },
   ms: {
-    steps: "Langkah", tag: "Pembantu hak pekerja anda", voice: "Balasan suara", report: "Laporan",
+    steps: "Langkah", tag: "Pembantu hak pekerja", voice: "Suara", report: "Laporan",
     sideH: "Langkah kes", casesH: "Kes saya", sideHint: "Apa yang Hakku sedang buat.", newc: "Kes baharu", send: "Hantar",
     ph: "Tanya Hakku apa sahaja tentang kerja anda…", you: "Anda", sign: "bukan agensi kerajaan", b3: "Sila semak", askQ: "Soalan ringkas…", writeH: "LAPORAN ADUAN",
     st: { listen: "Dengar", ask: "Tanya", read: "Baca dokumen", law: "Semak undang-undang", calc: "Kira", write: "Tulis", confirm: "Semakan anda" } as Record<Stage, string>,
@@ -208,7 +208,7 @@ const T = {
     uploadPrivacy: "Tutup nombor MyKad atau pasport, alamat rumah dan butiran bank sebelum berkongsi. Dalam mod langsung, teks dan gambar kontrak boleh dihantar kepada ILMU untuk dibaca.",
     checkPay: "Semak gaji saya", payPrompt: "Beritahu gaji, jam kerja dan perkara yang tidak betul. Anda juga boleh tambah slip gaji.", payExample: "Cuba contoh kerja lebih masa",
     reviewPrompt: "Semak maklumat kes dalam panel laporan sebelum membuka draf.",
-    askShort: "Tanya tentang kerja",
+    askShort: "Tanya Hakku…",
     startRecording: "Mula rakaman", stopRecording: "Hentikan rakaman",
     pasteH: "Atau tampal teks kontrak", pasteBtn: "Semak teks ini",
     kinds: { contract: "Kontrak atau surat tawaran", payslip: "Slip gaji", other: "Dokumen lain" },
@@ -269,7 +269,7 @@ const T = {
     edit: "Anda boleh ubah teks sebelum menghantar.", disclaimer: "Panduan, bukan nasihat undang-undang. Hakku bukan agensi kerajaan.",
     sampleNote: "Kontrak contoh dengan nama rekaan.", checked: "Teks yang dibaca Hakku",
     printPdf: "Cetak / Simpan PDF", explainBtn: "Terangkan mudah",
-    moreTools: "Alatan lain", toolWorkspace: "Hab PKS & Duti Setem", toolPortals: "Simulasi Portal", toolTanya: "Borang Satu Arahan", toolVision: "Visi MyDigital ID",
+    toolWorkspace: "Hab", toolPortals: "Portal", toolTanya: "Borang", toolVision: "Visi",
     darkMode: "Mod gelap", lightMode: "Mod cerah",
   },
 };
@@ -1891,8 +1891,10 @@ export default function HakkuDesk() {
   return (
     <div className={`hkd app${dark ? " dark" : ""}${sideOpen ? "" : " noside"}${repOpen ? " rep-on" : ""}`} lang={L === "ms" ? "ms" : "en"}>
       {showIntro && <Intro lang={L === "ms" ? "ms" : "en"} onDone={closeIntro} />}
-      <div className="blob a" />
-      <div className="blob b" />
+      <div className="blobs" aria-hidden="true">
+        <div className="blob a" />
+        <div className="blob b" />
+      </div>
       <header className="top">
         <button className="tbtn" type="button" aria-label={t.steps} aria-pressed={sideOpen} onClick={() => setSideOpen((v) => !v)}>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
@@ -2065,13 +2067,6 @@ export default function HakkuDesk() {
               })}
             </div>
           )}
-          <div className="hkd-tools" aria-label={t.moreTools}>
-            <span className="hkd-tools-h">{t.moreTools}</span>
-            <Link className="hkd-toollink" href="/workspace">{t.toolWorkspace}</Link>
-            <Link className="hkd-toollink" href="/portals">{t.toolPortals}</Link>
-            <Link className="hkd-toollink" href="/tanya">{t.toolTanya}</Link>
-            <Link className="hkd-toollink" href="/vision">{t.toolVision}</Link>
-          </div>
           <button className="newc" type="button" onClick={reset}>
             {t.newc}
           </button>
@@ -2253,8 +2248,11 @@ export default function HakkuDesk() {
           <p className="hkd-foot">{t.disclaimer}</p>
           <div className="hkd-links">
             <Link href="/workspace">{t.toolWorkspace}</Link>
+            <span aria-hidden="true">·</span>
             <Link href="/portals">{t.toolPortals}</Link>
+            <span aria-hidden="true">·</span>
             <Link href="/tanya">{t.toolTanya}</Link>
+            <span aria-hidden="true">·</span>
             <Link href="/vision">{t.toolVision}</Link>
           </div>
         </section>
@@ -2271,8 +2269,12 @@ export default function HakkuDesk() {
               </button>
             </div>
             {(contract || agent) && tab === "rp" && (
-              <button type="button" className="hkd-print-btn" onClick={() => window.print()}>
-                {L === "ms" ? "Cetak / PDF" : "Print / PDF"}
+              <button type="button" className="hkd-print-btn" aria-label={t.printPdf} title={t.printPdf} onClick={() => window.print()}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 9V3h12v6" />
+                  <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+                  <rect x="6" y="14" width="12" height="7" rx="1" />
+                </svg>
               </button>
             )}
             <button className="x" type="button" aria-label="Close" onClick={() => setRepOpen(false)}>

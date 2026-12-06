@@ -42,29 +42,23 @@ export default function KwspMirrorPage() {
       portalTitle="i-Akaun & i-Saraan Portal Mirror"
       mirroredUrl="https://www.kwsp.gov.my"
     >
-      <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
+      <div className="hk-card p-5">
         <Tabs variant="line" size="medium" defaultValue="boranga">
-          <TabsList>
-            <TabsTrigger value="boranga">
-              {locale === "bm"
-                ? "Borang A Majikan (Jadual Ketiga + 2% Asing)"
-                : "Employer Borang A (Third Schedule + 2% Foreign)"}
+          <TabsList className="flex flex-wrap gap-1">
+            <TabsTrigger value="boranga" className="whitespace-nowrap">
+              {locale === "bm" ? "Borang A (Majikan)" : "Borang A (Employer)"}
             </TabsTrigger>
-            <TabsTrigger value="isaraan">
-              {locale === "bm"
-                ? "i-Saraan Pekerja Bebas (Padanan 20%)"
-                : "i-Saraan Self-Employed (20% Gov Match)"}
+            <TabsTrigger value="isaraan" className="whitespace-nowrap">
+              {locale === "bm" ? "i-Saraan (Padanan 20%)" : "i-Saraan (20% Match)"}
             </TabsTrigger>
-            <TabsTrigger value="workercheck">
-              {locale === "bm"
-                ? "Semakan Penyata Pekerja"
-                : "Worker Contribution Verification"}
+            <TabsTrigger value="workercheck" className="whitespace-nowrap">
+              {locale === "bm" ? "Semakan Pekerja" : "Worker Check"}
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="boranga" className="mt-5 space-y-4">
-            <div className="overflow-x-auto">
-              <Table>
+            <div className="hk-scroll overflow-x-auto">
+              <Table className="min-w-[540px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{locale === "bm" ? "Nama Staf" : "Employee"}</TableHead>

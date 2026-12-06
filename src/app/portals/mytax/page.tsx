@@ -33,7 +33,7 @@ export default function MyTaxMirrorPage() {
       mirroredUrl="https://mytax.hasil.gov.my"
     >
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card lg:col-span-8">
+        <div className="hk-card p-5 lg:col-span-8">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-otl-gray-200 pb-3">
             <h2 className="font-heading text-heading-2xs font-semibold">
               {locale === "bm"

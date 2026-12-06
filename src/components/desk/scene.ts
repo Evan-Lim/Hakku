@@ -6,14 +6,14 @@ export const SCENE_SVG = `
 <rect x="0" y="196" width="900" height="60" fill="#c3d5fb" opacity=".55"/><rect x="0" y="194" width="900" height="3" fill="#aac2f7" opacity=".7"/><rect x="690" y="34" width="140" height="92" rx="12" fill="url(#sky)" stroke="#bcd0f7" stroke-width="3"/><circle cx="800" cy="58" r="10" fill="#fff" opacity=".8"/><path d="M690 112 q30 -22 60 -6 q30 -20 80 4 v12 h-140z" fill="#5b84f5" opacity=".55"/>
 <line x1="760" y1="34" x2="760" y2="126" stroke="#bcd0f7" stroke-width="3"/><line x1="690" y1="80" x2="830" y2="80" stroke="#bcd0f7" stroke-width="3"/>
 <g><circle cx="290" cy="70" r="24" fill="#fff" stroke="#bcd0f7" stroke-width="3"/><circle cx="290" cy="70" r="2.5" fill="#0a1b45"/><line id="hrH" x1="290" y1="70" x2="290" y2="58" stroke="#0a1b45" stroke-width="3" stroke-linecap="round"/><line id="minH" x1="290" y1="70" x2="290" y2="52" stroke="#1f4fd8" stroke-width="2" stroke-linecap="round"/></g>
-<rect x="70" y="44" width="160" height="72" rx="12" fill="#fff" stroke="#bcd0f7" stroke-width="3"/>
-<text x="150" y="74" text-anchor="middle" font-size="16" font-weight="800" fill="#1f4fd8">Hakku</text>
-<text x="150" y="96" text-anchor="middle" font-size="11" fill="#4f5f85" data-t="sign">not a government agency</text>
+<rect x="108" y="44" width="144" height="70" rx="12" fill="#fff" stroke="#bcd0f7" stroke-width="3"/>
+<text x="180" y="73" text-anchor="middle" font-size="16" font-weight="800" fill="#1f4fd8">Hakku</text>
+<text x="180" y="95" text-anchor="middle" font-size="10.5" fill="#4f5f85" data-t="sign">not a government agency</text>
 <g id="body">
 <path d="M386 300 Q386 196 450 192 Q514 196 514 300 Z" fill="url(#suit)"/>
 <path d="M430 196 L450 226 L470 196" fill="#fff"/>
-<rect x="466" y="230" width="36" height="20" rx="5" fill="#fff"/>
-<text x="484" y="244" text-anchor="middle" font-size="9" font-weight="800" fill="#1f4fd8">Hakku</text>
+<rect x="432" y="229" width="36" height="15" rx="4" fill="#fff"/>
+<text x="450" y="239.5" text-anchor="middle" font-size="8.5" font-weight="800" fill="#1f4fd8">Hakku</text>
 </g>
 <g id="head">
 <rect x="440" y="168" width="20" height="26" fill="#c98b5f"/>
@@ -34,7 +34,7 @@ export const SCENE_SVG = `
 <path class="steam" d="M298 226 q-4 -7 0 -13 q4 -6 0 -12" fill="none" stroke="#9fb6e6" stroke-width="2.5" stroke-linecap="round"/>
 <path class="steam s2" d="M309 226 q-4 -7 0 -13 q4 -6 0 -12" fill="none" stroke="#9fb6e6" stroke-width="2.5" stroke-linecap="round"/></g>
 <!-- monitor, turned so the visitor can see it -->
-<g id="mon">
+<g id="mon" transform="translate(-14, 0)">
 <rect x="590" y="204" width="10" height="46" fill="#8fa6d9"/>
 <rect x="568" y="248" width="54" height="8" rx="3" fill="#8fa6d9"/>
 <rect x="528" y="110" width="134" height="96" rx="9" fill="#0a1b45"/>

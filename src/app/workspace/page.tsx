@@ -250,40 +250,39 @@ function WorkspaceInner() {
   }, [persona, entityName, counterpartyName, payrollAudits, gigResult, stampResult]);
 
   return (
-    <div className="mx-auto max-w-screen-xl space-y-6 px-4 py-8 md:px-6">
+    <div className="mx-auto max-w-screen-xl space-y-5 px-4 py-7 md:px-6">
       {/* Header + 1-Click Scenario Bar */}
-      <div className="flex flex-col gap-4 border-b border-otl-gray-200 pb-5 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex flex-col gap-3 pb-2 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="font-heading text-heading-sm font-semibold text-txt-black-900">
-            {locale === "bm"
-              ? "Hab Pematuhan Kerja & Perniagaan Hakku"
-              : "Hakku Work, Freelance & SME Compliance Hub"}
+          <h1 className="font-heading text-2xl font-bold tracking-tight">
+            {locale === "bm" ? "Hab Pematuhan Hakku" : "Hakku Compliance Hub"}
           </h1>
-          <p className="mt-1 text-body-sm text-txt-black-500">
+          <p className="mt-1 text-sm text-[#4f5f85] dark:text-[#a6b6dc]">
             {locale === "bm"
-              ? "Tukar peranan bila-bila masa atau muatkan kes demo Malaysia 2026."
-              : "Switch roles anytime, scan documents or voice notes, and verify exact 2026 statutory numbers."}
+              ? "Semak gaji, bayaran gig, dan duti setem 2026 mengikut peranan."
+              : "Verify payroll, gig claims, and 2026 stamp duty across roles."}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-body-xs font-medium text-txt-black-500">
-            {locale === "bm" ? "Kes Demo:" : "Quick Cases:"}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-semibold text-[#4f5f85] dark:text-[#a6b6dc]">
+            {locale === "bm" ? "Demo:" : "Quick cases:"}
           </span>
           {DEMO_SCENARIOS.map((sc) => (
             <Button
               key={sc.id}
               variant={activeScenarioId === sc.id ? "primary-fill" : "default-outline"}
               size="small"
+              className="whitespace-nowrap rounded-full"
               onClick={() => applyScenario(sc.id)}
             >
               {sc.id === "worker-aina"
-                ? "Aina (Worker)"
+                ? "Aina"
                 : sc.id === "sme-razak"
-                  ? "Razak (SME)"
+                  ? "Razak"
                   : sc.id === "freelancer-hafiz"
-                    ? "Hafiz (Freelancer)"
-                    : "Kumar (Gig Rider)"}
+                    ? "Hafiz"
+                    : "Kumar"}
             </Button>
           ))}
         </div>
@@ -296,21 +295,15 @@ function WorkspaceInner() {
         value={persona}
         onValueChange={(v) => setPersona(v as UserPersona)}
       >
-        <TabsList width="full" className="grid grid-cols-1 gap-1 sm:grid-cols-3">
-          <TabsTrigger value="freelancer">
-            {locale === "bm"
-              ? "Perniagaan Bebas & Gig (Akta 872)"
-              : "Freelance Business & Gig (Act 872)"}
+        <TabsList width="full" className="hk-scroll flex w-full gap-1.5 overflow-x-auto">
+          <TabsTrigger value="freelancer" className="flex-1 whitespace-nowrap">
+            {locale === "bm" ? "Freelance & Gig" : "Freelance & Gig"}
           </TabsTrigger>
-          <TabsTrigger value="sme">
-            {locale === "bm"
-              ? "Majikan PKS (Perisai Pra-Gaji)"
-              : "SME Business Owner (Pre-Payday Shield)"}
+          <TabsTrigger value="sme" className="flex-1 whitespace-nowrap">
+            {locale === "bm" ? "Gaji PKS" : "SME Payroll"}
           </TabsTrigger>
-          <TabsTrigger value="worker">
-            {locale === "bm"
-              ? "Pekerja (Semakan Slip Gaji)"
-              : "Full-Time Worker (Payslip Check)"}
+          <TabsTrigger value="worker" className="flex-1 whitespace-nowrap">
+            {locale === "bm" ? "Slip Gaji" : "Worker Payslip"}
           </TabsTrigger>
         </TabsList>
 
@@ -339,22 +332,22 @@ function WorkspaceInner() {
 
         {/* TRACK 1: FREELANCE BUSINESS OWNERS & GIG WORKERS */}
         <TabsContent value="freelancer" className="mt-5 space-y-5">
-          <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-otl-gray-200 pb-3">
+          <div className="hk-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ebfb] pb-3 dark:border-[#23335a]">
               <div>
-                <h2 className="font-heading text-heading-2xs font-semibold text-txt-black-900">
+                <h2 className="font-heading text-base font-bold">
                   {locale === "bm"
-                    ? "Pembantu Hak Pekerja Bebas & Gig (Akta 872)"
-                    : "Freelance & Gig Safeguard (Gig Workers Act 2025 / Act 872)"}
+                    ? "Semakan Freelance & Gig (Akta 872)"
+                    : "Freelance & Gig Check (Act 872)"}
                 </h2>
-                <p className="text-body-xs text-txt-black-500">
+                <p className="text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
                   {locale === "bm"
-                    ? "Semak perjanjian perkhidmatan, tunggakan melebihi 7 hari, penggantungan 14 hari + elaun 50%, PERKESO 1.25% & KWSP i-Saraan."
-                    : "Verify written SOW terms, 7-day invoice/payout benchmarks, 14-day suspension cap + 50% allowance, 1.25% Lindung Kendiri & i-Saraan."}
+                    ? "Kontrak bertulis, tunggakan, penggantungan 14 hari & caruman."
+                    : "Written SOW, overdue payouts, 14-day suspension & statutory contributions."}
                 </p>
               </div>
               <Tag variant="primary" size="medium">
-                {locale === "bm" ? "Jumlah Tuntutan:" : "Actionable Amount:"} RM
+                {locale === "bm" ? "Tuntutan:" : "Claimable:"} RM
                 {gigResult.totalClaimableRm.toFixed(2)}
               </Tag>
             </div>
@@ -599,18 +592,16 @@ function WorkspaceInner() {
 
         {/* TRACK 2: SME BUSINESS OWNERS (PRE-PAYDAY COMPLIANCE SHIELD) */}
         <TabsContent value="sme" className="mt-5 space-y-5">
-          <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-otl-gray-200 pb-3">
+          <div className="hk-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e3ebfb] pb-3 dark:border-[#23335a]">
               <div>
-                <h2 className="font-heading text-heading-2xs font-semibold text-txt-black-900">
-                  {locale === "bm"
-                    ? "Perisai Pematuhan Pra-Gaji PKS"
-                    : "SME Pre-Payday Compliance Shield"}
+                <h2 className="font-heading text-base font-bold">
+                  {locale === "bm" ? "Semakan Pra-Gaji PKS" : "SME Payroll Shield"}
                 </h2>
-                <p className="text-body-xs text-txt-black-500">
+                <p className="text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
                   {locale === "bm"
-                    ? "Sahkan jadual KWSP (termasuk 2% pekerja asing), PERKESO, SIP, dan Lindung 24 Jam sebelum membayar gaji."
-                    : "Validate RM1,700 basic floor, EPF Third Schedule + mandatory 2% foreign-worker EPF, SOCSO, EIS, and Lindung 24 Jam before payday."}
+                    ? "Semak gaji pokok RM1,700, KWSP, PERKESO & Lindung 24 Jam sebelum gaji."
+                    : "Validate RM1,700 floor, EPF, SOCSO, EIS & Lindung 24 Jam before payday."}
                 </p>
               </div>
               <Button variant="primary-outline" size="small" onClick={addSmeEmployee}>
@@ -804,18 +795,16 @@ function WorkspaceInner() {
         {/* TRACK 3: FULL-TIME & CONTRACT WORKERS */}
         <TabsContent value="worker" className="mt-5 space-y-5">
           {employees[0] && workerLeadAudit && (
-            <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-otl-gray-200 pb-3">
+            <div className="hk-card p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ebfb] pb-3 dark:border-[#23335a]">
                 <div>
-                  <h2 className="font-heading text-heading-2xs font-semibold text-txt-black-900">
-                    {locale === "bm"
-                      ? "Semakan Slip Gaji & Caruman Pintar"
-                      : "Smart Payroll & Payslip Check"}
+                  <h2 className="font-heading text-base font-bold">
+                    {locale === "bm" ? "Semakan Slip Gaji" : "Payslip Check"}
                   </h2>
-                  <p className="text-body-xs text-txt-black-500">
+                  <p className="text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
                     {locale === "bm"
-                      ? "Bandingkan butiran slip gaji anda dengan formula Akta Kerja 1955, KWSP & PERKESO 2026."
-                      : "Compare your payslip against exact 2026 Employment Act 1955, EPF, PERKESO & Lindung 24 Jam math."}
+                      ? "Bandingkan gaji dengan formula Akta Kerja, KWSP & PERKESO 2026."
+                      : "Compare your payslip against 2026 statutory rates."}
                   </p>
                 </div>
                 <Tag

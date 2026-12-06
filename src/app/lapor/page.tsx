@@ -133,34 +133,39 @@ export default function LaporPage() {
 
   if (!pack) {
     return (
-      <div className="mx-auto max-w-2xl px-5 py-10">
-        <h1 className="text-heading-xs font-semibold">{tx.title}</h1>
-        <p className="mt-3 text-body-md text-txt-black-700">{tx.empty}</p>
-        <Link href="/tanya" className="mt-6 inline-block font-semibold text-txt-primary underline">
-          {tx.start}
-        </Link>
+      <div className="mx-auto max-w-xl px-4 py-12">
+        <div className="hk-card p-6 text-center">
+          <h1 className="font-heading text-xl font-bold">{tx.title}</h1>
+          <p className="mt-2 text-sm text-[#4f5f85] dark:text-[#a6b6dc]">{tx.empty}</p>
+          <Link
+            href="/"
+            className="mt-5 inline-flex min-h-11 items-center rounded-full bg-[#1f4fd8] px-6 text-sm font-semibold text-white transition hover:bg-[#143aa8]"
+          >
+            {tx.start}
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 px-5 py-8">
-      <header className="space-y-2">
-        <p className="text-body-sm font-semibold text-txt-primary">{pack.agencyMs}</p>
-        <h1 className="text-heading-xs font-semibold">{tx.title}</h1>
-        <p className="text-body-md text-txt-black-700">{tx.sub}</p>
-        <p className="rounded-lg bg-bg-washed px-3 py-2 text-body-sm text-txt-black-700">{tx.demo}</p>
+    <div className="mx-auto max-w-2xl space-y-5 px-4 py-8">
+      <header className="space-y-1.5">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#1f4fd8] dark:text-[#93b4ff]">{pack.agencyMs}</p>
+        <h1 className="font-heading text-2xl font-bold tracking-tight">{tx.title}</h1>
+        <p className="text-sm text-[#4f5f85] dark:text-[#a6b6dc]">{tx.sub}</p>
+        <p className="hk-soft px-3.5 py-2 text-xs text-[#4f5f85] dark:text-[#a6b6dc]">{tx.demo}</p>
       </header>
 
       {reference && (
-        <section role="status" className="rounded-xl border border-otl-success-200 bg-bg-success-50 p-5 text-center">
+        <section role="status" className="rounded-2xl border border-otl-success-200 bg-bg-success-50 p-5 text-center">
           <p className="text-body-lg font-semibold">{tx.done}</p>
           <p className="mt-2 font-mono text-body-lg font-semibold">{reference}</p>
           <p className="mt-2 text-body-sm text-txt-black-700">{tx.doneNote}</p>
         </section>
       )}
 
-      <section className="divide-y divide-otl-gray-200 rounded-xl border border-otl-gray-200 bg-bg-white px-4">
+      <section className="hk-card divide-y divide-[#e3ebfb] px-5 dark:divide-[#23335a]">
         <div className="py-3">
           <p className="text-body-sm font-semibold">Perkara</p>
           <p className="mt-1 text-body-md">{pack.perkara}</p>

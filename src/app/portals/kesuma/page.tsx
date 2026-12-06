@@ -41,18 +41,14 @@ export default function KesumaMirrorPage() {
       portalTitle="Working for Workers (WFW) & Act 872 Gig Tribunal Mirror"
       mirroredUrl="https://workforworkers.com.my"
     >
-      <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
+      <div className="hk-card p-5">
         <Tabs variant="line" size="medium" defaultValue={defaultTab}>
-          <TabsList>
-            <TabsTrigger value="tribunal">
-              {locale === "bm"
-                ? "Tribunal Pekerja Gig (Akta 872)"
-                : "Gig Workers Tribunal e-Filing (Act 872)"}
+          <TabsList className="flex flex-wrap gap-1">
+            <TabsTrigger value="tribunal" className="whitespace-nowrap">
+              {locale === "bm" ? "Tribunal Gig (Akta 872)" : "Gig Tribunal (Act 872)"}
             </TabsTrigger>
-            <TabsTrigger value="wfw">
-              {locale === "bm"
-                ? "JTKSM Working for Workers (WFW)"
-                : "JTKSM Working for Workers (WFW)"}
+            <TabsTrigger value="wfw" className="whitespace-nowrap">
+              {locale === "bm" ? "JTKSM (WFW)" : "JTKSM (WFW)"}
             </TabsTrigger>
           </TabsList>
 

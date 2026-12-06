@@ -42,18 +42,14 @@ export default function PerkesoMirrorPage() {
       portalTitle="ASSIST & Lindung Portal Mirror"
       mirroredUrl="https://assist.perkeso.gov.my"
     >
-      <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
+      <div className="hk-card p-5">
         <Tabs variant="line" size="medium" defaultValue="borang8a">
-          <TabsList>
-            <TabsTrigger value="borang8a">
-              {locale === "bm"
-                ? "Borang 8A & Lindung 24 Jam (Majikan PKS)"
-                : "Borang 8A & Lindung 24 Jam (SME Payroll)"}
+          <TabsList className="flex flex-wrap gap-1">
+            <TabsTrigger value="borang8a" className="whitespace-nowrap">
+              {locale === "bm" ? "Borang 8A (PKS)" : "Borang 8A (SME)"}
             </TabsTrigger>
-            <TabsTrigger value="sksps">
-              {locale === "bm"
-                ? "Lindung Kendiri SKSPS 1.25% (Freelancer & Gig)"
-                : "Lindung Kendiri SKSPS 1.25% (Freelancer & Gig)"}
+            <TabsTrigger value="sksps" className="whitespace-nowrap">
+              {locale === "bm" ? "Lindung Kendiri (1.25%)" : "SKSPS 1.25% (Gig)"}
             </TabsTrigger>
           </TabsList>
 
@@ -66,8 +62,8 @@ export default function PerkesoMirrorPage() {
                 <p className="text-body-xs text-txt-black-500">
                   {digitalIdProfile.ssmNo ? `SSM: ${digitalIdProfile.ssmNo} · ` : ""}
                   {locale === "bm"
-                    ? "Jadual Caruman Bulanan PERKESO, SIP & SKBBK (Lindung 24 Jam)"
-                    : "Monthly SOCSO, EIS & SKBBK (Lindung 24 Jam) Schedule"}
+                    ? "Caruman PERKESO, SIP & Lindung 24 Jam"
+                    : "Monthly SOCSO, EIS & Lindung 24 Jam"}
                 </p>
               </div>
               <Tag variant="primary" size="small">
@@ -76,8 +72,8 @@ export default function PerkesoMirrorPage() {
               </Tag>
             </div>
 
-            <div className="overflow-x-auto">
-              <Table>
+            <div className="hk-scroll overflow-x-auto">
+              <Table className="min-w-[540px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>{locale === "bm" ? "Nama" : "Name"}</TableHead>

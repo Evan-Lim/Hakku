@@ -6,21 +6,21 @@
 .hkd button{font-family:inherit;cursor:pointer}
 .hkd button:focus-visible,.hkd input:focus-visible,.hkd [contenteditable]:focus-visible{outline:3px solid #9fc0ff;outline-offset:2px}
 .hkd{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
-.hkd .top{display:flex;align-items:center;gap:12px;padding:10px 16px;color:#fff}
-.hkd .brand{font-weight:800;font-size:20px;display:flex;align-items:center;gap:10px;margin-right:auto}
+.hkd .top{display:flex;align-items:center;gap:8px;padding:10px 14px;color:#fff}
+.hkd .brand{font-weight:800;font-size:20px;display:flex;align-items:center;gap:10px;margin-right:auto;white-space:nowrap}
 .hkd .brand i{width:30px;height:30px;border-radius:9px;background:#fff;display:inline-grid;place-items:center;color:var(--blue);font-style:normal;font-size:15px}
-.hkd .brand small{font-weight:500;font-size:13px;color:#cfdcff}
-.hkd .tbtn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:999px;border:1.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.08);color:#fff;font-weight:700;font-size:14px}
+.hkd .brand small{font-weight:500;font-size:13px;color:#cfdcff;white-space:nowrap}
+.hkd .tbtn{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 13px;border-radius:999px;border:1.5px solid rgba(255,255,255,.45);background:rgba(255,255,255,.08);color:#fff;font-weight:700;font-size:14px;white-space:nowrap}
 .hkd .tbtn[aria-pressed=true]{background:#fff;color:var(--blue);border-color:#fff}
 .hkd .lang{display:flex;background:rgba(255,255,255,.16);border-radius:999px;padding:4px}
 .hkd .lang button{font-weight:700;font-size:14px;min-height:34px;min-width:50px;border:0;border-radius:999px;background:transparent;color:#fff}
 .hkd .lang button[aria-pressed=true]{background:#fff;color:var(--blue)}
 .hkd .main{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;padding:0 14px 14px;min-height:0}
-.hkd .side{width:236px;background:linear-gradient(#fff,#f6f9ff);box-shadow:0 20px 40px -28px rgba(5,20,70,.6);border-radius:22px;padding:18px 14px;display:flex;flex-direction:column;gap:6px;overflow:auto;transition:width .35s,padding .35s,opacity .3s}
-.hkd.noside .side{width:0;padding:18px 0;opacity:0;pointer-events:none}
+.hkd .side{width:222px;background:linear-gradient(#fff,#f6f9ff);box-shadow:0 20px 40px -28px rgba(5,20,70,.6);border-radius:22px;padding:16px 12px;display:flex;flex-direction:column;gap:5px;overflow:auto;transition:width .35s,padding .35s,opacity .3s}
+.hkd.noside .side{width:0;padding:16px 0;opacity:0;pointer-events:none}
 .hkd .side h2{font-size:17px;margin:0 6px 2px;letter-spacing:-.01em}
-.hkd .side .hint{font-size:13px;color:var(--mute);margin:0 6px 8px}
-.hkd .step{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 10px;border:0;border-radius:14px;background:transparent;color:var(--ink);font-weight:600;font-size:15px;text-align:left;white-space:nowrap}
+.hkd .side .hint{font-size:13px;color:var(--mute);margin:0 6px 6px}
+.hkd .step{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:7px 9px;border:0;border-radius:14px;background:transparent;color:var(--ink);font-weight:600;font-size:14.5px;text-align:left;white-space:nowrap}
 .hkd .step:hover{background:var(--soft)}
 .hkd .step .dot{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--sky);color:var(--blue);font-size:14px;font-weight:800;transition:background .3s,color .3s}
 .hkd .step.done .dot{background:var(--blue);color:#fff}
@@ -59,12 +59,12 @@
 .hkd .toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:14px;font-size:14px;max-width:min(92vw,520px);z-index:30;opacity:0;pointer-events:none;transition:opacity .3s}
 .hkd .toast.show{opacity:1}
 .hkd .rep{width:0;background:#fff;border-radius:22px;overflow:hidden;contain:paint;visibility:hidden;display:flex;flex-direction:column;transition:width .45s cubic-bezier(.3,1,.4,1),visibility 0s linear .45s}
-.hkd.rep-on .rep{width:min(420px,34vw);visibility:visible;transition:width .45s cubic-bezier(.3,1,.4,1),visibility 0s}
-.hkd .rhead{display:flex;align-items:center;gap:6px;padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.hkd.rep-on .rep{width:min(396px,32vw);visibility:visible;transition:width .45s cubic-bezier(.3,1,.4,1),visibility 0s}
+.hkd .rhead{display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
 .hkd .rhead h2{font-size:17px;margin:0;margin-right:auto}
 .hkd .badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--sky);color:var(--blue)}
 .hkd .badge.ok{background:var(--blue);color:#fff}
-.hkd .x{width:36px;height:36px;border-radius:10px;border:0;background:var(--soft);color:var(--ink);font-size:18px}
+.hkd .x{flex:none;width:36px;height:36px;border-radius:10px;border:0;background:var(--soft);color:var(--ink);font-size:18px}
 .hkd .rbody{flex:1;overflow:auto;padding:18px;background:var(--soft);min-width:300px}
 .hkd .paper{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px;font-size:14px;line-height:1.6;box-shadow:0 10px 24px -18px rgba(5,20,70,.5)}
 .hkd .paper h3{font-size:15px;text-align:center;margin:0 0 12px;letter-spacing:.01em}
@@ -101,8 +101,8 @@
 .hkd .dlg .c{border:1.5px solid var(--line);background:#fff;color:var(--ink)}
 .hkd .dlg .ok{border:0;background:var(--blue);color:#fff}
 .hkd .dlg .ok:disabled{opacity:.4}
-.hkd .tabs{display:flex;background:var(--soft);border-radius:12px;padding:4px;margin-right:auto}
-.hkd .tabs button{min-height:36px;padding:0 14px;border:0;border-radius:9px;background:transparent;color:var(--mute);font-weight:700;font-size:14px;display:flex;align-items:center;gap:6px}
+.hkd .tabs{flex:none;display:flex;background:var(--soft);border-radius:12px;padding:4px;margin-right:auto;white-space:nowrap}
+.hkd .tabs button{flex:none;min-height:36px;padding:0 11px;border:0;border-radius:9px;background:transparent;color:var(--mute);font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:6px;white-space:nowrap}
 .hkd .tabs button[aria-selected=true]{background:#fff;color:var(--blue);box-shadow:0 2px 8px -4px rgba(5,20,70,.4)}
 .hkd .tabs b{min-width:20px;height:20px;border-radius:10px;background:var(--blue);color:#fff;font-size:12px;display:inline-grid;place-items:center;padding:0 5px}
 .hkd .pane{flex:1;display:flex;flex-direction:column;min-height:0}
@@ -227,7 +227,8 @@
 @media(prefers-reduced-motion:reduce){.hkd .ib{animation:none}
 .hkd .intro{transition:none}}
 .hkd{background:radial-gradient(900px 520px at 8% -10%,#dfe9ff 0,transparent 60%),radial-gradient(800px 600px at 108% 110%,#d6e3ff 0,transparent 60%),#f6f9ff}
-.hkd .blob{position:fixed;z-index:0;border-radius:50%;filter:blur(60px);opacity:.55;pointer-events:none;animation:hkd-drift 22s ease-in-out infinite alternate}
+.hkd .blobs{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+.hkd .blob{position:absolute;z-index:0;border-radius:50%;filter:blur(60px);opacity:.55;pointer-events:none;animation:hkd-drift 22s ease-in-out infinite alternate}
 .hkd .blob.a{width:420px;height:420px;background:#bcd0ff;left:-120px;top:30%}
 .hkd .blob.b{width:360px;height:360px;background:#cfe0ff;right:-100px;top:-80px;animation-duration:28s}
 .hkd{position:relative;z-index:1}
@@ -368,27 +369,38 @@
 .hkd .wl{transform:none}
 .hkd #mo{opacity:0!important}
 .hkd #smile{opacity:1!important}}
+@media(max-width:1160px){.hkd .brand small{display:none}}
 @media(max-width:900px){.hkd .main{grid-template-columns:minmax(0,1fr);position:relative}
 .hkd .side{position:absolute;z-index:20;left:14px;top:0;bottom:14px;box-shadow:0 24px 48px -12px rgba(5,20,70,.6)}
 .hkd .rep{position:fixed;z-index:25;right:0;top:0;bottom:0;border-radius:22px 0 0 22px}
-.hkd.rep-on .rep{width:min(440px,100vw)}
-.hkd .brand small{display:none}}
-@media(max-width:600px){.hkd .top{flex-wrap:wrap;padding:8px 12px}
+.hkd.rep-on .rep{width:min(440px,100vw)}}
+@media(max-width:600px){.hkd{width:100vw;max-width:100vw;overflow-x:clip!important}
+.hkd .main,.hkd .stage,.hkd .scene{max-width:100%!important;overflow-x:clip!important}
+.hkd .top{flex-wrap:nowrap;gap:5px;padding:8px 10px}
+.hkd .brand{flex:none;font-size:16px;gap:6px}
+.hkd .brand .hkd-logo{width:28px;height:28px}
+.hkd .hkd-how{display:none}
+.hkd .tbtn{flex:none;width:34px;min-height:34px;height:34px;padding:0;justify-content:center}
+.hkd .hkd-rate{flex:none;height:34px;min-height:34px;line-height:32px;padding:0 4px;font-size:12px}
+.hkd .lang{flex:none;padding:2px}
+.hkd .lang button{min-width:29px;min-height:28px;padding:0 4px;font-size:11.5px}
+.hkd .hkd-theme{width:34px;min-width:34px;padding:0}
 .hkd .tbtn span{display:none}
 .hkd .mic{width:64px;height:64px}
 .hkd .box{min-height:56px}
 .hkd .send{padding:0 12px}
 .hkd .cap{font-size:15px}
-.hkd .chips{flex-wrap:nowrap;overflow-x:auto}
-.hkd .chip{flex:none}}
+.hkd .chips{flex-wrap:wrap;overflow-x:visible;max-width:100%}
+.hkd .chip{max-width:100%}
+.hkd .hkd-links{flex-wrap:wrap}}
 .hkd{position:fixed;inset:0;overflow:hidden;height:100%;display:grid;grid-template-rows:auto minmax(0,1fr)}
 
 /* ---- added for the Next.js desk: contract check, send box, cases ---- */
 .hkd{font:16px/1.55 "Plus Jakarta Sans",system-ui,sans-serif;color:var(--ink)}
-.hkd .hkd-mode{font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;background:#e6eeff;color:var(--mute)}
+.hkd .hkd-mode{font-size:12px;font-weight:800;padding:4px 10px;border-radius:999px;background:#e6eeff;color:var(--mute);white-space:nowrap}
 .hkd .hkd-mode.on{background:linear-gradient(135deg,#3e6bf0,#1f4fd8);color:#fff}
 .hkd .step{cursor:default}
-.hkd .hkd-sl{border:0;background:var(--soft);color:var(--blue);font:700 13px "Plus Jakarta Sans",sans-serif;border-radius:10px;min-height:40px;padding:0 6px;margin-right:6px}
+.hkd .hkd-sl{border:0;background:var(--soft);color:var(--blue);font:700 13px/36px "Plus Jakarta Sans",sans-serif;border-radius:10px;height:36px;min-height:36px;padding:0 8px;margin-right:6px;vertical-align:middle}
 .hkd .send:disabled{opacity:.5}
 .hkd .hkd-foot{margin:0;font-size:12px;color:var(--mute);text-align:center}
 .hkd .hkd-verdict{display:flex;flex-direction:column;gap:2px;border:1.5px solid;border-radius:14px;padding:12px 14px;margin-bottom:12px}
@@ -452,7 +464,7 @@
 @media(max-width:600px){.hkd .heard.rec{max-width:calc(100% - 28px);bottom:60px}.hkd .hkd-sl{max-width:72px}}
 
 /* voice controls: speed, hear again, play my recording */
-.hkd .hkd-rate{min-height:40px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--blue);font:800 14px "Plus Jakarta Sans",sans-serif;padding:0 8px;box-shadow:0 4px 12px -8px rgba(5,20,70,.4)}
+.hkd .hkd-rate{height:40px;min-height:40px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--blue);font:800 14px/38px "Plus Jakarta Sans",sans-serif;padding:0 10px;box-shadow:0 4px 12px -8px rgba(5,20,70,.4);vertical-align:middle}
 .hkd .say{cursor:default}
 .hkd .say .saytxt{cursor:pointer}
 .hkd .sayact{display:flex;gap:8px;align-items:center;margin-top:6px}
@@ -491,7 +503,7 @@
 .hkd .hkd-fact-grid input,.hkd .hkd-fact-grid select{width:100%;min-height:42px;padding:6px 8px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font:inherit}
 .hkd .hkd-fact-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 @media(max-width:600px){
-  .hkd .stage{overflow:auto;gap:8px}
+  .hkd .stage{overflow-x:clip;overflow-y:auto;gap:8px}
   .hkd .hkd-start .scene{flex:0 0 clamp(210px,44dvh,340px)}
   .hkd .hkd-start-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}
   .hkd .hkd-start-actions .chip{white-space:normal;text-align:center}
@@ -673,21 +685,17 @@
 .hkd .hkd-total span{font-weight:700;font-size:14px}
 .hkd .hkd-total b{font-size:22px;font-weight:800;color:var(--ink)}
 
-/* ---- high-ROI additions: discovery links, per-card clause actions, print/PDF, dark mode ---- */
-.hkd .hkd-tools{margin-top:8px;padding-top:10px;border-top:1px solid var(--line);display:grid;gap:4px}
-.hkd .hkd-tools-h{font-size:11.5px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;color:var(--mute);margin:0 6px 2px}
-.hkd .hkd-toollink{display:block;padding:6px 8px;border-radius:10px;font-size:13px;font-weight:600;color:var(--blue);text-decoration:none;transition:background .15s}
-.hkd .hkd-toollink:hover{background:var(--soft)}
-.hkd .hkd-links{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 12px;font-size:12px;margin-top:-6px}
-.hkd .hkd-links a{color:var(--blue);font-weight:600;text-decoration:none;border-bottom:1px dashed rgba(31,79,216,.35)}
-.hkd .hkd-links a:hover{border-bottom-style:solid}
+/* ---- quiet links, per-card clause actions, print/PDF, dark mode ---- */
+.hkd .hkd-links{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 8px;font-size:11.5px;color:var(--mute);margin-top:-2px}
+.hkd .hkd-links a{color:var(--blue);font-weight:600;text-decoration:none;white-space:nowrap}
+.hkd .hkd-links a:hover{text-decoration:underline}
 
 .hkd .hkd-card-act{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .hkd .hkd-mini{border:1px solid var(--line);background:var(--soft);color:var(--blue);font:700 12px "Plus Jakarta Sans",sans-serif;border-radius:999px;padding:4px 10px;min-height:28px;cursor:pointer;transition:background .15s,border-color .15s}
 .hkd .hkd-mini:hover:not(:disabled){background:var(--sky);border-color:var(--blue)}
 .hkd .hkd-mini:disabled{opacity:.45;cursor:not-allowed}
 
-.hkd .hkd-print-btn{margin-left:auto;margin-right:6px;min-height:34px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--blue);font:700 12.5px "Plus Jakarta Sans",sans-serif;white-space:nowrap}
+.hkd .hkd-print-btn{flex:none;width:36px;height:36px;min-height:36px;padding:0;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--blue);display:inline-grid;place-items:center}
 .hkd .hkd-print-btn:hover{background:var(--sky);border-color:var(--blue)}
 .hkd .hkd-theme{padding:0 11px;min-width:40px;justify-content:center}
 .hkd .hkd-print-body{display:none;white-space:pre-wrap;font:13.5px/1.6 "Plus Jakarta Sans",sans-serif;color:#111}

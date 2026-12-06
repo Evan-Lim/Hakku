@@ -4,7 +4,6 @@ import React from "react";
 import Link from "next/link";
 import { Button } from "@govtechmy/myds-react/button";
 import { Tag } from "@govtechmy/myds-react/tag";
-import { Callout, CalloutAction, CalloutContent, CalloutTitle } from "@govtechmy/myds-react/callout";
 import {
   Table,
   TableBody,
@@ -20,158 +19,144 @@ export default function VisionPage() {
   const { locale, setMyDigitalIdDialogOpen } = useHakku();
 
   return (
-    <div className="mx-auto max-w-screen-xl space-y-8 px-4 py-8 md:px-6">
-      <div className="space-y-3 border-b border-otl-gray-200 pb-6">
-        <Tag variant="primary" size="medium" mode="pill">
-          {locale === "bm"
-            ? "Pelan Penganjur & Pelabur · Hakku Production Roadmap"
-            : "Organiser & Investor Architecture · Hakku Production Vision"}
+    <div className="mx-auto max-w-screen-xl space-y-6 px-4 py-8 md:px-6">
+      <div className="space-y-2">
+        <Tag variant="primary" size="small" mode="pill">
+          {locale === "bm" ? "Hala Tuju Pengeluaran" : "Production Roadmap"}
         </Tag>
-        <h1 className="font-heading text-heading-sm font-semibold text-txt-black-900 md:text-heading-md">
+        <h1 className="font-heading text-2xl font-bold tracking-tight md:text-3xl">
           {locale === "bm"
-            ? "Daripada Simulasi Prototip ke Pautan Langsung MyDigital ID & Portal Kerajaan"
-            : "From Prototype Mirror to Live MyDigital ID & Official Government Rails"}
+            ? "Pautan Terus MyDigital ID & Portal Kerajaan"
+            : "From Prototype to Direct Gov Sync"}
         </h1>
-        <p className="max-w-3xl text-body-md text-txt-black-700">
+        <p className="max-w-2xl text-sm text-[#4f5f85] dark:text-[#a6b6dc]">
           {locale === "bm"
-            ? "Hari ini, Hakku membuktikan pengalaman penuh tanpa ralat melalui cermin portal rasmi. Dalam fasa pengeluaran, Hakku bertindak sebagai lapisan pematuhan pintar antara rakyat, perniagaan, MyDigital ID, dan sistem rasmi kerajaan Malaysia."
-            : "Today, Hakku proves the exact zero-retyping citizen & SME experience via interactive portal mirrors. In production, Hakku integrates MyDigital ID OIDC and MyGDX to connect directly with official Malaysian government apps and portals."}
+            ? "Menghubungkan rakyat dan PKS terus ke sistem kerajaan melalui AI berdaulat di Malaysia."
+            : "Zero-retyping compliance connecting citizens and SMEs to official portals with onshore Malaysian AI."}
         </p>
       </div>
 
-      {/* Three-Layer Architecture */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-        <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
-          <div className="flex items-center gap-2 text-txt-primary">
-            <Lock className="h-5 w-5" />
-            <h2 className="font-heading text-heading-2xs font-semibold">
-              1. MyDigital ID Identity Layer
-            </h2>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="hk-card p-5">
+          <div className="flex items-center gap-2 text-[#1f4fd8] dark:text-[#93b4ff]">
+            <Lock className="h-4.5 w-4.5" />
+            <h2 className="font-heading text-base font-bold">1. MyDigital ID</h2>
           </div>
-          <p className="mt-3 text-body-sm text-txt-black-700">
-            Standard <strong>OAuth 2.0 / OpenID Connect (PKCE)</strong> handshake via MyDigital ID SSO. Zero passwords stored; instant JPN-verified NRIC, Name, LHDN TIN, and SSM ownership binding.
+          <p className="mt-2 text-sm text-[#4f5f85] dark:text-[#a6b6dc]">
+            {locale === "bm"
+              ? "Log masuk SSO OIDC tanpa menyimpan kata laluan pengguna."
+              : "Consent-based OIDC sign-in with zero password storage."}
           </p>
         </div>
 
-        <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
+        <div className="hk-card p-5">
           <div className="flex items-center gap-2 text-txt-success">
-            <Cpu className="h-5 w-5" />
-            <h2 className="font-heading text-heading-2xs font-semibold">
-              2. YTL ILMU Sovereign AI + Math Core
-            </h2>
+            <Cpu className="h-4.5 w-4.5" />
+            <h2 className="font-heading text-base font-bold">2. YTL ILMU + Rule Core</h2>
           </div>
-          <p className="mt-3 text-body-sm text-txt-black-700">
-            <code>ilmu-vision-v1.3</code>, <code>ilmu-asr-v4.2</code>, <code>bge-m3</code>,{" "}
-            <code>ilmu-v3.1</code> & <code>ilmu-tts-v2.1</code> run 100% onshore in Malaysia, paired with deterministic TypeScript engines so Ringgit figures never hallucinate.
+          <p className="mt-2 text-sm text-[#4f5f85] dark:text-[#a6b6dc]">
+            {locale === "bm"
+              ? "AI membaca dokumen di Malaysia; enjin menentukan kiraan tepat."
+              : "Onshore AI reads docs & speech; rule engines calculate every Ringgit."}
           </p>
         </div>
 
-        <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
-          <div className="flex items-center gap-2 text-txt-primary">
-            <Layers className="h-5 w-5" />
-            <h2 className="font-heading text-heading-2xs font-semibold">
-              3. MyGDX & Official Agency Sync
-            </h2>
+        <div className="hk-card p-5">
+          <div className="flex items-center gap-2 text-[#1f4fd8] dark:text-[#93b4ff]">
+            <Layers className="h-4.5 w-4.5" />
+            <h2 className="font-heading text-base font-bold">3. MyGDX Sync</h2>
           </div>
-          <p className="mt-3 text-body-sm text-txt-black-700">
-            User-consented 2-way exchange across <strong>PERKESO ASSIST</strong>,{" "}
-            <strong>KWSP i-Akaun / i-Saraan</strong>, <strong>JTKSM WFW</strong>,{" "}
-            <strong>Gig Workers Tribunal</strong>, and <strong>MyTax e-Duti Setem</strong>.
+          <p className="mt-2 text-sm text-[#4f5f85] dark:text-[#a6b6dc]">
+            {locale === "bm"
+              ? "Prapengisian borang PERKESO, KWSP, JTKSM dan MyTax."
+              : "Consented pre-fill across PERKESO, KWSP, JTKSM, and MyTax."}
           </p>
         </div>
       </div>
 
-      {/* Prototype vs Production Comparison Table */}
-      <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
-        <h2 className="font-heading text-heading-2xs font-semibold text-txt-black-900">
-          Prototype Today vs. Production Roadmap
+      <div className="hk-card p-5">
+        <h2 className="font-heading text-base font-bold">
+          {locale === "bm" ? "Prototip vs Pengeluaran" : "Prototype vs. Production"}
         </h2>
-        <div className="mt-4 overflow-x-auto">
-          <Table>
+        <div className="hk-scroll mt-3 overflow-x-auto">
+          <Table className="min-w-[540px]">
             <TableHeader>
               <TableRow>
-                <TableHead>Capability Layer</TableHead>
-                <TableHead>Hackathon Prototype (Today)</TableHead>
-                <TableHead>Production Rollout (Post-Sandbox Onboarding)</TableHead>
+                <TableHead>{locale === "bm" ? "Lapisan" : "Layer"}</TableHead>
+                <TableHead>{locale === "bm" ? "Hari Ini" : "Today (Hackathon)"}</TableHead>
+                <TableHead>{locale === "bm" ? "Pengeluaran" : "Production"}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               <TableRow>
-                <TableCell className="font-medium">Identity & Auth</TableCell>
-                <TableCell>Interactive MyDigital ID OIDC Simulator Modal</TableCell>
-                <TableCell>Live MyDigital ID SSO Developer Portal (OIDC + PKCE)</TableCell>
+                <TableCell className="font-semibold">Identity</TableCell>
+                <TableCell>MyDigital ID Modal</TableCell>
+                <TableCell>Live OIDC / PKCE SSO</TableCell>
               </TableRow>
               <TableRow>
-                <TableCell className="font-medium">AI Processing</TableCell>
-                <TableCell>Toggleable YTL ILMU Live API / Sovereign Demo Fallback</TableCell>
-                <TableCell>Dedicated YTL AI Cloud Onshore Tenant (PDPA Compliant)</TableCell>
+                <TableCell className="font-semibold">AI Stack</TableCell>
+                <TableCell>ILMU Live / Local Demo Fallback</TableCell>
+                <TableCell>Dedicated Onshore YTL Cloud</TableCell>
               </TableRow>
               <TableRow>
-                <TableCell className="font-medium">Statutory Math</TableCell>
-                <TableCell>Full 2026 Deterministic Engines (EA 1955, EPF, PERKESO, Act 872, Stamp Act)</TableCell>
-                <TableCell>Continuous Gazetted Table Updates + Bulk SME Payroll Rules</TableCell>
+                <TableCell className="font-semibold">Statutory Math</TableCell>
+                <TableCell>2026 EA 1955, Act 872 & Stamp Engines</TableCell>
+                <TableCell>Live Gazetted Table Updates</TableCell>
               </TableRow>
               <TableRow>
-                <TableCell className="font-medium">Government Portals</TableCell>
-                <TableCell>4 MYDS-Compliant Interactive Portal Mirrors with 1-Click Pre-Fill</TableCell>
-                <TableCell>Direct Deep-Links & MyGDX Agency API Submissions</TableCell>
+                <TableCell className="font-semibold">Portals</TableCell>
+                <TableCell>4 Pre-Filled Portal Mirrors</TableCell>
+                <TableCell>Direct MyGDX API Submissions</TableCell>
               </TableRow>
             </TableBody>
           </Table>
         </div>
       </div>
 
-      {/* Investor Business Model */}
-      <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-        <div className="rounded-lg border border-otl-gray-200 bg-bg-washed p-5">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="hk-card p-5">
           <div className="flex items-center justify-between">
-            <span className="font-heading text-body-md font-semibold">Workers & Gig Riders</span>
+            <span className="font-heading text-sm font-bold">Workers & Gig</span>
             <Tag variant="success" size="small">Free Core</Tag>
           </div>
-          <p className="mt-2 text-body-sm text-txt-black-700">
-            Free payslip & Act 872 compliance checks + BM/Manglish voice guidance. Optional RM5–RM9/mo Evidence Vault & Priority Dossier export.
+          <p className="mt-2 text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
+            Free contract, payslip & Act 872 checks in any Malaysian language.
           </p>
         </div>
 
-        <div className="rounded-lg border border-otl-gray-200 bg-bg-washed p-5">
+        <div className="hk-card p-5">
           <div className="flex items-center justify-between">
-            <span className="font-heading text-body-md font-semibold">Freelance Business Owners</span>
-            <Tag variant="primary" size="small">RM19–RM39 / mo</Tag>
+            <span className="font-heading text-sm font-bold">Freelancers</span>
+            <Tag variant="primary" size="small">RM19–39/mo</Tag>
           </div>
-          <p className="mt-2 text-body-sm text-txt-black-700">
-            Act 872 SOW & invoice 7-day tracker, PERKESO Lindung Kendiri + KWSP i-Saraan optimizer, and MyTax e-Duti Setem automation.
+          <p className="mt-2 text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
+            Invoice 7-day trackers, SKSPS, i-Saraan Plus, and lease stamping.
           </p>
         </div>
 
-        <div className="rounded-lg border border-otl-gray-200 bg-bg-washed p-5">
+        <div className="hk-card p-5">
           <div className="flex items-center justify-between">
-            <span className="font-heading text-body-md font-semibold">SME Employers (B2B SaaS)</span>
-            <Tag variant="warning" size="small">RM79–RM299 / mo</Tag>
+            <span className="font-heading text-sm font-bold">SME Payroll</span>
+            <Tag variant="warning" size="small">RM79–299/mo</Tag>
           </div>
-          <p className="mt-2 text-body-sm text-txt-black-700">
-            Pre-payday compliance shield across local & foreign staff, Borang A / 8A preparation, and contract/lease PKPS monitoring.
+          <p className="mt-2 text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
+            Pre-payday checks for local/foreign EPF, PERKESO, and e-Duti Setem.
           </p>
         </div>
       </div>
 
-      <Callout variant="info">
-        <CalloutTitle>Malaysian Market Reach</CalloutTitle>
-        <CalloutContent>
-          Addresses 1.64M Act 872 gig &amp; freelance workers, 1.1M+ Malaysian MSMEs, and Malaysia&apos;s salaried workforce on one sovereign MYDS platform.
-        </CalloutContent>
-        <CalloutAction className="flex-wrap gap-2">
-          <Button variant="primary-outline" size="small" onClick={() => setMyDigitalIdDialogOpen(true)}>
-            <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
-            Test MyDigital ID Modal
-          </Button>
-          <Button asChild variant="primary-fill" size="small">
-            <Link href="/portals">
-              Try Portal Mirrors
-              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-            </Link>
-          </Button>
-        </CalloutAction>
-      </Callout>
+      <div className="flex flex-wrap gap-3">
+        <Button variant="primary-outline" size="small" className="rounded-full" onClick={() => setMyDigitalIdDialogOpen(true)}>
+          <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+          MyDigital ID Modal
+        </Button>
+        <Button asChild variant="primary-fill" size="small" className="rounded-full">
+          <Link href="/portals">
+            {locale === "bm" ? "Lihat Simulasi Portal" : "Try Portal Mirrors"}
+            <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+          </Link>
+        </Button>
+      </div>
     </div>
   );
 }

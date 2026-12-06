@@ -546,17 +546,17 @@ export default function TanyaPage() {
   const langMismatch = res && ((res.language === "ms" && lc === "en") || (res.language === "en" && lc === "bm"));
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 px-5 py-8">
+    <div className="mx-auto max-w-2xl space-y-5 px-4 py-8">
       {!res && (
         <section className="space-y-4">
-          <h1 className="hk-in font-body text-[32px] font-bold leading-tight tracking-tight">{tx.title}</h1>
-          <p className="text-body-md text-txt-black-700">{tx.sub}</p>
+          <h1 className="hk-in font-heading text-3xl font-bold leading-tight tracking-tight">{tx.title}</h1>
+          <p className="text-sm text-[#4f5f85] dark:text-[#a6b6dc]">{tx.sub}</p>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               start(draft);
             }}
-            className="rounded-xl border border-otl-gray-200 bg-bg-white p-3 shadow-card"
+            className="hk-card p-3"
           >
             <label htmlFor="tanya-input" className="sr-only">
               {tx.title}
@@ -567,7 +567,7 @@ export default function TanyaPage() {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder={tx.placeholder}
-              className="w-full resize-none border-0 bg-transparent p-2 text-body-lg outline-none"
+              className="w-full resize-none border-0 bg-transparent p-2 text-base outline-none"
             />
             <div className="flex items-center justify-between gap-2">
               {micAvailable ? (
@@ -577,11 +577,11 @@ export default function TanyaPage() {
                   disabled={transcribing}
                   aria-pressed={listening}
                   className={
-                    "inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-body-sm font-semibold " +
-                    (micHint || listening ? "animate-pulse border-[#2563EB] bg-bg-primary-50 text-txt-primary" : "border-otl-gray-200")
+                    "inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm font-semibold " +
+                    (micHint || listening ? "animate-pulse border-[#1f4fd8] bg-[#eaf1ff] text-[#1f4fd8]" : "border-[#d3e0fb] dark:border-[#2d406b]")
                   }
                 >
-                  <Mic className="h-4 w-4 text-txt-primary" />
+                  <Mic className="h-4 w-4 text-[#1f4fd8] dark:text-[#93b4ff]" />
                   {transcribing ? tx.transcribing : listening ? (recorder.current ? tx.stopRec : tx.listening) : tx.speakIn}
                 </button>
               ) : (
@@ -590,7 +590,7 @@ export default function TanyaPage() {
               <button
                 type="submit"
                 disabled={loading || !draft.trim()}
-                className="inline-flex min-h-11 items-center gap-2 rounded-full bg-bg-primary-600 px-5 text-body-md font-semibold text-white disabled:opacity-50"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full bg-[#1f4fd8] px-5 text-sm font-semibold text-white transition hover:bg-[#143aa8] disabled:opacity-50"
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" />}
                 {tx.ask}
@@ -598,8 +598,8 @@ export default function TanyaPage() {
             </div>
           </form>
           {micAvailable && (
-            <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={tx.speakLangLabel}>
-              <span className="text-body-sm text-txt-black-700">{tx.speakLangLabel}</span>
+            <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={tx.speakLangLabel}>
+              <span className="mr-1 text-xs font-medium text-[#4f5f85] dark:text-[#a6b6dc]">{tx.speakLangLabel}</span>
               {SPEECH_LANGS.map(([id, name]) => (
                 <button
                   key={id}
@@ -607,7 +607,7 @@ export default function TanyaPage() {
                   role="radio"
                   aria-checked={speechLang === id}
                   onClick={() => setSpeechLang(id)}
-                  className={"min-h-10 rounded-full px-3 text-body-sm font-semibold " + (speechLang === id ? "bg-bg-primary-600 text-white" : "border border-otl-gray-200 bg-bg-white")}
+                  className={"min-h-9 rounded-full px-3 text-xs font-semibold " + (speechLang === id ? "bg-[#1f4fd8] text-white" : "border border-[#d3e0fb] bg-white text-[#0a1b45] dark:border-[#2d406b] dark:bg-[#14203d] dark:text-[#edf2ff]")}
                 >
                   {name}
                 </button>
@@ -619,8 +619,8 @@ export default function TanyaPage() {
               {tx.micFail}
             </p>
           )}
-          <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-otl-gray-200 bg-bg-white px-4 text-body-sm font-semibold">
-            <Paperclip className="h-4 w-4 text-txt-primary" />
+          <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border border-[#d3e0fb] bg-white px-4 text-xs font-semibold text-[#1f4fd8] dark:border-[#2d406b] dark:bg-[#14203d] dark:text-[#93b4ff]">
+            <Paperclip className="h-3.5 w-3.5" />
             {tx.attachFiles}
             <input
               type="file"
@@ -684,21 +684,23 @@ export default function TanyaPage() {
               </ul>
             </section>
           )}
-          <div className="flex flex-wrap items-center gap-2 text-body-sm text-txt-black-700">
-            <span>{tx.tryLabel}</span>
-            {SAMPLES.map((s) => (
-              <button
-                key={s}
-                type="button"
-                onClick={() => {
-                  setDraft(s);
-                  start(s);
-                }}
-                className="min-h-10 rounded-full border border-otl-gray-200 bg-bg-white px-3 py-1 text-left"
-              >
-                {s}
-              </button>
-            ))}
+          <div className="space-y-2 text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
+            <p className="font-medium">{tx.tryLabel}</p>
+            <div className="flex flex-wrap gap-2">
+              {SAMPLES.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => {
+                    setDraft(s);
+                    start(s);
+                  }}
+                  className="min-h-9 rounded-full border border-[#d3e0fb] bg-white px-3 py-1.5 text-left text-xs font-medium text-[#0a1b45] transition hover:border-[#1f4fd8] dark:border-[#2d406b] dark:bg-[#14203d] dark:text-[#edf2ff]"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
           </div>
           {error && <p className="text-body-sm text-txt-danger">{tx.error}</p>}
         </section>

@@ -145,30 +145,28 @@ export function MultimodalIntakePanel({
   };
 
   return (
-    <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-otl-gray-200 pb-3">
+    <div className="hk-card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e3ebfb] pb-3 dark:border-[#23335a]">
         <div>
-          <h2 className="font-heading text-heading-2xs font-semibold text-txt-black-900">
+          <h2 className="font-heading text-base font-bold">
             {t(locale, "intakeTitle")}
           </h2>
-          <p className="mt-1 text-body-xs text-txt-black-500">
+          <p className="mt-0.5 text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
             {t(locale, "intakeSubtitle")}
           </p>
         </div>
         <Tag variant="success" size="small" dot>
           <Shield className="mr-1 h-3 w-3" />
-          {locale === "bm" ? "Diproses di Malaysia" : "Malaysia Onshore AI"}
+          {locale === "bm" ? "AI Malaysia" : "Malaysia Onshore AI"}
         </Tag>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Document Vision OCR */}
-        <div className="space-y-3 rounded-md border border-otl-gray-200 bg-bg-washed p-4">
+        <div className="hk-soft space-y-3 p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-heading text-body-sm font-semibold text-txt-black-900">
-              {locale === "bm"
-                ? "1. Imbas Dokumen (ilmu-vision-v1.3)"
-                : "1. Document & Screenshot Scan (ilmu-vision-v1.3)"}
+            <span className="font-heading text-sm font-bold">
+              {locale === "bm" ? "1. Imbas Dokumen" : "1. Document Scan"}
             </span>
             <Tag size="small" variant="primary">
               OCR
@@ -176,9 +174,9 @@ export function MultimodalIntakePanel({
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <Label size="small" className="mb-1 block">
-                {locale === "bm" ? "Jenis Dokumen" : "Document Type"}
+            <div className="min-w-0">
+              <Label size="small" className="mb-1 block whitespace-nowrap">
+                {locale === "bm" ? "Jenis" : "Type"}
               </Label>
               <Select
                 variant="outline"
@@ -308,12 +306,10 @@ export function MultimodalIntakePanel({
         </div>
 
         {/* Voice / Manglish ASR */}
-        <div className="space-y-3 rounded-md border border-otl-gray-200 bg-bg-washed p-4">
+        <div className="hk-soft space-y-3 p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-heading text-body-sm font-semibold text-txt-black-900">
-              {locale === "bm"
-                ? "2. Suara BM / Inggeris / Manglish (ilmu-asr-v4.2)"
-                : "2. Voice Note in BM / EN / Manglish (ilmu-asr-v4.2)"}
+            <span className="font-heading text-sm font-bold">
+              {locale === "bm" ? "2. Rakam Suara" : "2. Voice Note"}
             </span>
             <Tag size="small" variant="primary">
               ASR

@@ -34,18 +34,16 @@ export function StampDutyPanel({ value, onChange, result }: StampDutyPanelProps)
   const { locale } = useHakku();
 
   return (
-    <div className="rounded-lg border border-otl-gray-200 bg-bg-white p-5 shadow-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-otl-gray-200 pb-3">
+    <div className="hk-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e3ebfb] pb-3 dark:border-[#23335a]">
         <div>
-          <h3 className="font-heading text-heading-2xs font-semibold text-txt-black-900">
-            {locale === "bm"
-              ? "Semakan Kontrak, Premis Kerja & e-Duti Setem (2026)"
-              : "Contracts, Workspace Leases & 2026 e-Duti Setem Check"}
+          <h3 className="font-heading text-base font-bold">
+            {locale === "bm" ? "e-Duti Setem (2026)" : "2026 e-Duti Setem Check"}
           </h3>
-          <p className="text-body-xs text-txt-black-500">
+          <p className="text-xs text-[#4f5f85] dark:text-[#a6b6dc]">
             {locale === "bm"
-              ? "Butiran 4 (Kontrak Kerja — pengecualian <= RM3,000) & Butiran 49(a) (Sewa Premis tanpa pengecualian RM2,400 + PKPS sebelum 31 Dis 2026)."
-              : "Item 4 (Employment Contracts — <= RM3,000 exempt) & Item 49(a) (Workspace Leases without RM2,400 exemption + PKPS amnesty until Dec 31, 2026)."}
+              ? "Kontrak kerja (Butiran 4) & sewa premis (Butiran 49a) + PKPS 2026."
+              : "Employment contracts (Item 4) & workspace leases (Item 49a) + PKPS amnesty."}
           </p>
         </div>
         <Tag variant={result.isExempt ? "success" : "primary"} size="small">
