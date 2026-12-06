@@ -21,6 +21,31 @@ describe("pay calculations people rely on", () => {
     expect(r.totalRm).toBe(153.84);
   });
 
+  it("uses four explicitly stated five-hour rest days rather than splitting a total", () => {
+    const result = runAgent({ message: "I am a full-time worker in Selangor, basic salary RM2400. I worked 20 hours on four separate rest days, 5 hours on each rest day. None of it was paid." });
+    expect(result.questions).toEqual([]);
+    expect(result.facts.restDayHoursByDay).toEqual([5, 5, 5, 5]);
+    expect(result.totalRm).toBe(369.24);
+    expect(result.report?.body).toContain("RM369.24");
+  });
+
+  it("withholds a complaint for aggregate rest-day hours until the individual days are supplied", () => {
+    const message = "I am a full-time worker in Selangor, basic salary RM2400. I worked 20 hours on my rest days and I was not paid for it.";
+    const pending = runAgent({ message });
+    expect(pending.questions[0]).toMatchObject({ key: "restDayHoursByDay", kind: "text" });
+    expect(pending.report).toBeNull();
+    expect(pending.portals).toEqual([]);
+    expect(runAgent({ message, answers: { restDayHoursByDay: "5, invalid" } }).report).toBeNull();
+    const resolved = runAgent({ message, answers: { restDayHoursByDay: "5, 5, 5, 5" } });
+    expect(resolved.totalRm).toBe(369.24);
+  });
+
+  it("adds excess hours on the same rest day using the stated normal workday", () => {
+    const result = runAgent({ message: "Basic salary RM2600. Normal working hours are 8 hours. I worked 10 hours on my rest day and wasn't paid." });
+    expect(result.facts.restDayHoursByDay).toEqual([10]);
+    expect(result.totalRm).toBe(150);
+  });
+
   it("fines for lateness are refundable (s.24)", () => {
     expect(runAgent({ message: "my boss deducted RM200 for being late, my salary is RM2000" }).totalRm).toBe(200);
     expect(runAgent({ message: "老板因为我迟到扣了我RM50，我的底薪是RM2000" }).totalRm).toBe(50);
