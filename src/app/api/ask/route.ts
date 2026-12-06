@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getIlmuClient, ILMU_CONFIG, resolveEffectiveMode } from "@/lib/ilmu/client";
 import { FACTS, GOV } from "@/lib/agent/deskFacts";
+import { keepVerifiedPhones } from "@/lib/agent/chatDecision";
 
 const schema = z.object({
   question: z.string().min(1).max(1000),
@@ -51,7 +52,8 @@ export async function POST(req: NextRequest) {
         { role: "user", content: question },
       ],
     });
-    const answer = res.choices[0]?.message?.content?.trim() || null;
+    const raw = res.choices[0]?.message?.content?.trim() || null;
+    const answer = raw ? keepVerifiedPhones(raw, FACTS + GOV) : null;
     return NextResponse.json({ answer });
   } catch (err) {
     console.warn("ILMU ask failed:", err);

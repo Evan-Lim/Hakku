@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseDecision } from "@/lib/agent/chatDecision";
+import { keepVerifiedPhones, parseDecision } from "@/lib/agent/chatDecision";
+import { FACTS, GOV } from "@/lib/agent/deskFacts";
 import { hasContentBeyond, misunderstood, offTopicForNumber } from "@/lib/agent/faq";
 import { interpretAnswer } from "@/lib/agent/answers";
 
@@ -37,5 +38,32 @@ describe("Hakku notices when it misunderstood", () => {
     expect(interpretAnswer("otPaidRm", "老板没有付我加班费", "employee")).toEqual({ kind: "value", value: 0 });
     expect(interpretAnswer("otPaidRm", "tak bayar langsung", "employee")).toEqual({ kind: "value", value: 0 });
     expect(interpretAnswer("basicSalaryRm", "没有付", "employee").kind).not.toBe("value");
+  });
+});
+
+describe("corrections only touch facts the case already has", () => {
+  it("accepts a correction to a known fact", () => {
+    expect(parseDecision('{"action":"correct","key":"basicSalaryRm","value":2500}', { kind: "number" }, ["basicSalaryRm", "otHours"])).toEqual({ action: "correct", key: "basicSalaryRm", value: "2500" });
+  });
+  it("rejects unknown fields and non-numbers", () => {
+    expect(parseDecision('{"action":"correct","key":"totalRm","value":99999}', null, ["basicSalaryRm"])).toBeNull();
+    expect(parseDecision('{"action":"correct","key":"basicSalaryRm","value":"more"}', null, ["basicSalaryRm"])).toBeNull();
+  });
+});
+
+describe("messy model output is still read", () => {
+  it("line breaks inside the reply and trailing commas", () => {
+    expect(parseDecision('{"action":"reply","reply":"很抱歉。\n请问是什么？","dropCase":true}', null)).toEqual({ action: "reply", reply: "很抱歉。\n请问是什么？", dropCase: true });
+    expect(parseDecision('```json\n{"action":"case",}\n```', null)).toEqual({ action: "case" });
+  });
+});
+
+describe("only verified phone numbers reach the user", () => {
+  const v = FACTS + GOV;
+  it("drops a sentence with an invented number", () => {
+    expect(keepVerifiedPhones("Sila rujuk laman web KKM di moh.gov.my. Atau hubungi talian 03-8883 2331.", v)).toBe("Sila rujuk laman web KKM di moh.gov.my.");
+  });
+  it("keeps listed numbers", () => {
+    expect(keepVerifiedPhones("Call HASiL Care Line 03-8911 1000. Scam? Call 997.", v)).toBe("Call HASiL Care Line 03-8911 1000. Scam? Call 997.");
   });
 });

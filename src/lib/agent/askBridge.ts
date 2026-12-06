@@ -27,6 +27,7 @@ export async function chatHakku(req: {
   history?: { role: "user" | "assistant"; content: string }[];
   pending?: { key: string; text: string; kind: string; options?: string[] } | null;
   caseSummary?: string;
+  knownKeys?: string[];
   contractText?: string;
 }): Promise<ChatDecision | null> {
   if (IS_STATIC_EXPORT || req.mode !== "live") return null;
