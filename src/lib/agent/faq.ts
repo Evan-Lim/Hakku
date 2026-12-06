@@ -323,3 +323,22 @@ export function isGeneralQuestion(text: string): boolean {
   return !/RM\s?\d|\d{3,}/i.test(t) && !/\d+\s*(?:hours?|hrs?|jam|个?小时|小時|days?|hari|天)(?![a-z])/i.test(t);
 }
 const DONT_KNOW_LEAD = /^(?:i\s*)?(?:don'?t know|dunno|not sure|no idea|tak tahu|tidak tahu|tak pasti|我不知道|不知道|不清楚)[,，.。!！ ]*(?:but|tapi|但是?|可是)?\s*/i;
+
+/** "你听不懂", "不是这个", "that's not what I meant", "bukan itu": Hakku got it wrong. */
+const MISUNDERSTOOD = /(听不懂|聽不懂|不听懂|不聽懂|听不明白|聽不明白|不明白我|不懂我|搞错|搞錯|误会|誤會|不是这个|不是這個|不是那个|不是那個|不是啦|不是我要|我不是(?:问|問|说|說|讲|講)|我讲的是|我講的是|我说的是|我說的是|我问的是|我問的是|你理解错|你理解錯|答非所问|答非所問|you (?:don'?t|do not|didn'?t) (?:understand|get it|get me)|not what i (?:said|meant|asked|mean)|that'?s not (?:it|what)|you misunderstood|i (?:said|meant|asked about)\b|wrong answer|tak faham|tidak faham|salah faham|bukan (?:itu|ini|macam tu|tu)\b|saya (?:cakap|tanya|maksudkan) (?:pasal|tentang)|bukan pasal)/i;
+export function misunderstood(text: string): boolean {
+  return MISUNDERSTOOD.test(text);
+}
+
+/** Leftover words after the complaint ("其实我讲face mask这个program"): is there something to answer? */
+export function hasContentBeyond(text: string): boolean {
+  const rest = text.replace(new RegExp(MISUNDERSTOOD.source, "gi"), " ").replace(/(你|我|为什么|為什麼|怎么|怎麼|是|啊|吗|嗎|呢|吧|的|了|why|you|me|i|kenapa|awak|saya|[?？!！,，.。\s])+/gi, "");
+  return rest.length >= 3;
+}
+
+/** A reply to "how many hours?" that is clearly about something else (no number, no amount words). */
+export function offTopicForNumber(text: string): boolean {
+  if (/\d|[一二三四五六七八九十两兩半]/.test(text)) return false;
+  if (/(很多|好多|一些|几|幾|多少|不少|少|lot|lots|many|some|few|banyak|sikit|sedikit|beberapa|hours?|hrs?|jam|小时|小時|钟头|鐘頭|RM|ringgit|块|塊|令吉|day|hari|天|month|bulan|月|week|minggu|周|星期|tak tahu|不知道|don'?t know|not sure)/i.test(text)) return false;
+  return text.replace(/[\s?？!！,，.。]/g, "").length >= 4;
+}
