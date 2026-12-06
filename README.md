@@ -6,16 +6,17 @@
 
 ## ILMUcode: Jom Bina submission
 
-- **Who it's for:** Malaysian workers, part-timers, gig riders and freelancers who think they've been underpaid, and small employers checking payroll before payday. Submission line and proof of use: see [docs/SUBMISSION.md](./docs/SUBMISSION.md).
-- **Live link:** _add the Vercel URL here_ (full app with live ILMU: see [docs/DEPLOY_LIVE.md](./docs/DEPLOY_LIVE.md)). The Netlify static build is demo-only because it has no server.
-- **What to try first:** the home page (`/`) is the Hakku desk. Ask anything about your job by voice or text. Tap **"HR wants me to sign a contract. Is it OK?"** → **Try a sample contract** (or upload a photo / paste your own) to see each term checked against the Employment Act, the questions to ask HR, and the formal BM report for JTKSM if it is already signed. Tap the overtime example to see a pay claim worked out by the engines. The older step-by-step app is at `/v5`, and `/tanya` is the one-prompt page.
+- **Who it's for:** Malaysian workers, part-timers, gig riders and freelancers who think they've been underpaid, and small business owners checking worker contracts, statutory contributions, and stamp duty before payday. Submission checklist and pilot log: see [docs/SUBMISSION.md](./docs/SUBMISSION.md) and [docs/proof/](./docs/proof/README.md).
+- **Live link:** _add your Vercel URL here after setting `ILMU_API_KEY` in Vercel_ (see [docs/DEPLOY_LIVE.md](./docs/DEPLOY_LIVE.md)). The Netlify static build (`netlify-static/`) is demo-only because it has no server.
+- **What to try first:** the home page (`/`) is the Hakku desk. Ask anything about your job by voice or text (or toggle **Light / Dark mode** in the header). Tap **"HR wants me to sign a contract. Is it OK?"** → **Try a sample contract** (or upload a photo / PDF / `.docx` / paste your own) to see each term checked against the Employment Act, flip any finding card inline (`EN` / `BM`), tap **Explain simply** for a plain-language breakdown, export via **Print / Save PDF**, edit the HR draft, or open the formal BM report for JTKSM if already signed. Tap the overtime example to see a pay claim worked out by the engines. Use the sidebar or footer links on `/` to jump directly to the **SME & Stamp Hub (`/workspace`)**, **Portal Mirrors (`/portals`)**, **One-Prompt Form (`/tanya`)**, or **MyDigital ID Vision (`/vision`)** (with the legacy step wizard at `/v5`).
 
-### How Hakku handles money (QA review, 28 Nov 2026)
+### How Hakku handles money (QA review, 28 Nov & 6 Dec 2026 Statutory Sync)
 - **Owed now** (confirmed or likely) and **possible later** (depends on an outcome, e.g. a suspension inquiry or a Lindung opt-out) are always shown separately. Possible amounts are never added to the total.
-- The Act 872 7-day payment rule is only used when no payment date was agreed (e.g. Net 30 is respected).
+- The Act 872 7-day payment rule is only used when no payment date was agreed (e.g. Net 30 is respected), and **KWSP *i-Saraan Plus*** applies the **RM600/year** cap for platform gig riders vs. **RM500/year** standard *i-Saraan*.
 - Negative amounts or hours are rejected and asked again.
-- Drafts keep the IDs, branch, pay period and company/platform name the user typed, never claim files are attached, and can be edited before sending.
-- Every calculation is done by the rule engines in `src/lib/engines/` (not by AI). Regression tests for each QA case are in `src/tests/qa-28nov.test.ts`.
+- Payroll auditing supports day-by-day `s.60(3)` rest-day and `s.60D(3)` public-holiday formulas, Third Schedule **Part C** EPF for Permanent Residents aged 60+, and the First Schedule `RM4,000` OT threshold with manual-worker/driver overrides (`isManualWorker`).
+- Drafts keep the IDs, branch, pay period and company/platform name the user typed, never claim files are attached, and can be edited or printed to PDF before sending.
+- Every calculation is done by the rule engines in `src/lib/engines/` (not by AI). Regression coverage spans **17 Vitest suites (287 tests)** including `src/tests/engines.test.ts` and `src/tests/qa-28nov.test.ts`.
 
 ---
 
@@ -45,8 +46,8 @@
 
 - **Framework:** Next.js 15 (App Router, TypeScript) + React 19
 - **UI & Design System:** `@govtechmy/myds-react`, `@govtechmy/myds-style`, Tailwind CSS 3.4, `lucide-react`
-- **AI Integration:** OpenAI-compatible YTL ILMU client (`ilmu-v3.1`, `ilmu-vision-v1.3`, `ilmu-asr-v4.2`, `ilmu-tts-v2`, `bge-m3`) + `zod` schema validation + Sovereign Sandbox browser/server fallback
-- **Testing:** Vitest (`src/tests/*.test.ts`: engines, agent, handoff, and the 28 Nov QA regression cases)
+- **AI Integration:** OpenAI-compatible YTL ILMU client (`ilmu-v3.1`, `ilmu-vision-v1.3`, `ilmu-asr-v4.2`, `ilmu-tts-v2.1`, `bge-m3`) + `zod` schema validation + Sovereign Sandbox browser/server fallback
+- **Testing:** Vitest (`src/tests/*.test.ts` — 17 files, 287 passing tests across statutory engines, agent NLU, contracts, handoff, and 28 Nov QA regressions)
 
 ---
 

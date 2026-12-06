@@ -1,3 +1,4 @@
+import { CITATIONS } from "@/data/statutory-2026/rules";
 import { describe, expect, it } from "vitest";
 import {
   auditEmployeePayroll,
@@ -150,5 +151,125 @@ describe("2026 MyTax e-Duti Setem Engine", () => {
     expect(lease2025.totalStampDutyRm).toBe(658);
     expect(lease2025.pkpsAmnestyEligible).toBe(true);
     expect(lease2025.latePenaltyRm).toBe(0);
+  });
+});
+
+describe("Statutory Sync Checks (PR Part C, EA Rest/PH Split, RM4k Manual Exception, i-Saraan Plus)", () => {
+  it("cites Minimum Wages Order 2024 P.U.(A) 376/2024 in rules.ts", () => {
+    expect(CITATIONS.MIN_WAGE_1700.act).toBe("Minimum Wages Order 2024 (P.U.(A) 376/2024)");
+  });
+
+  it("applies EPF Third Schedule Part C for PR age 60+ vs Part E for Citizens age 60+", () => {
+    expect(calculateEpfContributions(2000, "citizen", "60_plus", false)).toEqual({ employeeRm: 0, employerRm: 80 });
+    expect(calculateEpfContributions(2000, "citizen", "60_plus", true)).toEqual({ employeeRm: 110, employerRm: 130 });
+    expect(calculateEpfContributions(6000, "citizen", "60_plus", true)).toEqual({ employeeRm: 330, employerRm: 360 });
+  });
+
+  it("computes s.60(3) and s.60D(3) day-by-day rest/holiday pay and enforces RM4,000 manual-worker rule", () => {
+    const daySplitAudit = auditEmployeePayroll({
+      id: "rd1",
+      name: "Farid",
+      citizenship: "citizen",
+      ageGroup: "under_60",
+      basicSalaryRm: 2600,
+      fixedAllowanceRm: 0,
+      commissionOrBonusRm: 0,
+      normalDailyHours: 8,
+      normalOtHours: 0,
+      restDayHours: 14,
+      publicHolidayHours: 5,
+      restDayHoursByDay: [4, 10],
+      publicHolidayHoursByDay: [5],
+      lindung24JamOptOut: false,
+    });
+    // ORP=100, HRP=12.50 -> rest 4h=50 + rest 10h=(100 + 2*12.5*2=150) + PH 5h=200 => 400
+    expect(daySplitAudit.expected.otPayRm).toBe(400);
+
+    const execAbove4k = auditEmployeePayroll({
+      id: "ex1",
+      name: "Nadia",
+      citizenship: "citizen",
+      ageGroup: "under_60",
+      basicSalaryRm: 4500,
+      fixedAllowanceRm: 0,
+      commissionOrBonusRm: 0,
+      normalDailyHours: 8,
+      normalOtHours: 10,
+      restDayHours: 0,
+      publicHolidayHours: 0,
+      lindung24JamOptOut: false,
+      declaredPayslip: {
+        basicPaidRm: 4500,
+        allowancePaidRm: 0,
+        otPaidRm: 0,
+        epfEmployeeDeductedRm: 495,
+        epfEmployerContributedRm: 585,
+        socsoEmployeeDeductedRm: 22.25,
+        socsoEmployerContributedRm: 77.9,
+        eisEmployeeDeductedRm: 8.9,
+        eisEmployerContributedRm: 8.9,
+        lindung24JamDeductedRm: 0,
+        netPaidRm: 3973.85,
+      },
+    });
+    expect(execAbove4k.findings.some((f) => f.code === "OT_VARIANCE" && f.severity === "warning")).toBe(true);
+    expect(execAbove4k.totalShortfallOrVarianceRm).toBe(0);
+
+    const driverAbove4k = auditEmployeePayroll({
+      id: "dr1",
+      name: "Azman",
+      citizenship: "citizen",
+      ageGroup: "under_60",
+      isManualWorker: true,
+      basicSalaryRm: 4500,
+      fixedAllowanceRm: 0,
+      commissionOrBonusRm: 0,
+      normalDailyHours: 8,
+      normalOtHours: 10,
+      restDayHours: 0,
+      publicHolidayHours: 0,
+      lindung24JamOptOut: false,
+      declaredPayslip: {
+        basicPaidRm: 4500,
+        allowancePaidRm: 0,
+        otPaidRm: 0,
+        epfEmployeeDeductedRm: 495,
+        epfEmployerContributedRm: 585,
+        socsoEmployeeDeductedRm: 22.25,
+        socsoEmployerContributedRm: 77.9,
+        eisEmployeeDeductedRm: 8.9,
+        eisEmployerContributedRm: 8.9,
+        lindung24JamDeductedRm: 0,
+        netPaidRm: 3973.85,
+      },
+    });
+    expect(driverAbove4k.findings.some((f) => f.code === "OT_VARIANCE")).toBe(true);
+    expect(driverAbove4k.totalShortfallOrVarianceRm).toBeGreaterThan(200);
+  });
+
+  it("applies RM600/yr i-Saraan Plus cap for platform gig_rider vs RM500/yr for freelance_business", () => {
+    const base = {
+      workerName: "Test",
+      platformOrClientName: "Grab",
+      hasWrittenAgreement: true,
+      statesFeeFormula: true,
+      statesPaymentTimeline: true,
+      statesSuspensionProcess: true,
+      invoiceOrPayoutAmountRm: 0,
+      daysSinceWorkCompleted: 0,
+      isSuspended: false,
+      suspensionDaysElapsed: 0,
+      averageDailyEarningsRm: 100,
+      backPayPaidRm: 0,
+      platformSkspsDeductedRm: 25,
+      monthlyGrossGigIncomeRm: 2000,
+      annualISaraanContributedRm: 3000,
+    } as const;
+    const rider = auditGigCase({ ...base, roleType: "gig_rider" });
+    const freelancer = auditGigCase({ ...base, roleType: "freelance_business" });
+    expect(rider.estimatedISaraanMatchRm).toBe(600);
+    expect(rider.remainingAnnualISaraanMatchRoomRm).toBe(0);
+    expect(freelancer.estimatedISaraanMatchRm).toBe(500);
+    expect(freelancer.remainingAnnualISaraanMatchRoomRm).toBe(0);
   });
 });

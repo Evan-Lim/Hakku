@@ -27,6 +27,10 @@ export interface PayrollEmployeeInput {
   id: string;
   name: string;
   citizenship: "citizen" | "foreign";
+  /** Permanent Resident flag so age 60+ routes to EPF Third Schedule Part C rather than Part E. */
+  isPermanentResident?: boolean;
+  /** Manual labourers and drivers keep statutory OT rights above RM4,000 under EA 1955 First Schedule Para 2. */
+  isManualWorker?: boolean;
   ageGroup: "under_60" | "60_plus";
   basicSalaryRm: number;
   fixedAllowanceRm: number;
@@ -35,6 +39,10 @@ export interface PayrollEmployeeInput {
   normalOtHours: number;
   restDayHours: number;
   publicHolidayHours: number;
+  /** Optional per-day hours worked on rest days for exact EA 1955 s.60(3) ORP + 2.0x excess OT math. */
+  restDayHoursByDay?: number[];
+  /** Optional per-day hours worked on public holidays for exact EA 1955 s.60D(3) 2.0x ORP + 3.0x excess OT math. */
+  publicHolidayHoursByDay?: number[];
   lindung24JamOptOut: boolean;
   declaredPayslip?: {
     basicPaidRm: number;

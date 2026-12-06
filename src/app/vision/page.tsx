@@ -62,7 +62,7 @@ export default function VisionPage() {
           </div>
           <p className="mt-3 text-body-sm text-txt-black-700">
             <code>ilmu-vision-v1.3</code>, <code>ilmu-asr-v4.2</code>, <code>bge-m3</code>,{" "}
-            <code>ilmu-v3.1</code> & <code>ilmu-tts-v2</code> run 100% onshore in Malaysia, paired with deterministic TypeScript engines so Ringgit figures never hallucinate.
+            <code>ilmu-v3.1</code> & <code>ilmu-tts-v2.1</code> run 100% onshore in Malaysia, paired with deterministic TypeScript engines so Ringgit figures never hallucinate.
           </p>
         </div>
 

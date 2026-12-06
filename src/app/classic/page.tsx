@@ -247,7 +247,7 @@ export default function ClassicHome() {
                     {locale === "bm" ? "Multimodal Tempatan:" : "Onshore Multimodal AI:"}
                   </strong>{" "}
                   <code>ilmu-vision-v1.3</code> OCR, <code>ilmu-asr-v4.2</code> Manglish voice,{" "}
-                  <code>bge-m3</code> RAG & <code>ilmu-tts-v2</code> audio.
+                  <code>bge-m3</code> RAG & <code>ilmu-tts-v2.1</code> audio.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">

@@ -32,7 +32,8 @@ LLMs never compute Ringgit figures in Hakku. All financial and legal calculation
   - $\text{HRP} = \text{ORP} / \text{Normal Daily Hours}$ (capped at 8 hours/day)
   - Multipliers: `1.5x` normal overtime, `2.0x` rest-day overtime, `3.0x` public-holiday overtime.
 - **EPF / KWSP (`Third Schedule`):**
-  - *Malaysian Citizens / PRs (< 60):* Fixed RM20 wage brackets up to RM5,000 (`11%` employee, `13%` employer) and RM100 brackets from RM5,000.01–RM20,000 (`11%` employee, `12%` employer), rounded up to the next RM1.
+  - *Malaysian Citizens (< 60) / PR (< 60):* Fixed RM20 wage brackets up to RM5,000 (`11%` employee, `13%` employer) and RM100 brackets from RM5,000.01–RM20,000 (`11%` employee, `12%` employer), rounded up to the next RM1.
+  - *Permanent Residents (>= 60):* Third Schedule Part C (`5.5%` employee, `6.5%` employer <= RM5,000 / `6.0%` > RM5,000).
   - *Malaysian Citizens (>= 60):* Part E (`0%` mandatory employee, `4%` employer).
   - *Foreign Workers (Oct 2025 Mandate, Part F):* Mandatory **`2%` employee + `2%` employer** calculated on actual monthly wages ($\ge \text{RM1,700}$ floor), each share rounded up independently to the next whole ringgit (e.g., $\text{RM1,751} \times 2\% = \text{RM35.02} \rightarrow \text{RM36}$).
 - **PERKESO (SOCSO) & EIS (`RM6,000 Ceiling`):**
@@ -45,7 +46,7 @@ LLMs never compute Ringgit figures in Hakku. All financial and legal calculation
 - **Written Service Agreement Score:** Audits whether a SOW/platform agreement covers written form, transparent fee formula, payout timeline, and fair suspension/review procedure.
 - **7-Day Payout Benchmark:** Flags invoices/payouts open beyond 7 days from work completion.
 - **14-Day Suspension Cap & 50% Back-Pay Shield:** Flags platform suspensions exceeding 14 days without resolution and calculates mandatory **`50%` average daily earnings** inquiry allowance across suspension days.
-- **Safety Net Planner:** Computes **`1.25%` PERKESO *Lindung Kendiri* (SKSPS)** and tracks **KWSP *i-Saraan* `20%` government matching** headroom.
+- **Safety Net Planner:** Computes **`1.25%` PERKESO *Lindung Kendiri* (SKSPS)** and tracks **KWSP *i-Saraan* / *i-Saraan Plus* `20%` government matching** (`RM600/yr` cap for platform riders; `RM500/yr` standard).
 
 ### 2.3 2026 `e-Duti Setem` Engine (`src/lib/engines/stampDutyEngine.ts`)
 - **Employment Contracts (Stamp Act 1949, First Schedule Item 4 — effective Jan 1, 2026):**
@@ -64,7 +65,7 @@ Hakku integrates five YTL ILMU model roles (`src/app/api/ilmu/*` + `src/lib/ilmu
 - **`ilmu-asr-v4.2`**: Transcribes Bahasa Melayu, English, and Manglish voice notes into structured context.
 - **`bge-m3`**: Ranks relevant 2026 Malaysian statutory clauses for cited RAG Q&A.
 - **`ilmu-v3.1`**: Composes smooth, constructive bilingual (EN/BM) HR clarification notes, client reminders, SME staff advisories, WFW summaries, and Gig Tribunal dossiers using verified deterministic numbers.
-- **`ilmu-tts-v2`**: Reads audit summaries aloud (with native browser `speechSynthesis` `ms-MY`/`en-MY` fallback in Sovereign Demo / Static modes).
+- **`ilmu-tts-v2.1`**: Reads audit summaries aloud (with native browser `speechSynthesis` `ms-MY`/`en-MY` fallback in Sovereign Demo / Static modes).
 
 ### Mode Toggle (Live API vs Sovereign Demo / Static Fallback)
 - **Full-Stack Next.js Server (`npm run dev` / `npm run start`):** Reads `ILMU_API_KEY` from `.env.local` on the server side (`src/lib/ilmu/client.ts`). When the navbar toggle is set to `ILMU: Live API` and credentials exist, live requests go straight to `https://api.ilmu.ai/v1`; otherwise Hakku falls back smoothly to `demoEngine.ts`.

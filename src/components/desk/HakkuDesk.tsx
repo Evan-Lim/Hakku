@@ -8,6 +8,7 @@
 
 import "./desk.css";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useHakku } from "@/lib/store/HakkuContext";
 import { callContractCheck, callHakkuAgent } from "@/lib/agent/agentBridge";
@@ -23,7 +24,7 @@ import Intro from "./Intro";
 import HakkuLogo from "./HakkuLogo";
 import { chime } from "./chime";
 import { buildMailtoUrl } from "@/lib/agent/handoff";
-import { isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/lib/agent/contract";
+import { citationMs, isContractQuestion, SAMPLE_CONTRACT, type ContractResponse } from "@/lib/agent/contract";
 import { detectTalkLang, type TalkLang } from "@/lib/agent/language";
 import { classifyCase } from "@/lib/agent/understand";
 import { buildGmailComposeUrl, buildJtksmReportPack, isValidEmail, saveReportPack } from "@/lib/agent/handoff";
@@ -162,6 +163,9 @@ const T = {
     tellMore: "Tell me a bit more: what happened at work, or what should I check for you?",
     edit: "You can edit the text before sending.", disclaimer: "Guidance, not legal advice. Hakku is not a government agency.",
     sampleNote: "Sample contract with made-up names.", checked: "What Hakku read",
+    printPdf: "Print / Save PDF", explainBtn: "Explain simply",
+    moreTools: "More tools", toolWorkspace: "SME & Stamp Hub", toolPortals: "Portal Mirrors", toolTanya: "One-Prompt Form", toolVision: "MyDigital ID Vision",
+    darkMode: "Dark mode", lightMode: "Light mode",
   },
   ms: {
     steps: "Langkah", tag: "Pembantu hak pekerja anda", voice: "Balasan suara", report: "Laporan",
@@ -264,6 +268,9 @@ const T = {
     tellMore: "Ceritakan lebih sikit: apa yang berlaku di tempat kerja, atau apa yang patut saya semak?",
     edit: "Anda boleh ubah teks sebelum menghantar.", disclaimer: "Panduan, bukan nasihat undang-undang. Hakku bukan agensi kerajaan.",
     sampleNote: "Kontrak contoh dengan nama rekaan.", checked: "Teks yang dibaca Hakku",
+    printPdf: "Cetak / Simpan PDF", explainBtn: "Terangkan mudah",
+    moreTools: "Alatan lain", toolWorkspace: "Hab PKS & Duti Setem", toolPortals: "Simulasi Portal", toolTanya: "Borang Satu Arahan", toolVision: "Visi MyDigital ID",
+    darkMode: "Mod gelap", lightMode: "Mod cerah",
   },
 };
 
@@ -435,6 +442,8 @@ export default function HakkuDesk() {
   const [ilmuAsr, setIlmuAsr] = useState(false);
   const [liveReady, setLiveReady] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [dark, setDark] = useState(false);
+  const [flippedCards, setFlippedCards] = useState<Record<string, boolean>>({});
   const [calcDisplay, setCalcDisplay] = useState("RM 6,300");
   const [sayOpen, setSayOpen] = useState(false);
   const [heardOpen, setHeardOpen] = useState(false);
@@ -467,6 +476,10 @@ export default function HakkuDesk() {
     try {
       if (localStorage.getItem("hakku-lang") === "ms") setL("ms");
       if (localStorage.getItem("hakku-voice") === "off") setVoiceOn(false);
+      if (localStorage.getItem("hakku-myds-theme") === "dark") {
+        setDark(true);
+        document.documentElement.classList.add("dark");
+      }
       const r = Number(localStorage.getItem("hakku-rate"));
       if (RATES.includes(r)) setRate(r);
     } catch {
@@ -663,6 +676,7 @@ export default function HakkuDesk() {
     setEmailTo("");
     setPasteText("");
     setVisited([]);
+    setFlippedCards({});
     setCalcDisplay("RM 6,300");
     setRepOpen(false);
     setTab("ev");
@@ -709,6 +723,7 @@ export default function HakkuDesk() {
     if (!ok()) return;
     go("write", true);
     setContract(r);
+    setFlippedCards({});
     setHrText(null);
     setReportText(null);
     setShowSigned(false);
@@ -731,6 +746,49 @@ export default function HakkuDesk() {
     const tl = talkRef.current ?? langRef.current;
     return tl === "zh" ? "zh" : tl === "ms" ? "ms" : "en";
   };
+  const toggleTheme = () => {
+    const next = !dark;
+    setDark(next);
+    try {
+      localStorage.setItem("hakku-myds-theme", next ? "dark" : "light");
+      document.documentElement.classList.toggle("dark", next);
+    } catch {
+      /* ignore */
+    }
+  };
+  const flipCard = (cardKey: string) => setFlippedCards((cur) => ({ ...cur, [cardKey]: !cur[cardKey] }));
+
+  // Explain a flagged contract clause in simple EN/BM using live ILMU when ready, else the plain statutory summary.
+  const explainContractFinding = async (f: ContractResponse["findings"][number]) => {
+    if (busy) return;
+    const cardLang: Lc = flippedCards[f.id] ? (L === "ms" ? "en" : "ms") : L;
+    const title = cardLang === "ms" ? f.titleMs : f.titleEn;
+    const detail = cardLang === "ms" ? f.explainMs : f.explainEn;
+    const askPrompt = cardLang === "ms" ? f.askMs : f.askEn;
+    const cite = f.citation ? (cardLang === "ms" ? citationMs(f.citation) : f.citation) : "";
+    user(cardLang === "ms" ? `Terangkan fasal "${title}" dalam bahasa mudah.` : `Explain "${title}" in simple language.`);
+    talkRef.current = cardLang;
+    if (ilmuMode === "live" && liveReady) {
+      setBusy(true);
+      go("law", true);
+      const history = caps.slice(-6).map((c) => ({ role: c.w === "u" ? ("user" as const) : ("assistant" as const), content: c.text })).filter((m) => m.content);
+      const q =
+        cardLang === "ms"
+          ? `Terangkan maksud terma kontrak "${title}" dalam bahasa mudah kepada pekerja berdasarkan teks kontrak: ${detail}${cite ? ` (${cite})` : ""}`
+          : `Explain what the contract finding "${title}" means in simple everyday words based on the contract: ${detail}${cite ? ` (${cite})` : ""}`;
+      const answer = await askHakku({ question: q, lang: cardLang, mode: "live", contractText: contract?.sourceText, history });
+      setBusy(false);
+      go("confirm");
+      if (answer) {
+        say(answer);
+        return;
+      }
+    }
+    const plain = [detail, askPrompt ? (cardLang === "ms" ? `Anda boleh tanya HR: "${askPrompt}"` : `What to ask HR: "${askPrompt}"`) : "", cite ? `(${cite})` : ""].filter(Boolean).join(" ");
+    go("confirm");
+    say(plain);
+  };
+
   // Answer a common question; point at the user's own contract when it has the same issue.
   const answerFaqNow = (faq: FaqAnswer) => {
     const lang = talkLang();
@@ -1602,6 +1660,9 @@ export default function HakkuDesk() {
           <button type="button" className="p" onClick={() => ask("copy", target)}>
             {t.copy}
           </button>
+          <button type="button" className="p" onClick={() => window.print()}>
+            {t.printPdf}
+          </button>
           {target === "report" && (
             <button type="button" className="p" onClick={() => ask("portal", target)}>
               {t.wfw}
@@ -1631,24 +1692,38 @@ export default function HakkuDesk() {
             <section key={lv} className={`hkd-grp ${lv}`}>
               <h4>{t.grp[lv]}</h4>
               <ul>
-                {fs.map((f) => (
-                  <li key={f.id} className="hkd-row">
-                    <span className="ic" aria-label={t.lv[lv]}>
-                      {lv === "ok" ? (
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                      ) : lv === "ask" ? (
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14" /><circle cx="12" cy="18" r=".6" fill="currentColor" /></svg>
-                      ) : (
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 6.5v7" /><circle cx="12" cy="18" r=".6" fill="currentColor" /></svg>
-                      )}
-                    </span>
-                    <div>
-                      <b>{L === "ms" ? f.titleMs : f.titleEn}</b>
-                      <p>{L === "ms" ? f.explainMs : f.explainEn}</p>
-                      {f.citation && <small className="law">{f.citation}</small>}
-                    </div>
-                  </li>
-                ))}
+                {fs.map((f) => {
+                  const cl: Lc = flippedCards[f.id] ? (L === "ms" ? "en" : "ms") : L;
+                  const citeText = f.citation ? (cl === "ms" ? citationMs(f.citation) : f.citation) : "";
+                  return (
+                    <li key={f.id} className="hkd-row">
+                      <span className="ic" aria-label={t.lv[lv]}>
+                        {lv === "ok" ? (
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+                        ) : lv === "ask" ? (
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14" /><circle cx="12" cy="18" r=".6" fill="currentColor" /></svg>
+                        ) : (
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true"><path d="M12 6.5v7" /><circle cx="12" cy="18" r=".6" fill="currentColor" /></svg>
+                        )}
+                      </span>
+                      <div>
+                        <b>{cl === "ms" ? f.titleMs : f.titleEn}</b>
+                        <p>{cl === "ms" ? f.explainMs : f.explainEn}</p>
+                        {citeText && <small className="law">{citeText}</small>}
+                        <div className="hkd-card-act">
+                          <button type="button" className="hkd-mini" onClick={() => flipCard(f.id)}>
+                            {cl === "ms" ? "EN" : "BM"}
+                          </button>
+                          {lv !== "ok" && (
+                            <button type="button" className="hkd-mini" disabled={busy} onClick={() => void explainContractFinding(f)}>
+                              {t.explainBtn}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           );
@@ -1662,6 +1737,7 @@ export default function HakkuDesk() {
           <span>{subjectFor("hr")}</span>
         </div>
         <textarea className="hkd-ta" rows={8} value={hrBody} onChange={(e) => setHrText(e.target.value)} aria-label={t.askHrH} />
+        <div className="hkd-print-body" aria-hidden="true">{hrBody}</div>
       </div>
       <p className="rnote">{t.edit}</p>
       {sendBox("hr", true)}
@@ -1682,6 +1758,7 @@ export default function HakkuDesk() {
                   <input aria-label={t.dPhone} placeholder={t.dPhone} type="tel" autoComplete="tel" value={details.phone} onChange={(e) => setDetails((d) => ({ ...d, phone: e.target.value }))} />
                 </div>
                 <textarea className="hkd-ta hkd-paper-ta" rows={14} value={contractReportBody} onChange={(e) => setReportText(e.target.value)} aria-label={contract.report.perkara} />
+                <div className="hkd-print-body" aria-hidden="true">{contractReportBody}</div>
                 <h4 className="hkd-h4">Lampiran</h4>
                 <ol>
                   {contract.report.lampiran.map((x) => (
@@ -1724,28 +1801,37 @@ export default function HakkuDesk() {
               <section key={g} className={`hkd-grp ${cls}`}>
                 <h4>{g === "owed" ? t.owedNow : g === "conditional" ? t.later : "Info"}</h4>
                 <ul>
-                  {fs.map((f, i) => (
-                    <li key={i} className="hkd-row">
-                      <span className="ic" aria-hidden="true">
-                        {g === "info" ? (
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M12 11v6.5" /><circle cx="12" cy="7" r=".6" fill="currentColor" /></svg>
-                        ) : (
-                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M7 7h10M7 12h10M7 17h6" /></svg>
-                        )}
-                      </span>
-                      <div>
-                        <b>
-                          {L === "ms" ? f.titleMs : f.titleEn}
-                          {f.amountRm > 0 && !(L === "ms" ? f.titleMs : f.titleEn).includes(rm(f.amountRm)) && <span className="hkd-amt"> {rm(f.amountRm)}</span>}
-                        </b>
-                        <details>
-                          <summary>{t.how}</summary>
-                          <p>{L === "ms" ? f.workingMs : f.workingEn}</p>
-                        </details>
-                        {f.citation && <small className="law">{f.citation}</small>}
-                      </div>
-                    </li>
-                  ))}
+                  {fs.map((f, i) => {
+                    const cardKey = `ag-${g}-${i}`;
+                    const cl: Lc = flippedCards[cardKey] ? (L === "ms" ? "en" : "ms") : L;
+                    return (
+                      <li key={i} className="hkd-row">
+                        <span className="ic" aria-hidden="true">
+                          {g === "info" ? (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><path d="M12 11v6.5" /><circle cx="12" cy="7" r=".6" fill="currentColor" /></svg>
+                          ) : (
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"><path d="M7 7h10M7 12h10M7 17h6" /></svg>
+                          )}
+                        </span>
+                        <div>
+                          <b>
+                            {cl === "ms" ? f.titleMs : f.titleEn}
+                            {f.amountRm > 0 && !(cl === "ms" ? f.titleMs : f.titleEn).includes(rm(f.amountRm)) && <span className="hkd-amt"> {rm(f.amountRm)}</span>}
+                          </b>
+                          <details>
+                            <summary>{t.how}</summary>
+                            <p>{cl === "ms" ? f.workingMs : f.workingEn}</p>
+                          </details>
+                          {f.citation && <small className="law">{cl === "ms" ? citationMs(f.citation) : f.citation}</small>}
+                          <div className="hkd-card-act">
+                            <button type="button" className="hkd-mini" onClick={() => flipCard(cardKey)}>
+                              {cl === "ms" ? "EN" : "BM"}
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             );
@@ -1769,6 +1855,7 @@ export default function HakkuDesk() {
               <input aria-label={t.dPhone} placeholder={t.dPhone} type="tel" autoComplete="tel" value={details.phone} onChange={(e) => setDetails((d) => ({ ...d, phone: e.target.value }))} />
             </div>
             <textarea className="hkd-ta hkd-paper-ta" rows={14} value={agentReportBody} onChange={(e) => setReportText(e.target.value)} aria-label={agent.report.perkara} />
+            <div className="hkd-print-body" aria-hidden="true">{agentReportBody}</div>
             <h4 className="hkd-h4">Lampiran</h4>
             <ol>
               {agent.report.lampiran.map((x) => (
@@ -1802,7 +1889,7 @@ export default function HakkuDesk() {
   const lastU = lastUIdx >= 0 && lastUIdx >= caps.length - 2 ? caps[lastUIdx] : null;
 
   return (
-    <div className={`hkd app${sideOpen ? "" : " noside"}${repOpen ? " rep-on" : ""}`} lang={L === "ms" ? "ms" : "en"}>
+    <div className={`hkd app${dark ? " dark" : ""}${sideOpen ? "" : " noside"}${repOpen ? " rep-on" : ""}`} lang={L === "ms" ? "ms" : "en"}>
       {showIntro && <Intro lang={L === "ms" ? "ms" : "en"} onDone={closeIntro} />}
       <div className="blob a" />
       <div className="blob b" />
@@ -1883,6 +1970,9 @@ export default function HakkuDesk() {
             </button>
           ))}
         </div>
+        <button type="button" className="tbtn hkd-theme" aria-label={dark ? t.lightMode : t.darkMode} aria-pressed={dark} title={dark ? t.lightMode : t.darkMode} onClick={toggleTheme}>
+          {dark ? "☀" : "🌙"}
+        </button>
       </header>
 
       <div className="main">
@@ -1975,6 +2065,13 @@ export default function HakkuDesk() {
               })}
             </div>
           )}
+          <div className="hkd-tools" aria-label={t.moreTools}>
+            <span className="hkd-tools-h">{t.moreTools}</span>
+            <Link className="hkd-toollink" href="/workspace">{t.toolWorkspace}</Link>
+            <Link className="hkd-toollink" href="/portals">{t.toolPortals}</Link>
+            <Link className="hkd-toollink" href="/tanya">{t.toolTanya}</Link>
+            <Link className="hkd-toollink" href="/vision">{t.toolVision}</Link>
+          </div>
           <button className="newc" type="button" onClick={reset}>
             {t.newc}
           </button>
@@ -2154,6 +2251,12 @@ export default function HakkuDesk() {
             </div>
           </form>
           <p className="hkd-foot">{t.disclaimer}</p>
+          <div className="hkd-links">
+            <Link href="/workspace">{t.toolWorkspace}</Link>
+            <Link href="/portals">{t.toolPortals}</Link>
+            <Link href="/tanya">{t.toolTanya}</Link>
+            <Link href="/vision">{t.toolVision}</Link>
+          </div>
         </section>
 
         <aside className="rep" aria-label={t.report}>
@@ -2167,6 +2270,11 @@ export default function HakkuDesk() {
                 {t.tabRep}
               </button>
             </div>
+            {(contract || agent) && tab === "rp" && (
+              <button type="button" className="hkd-print-btn" onClick={() => window.print()}>
+                {L === "ms" ? "Cetak / PDF" : "Print / PDF"}
+              </button>
+            )}
             <button className="x" type="button" aria-label="Close" onClick={() => setRepOpen(false)}>
               ×
             </button>

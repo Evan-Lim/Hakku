@@ -60,7 +60,7 @@
 .hkd .toast.show{opacity:1}
 .hkd .rep{width:0;background:#fff;border-radius:22px;overflow:hidden;contain:paint;visibility:hidden;display:flex;flex-direction:column;transition:width .45s cubic-bezier(.3,1,.4,1),visibility 0s linear .45s}
 .hkd.rep-on .rep{width:min(420px,34vw);visibility:visible;transition:width .45s cubic-bezier(.3,1,.4,1),visibility 0s}
-.hkd .rhead{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--line);white-space:nowrap}
+.hkd .rhead{display:flex;align-items:center;gap:6px;padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
 .hkd .rhead h2{font-size:17px;margin:0;margin-right:auto}
 .hkd .badge{font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--sky);color:var(--blue)}
 .hkd .badge.ok{background:var(--blue);color:#fff}
@@ -672,3 +672,54 @@
 .hkd .hkd-total{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:12px 16px;border-top:1px solid var(--line);background:var(--soft)}
 .hkd .hkd-total span{font-weight:700;font-size:14px}
 .hkd .hkd-total b{font-size:22px;font-weight:800;color:var(--ink)}
+
+/* ---- high-ROI additions: discovery links, per-card clause actions, print/PDF, dark mode ---- */
+.hkd .hkd-tools{margin-top:8px;padding-top:10px;border-top:1px solid var(--line);display:grid;gap:4px}
+.hkd .hkd-tools-h{font-size:11.5px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;color:var(--mute);margin:0 6px 2px}
+.hkd .hkd-toollink{display:block;padding:6px 8px;border-radius:10px;font-size:13px;font-weight:600;color:var(--blue);text-decoration:none;transition:background .15s}
+.hkd .hkd-toollink:hover{background:var(--soft)}
+.hkd .hkd-links{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 12px;font-size:12px;margin-top:-6px}
+.hkd .hkd-links a{color:var(--blue);font-weight:600;text-decoration:none;border-bottom:1px dashed rgba(31,79,216,.35)}
+.hkd .hkd-links a:hover{border-bottom-style:solid}
+
+.hkd .hkd-card-act{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.hkd .hkd-mini{border:1px solid var(--line);background:var(--soft);color:var(--blue);font:700 12px "Plus Jakarta Sans",sans-serif;border-radius:999px;padding:4px 10px;min-height:28px;cursor:pointer;transition:background .15s,border-color .15s}
+.hkd .hkd-mini:hover:not(:disabled){background:var(--sky);border-color:var(--blue)}
+.hkd .hkd-mini:disabled{opacity:.45;cursor:not-allowed}
+
+.hkd .hkd-print-btn{margin-left:auto;margin-right:6px;min-height:34px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--soft);color:var(--blue);font:700 12.5px "Plus Jakarta Sans",sans-serif;white-space:nowrap}
+.hkd .hkd-print-btn:hover{background:var(--sky);border-color:var(--blue)}
+.hkd .hkd-theme{padding:0 11px;min-width:40px;justify-content:center}
+.hkd .hkd-print-body{display:none;white-space:pre-wrap;font:13.5px/1.6 "Plus Jakarta Sans",sans-serif;color:#111}
+
+/* Dark theme for Hakku Desk synced with hakku-myds-theme */
+.hkd.dark{color-scheme:dark;--ink:#edf2ff;--mute:#a6b6dc;--blue:#7ca3ff;--deep:#1e40af;--sky:#1d2e5c;--line:#2d406b;--soft:#131f3b;background:radial-gradient(900px 520px at 8% -10%,#172852 0,transparent 60%),radial-gradient(800px 600px at 108% 110%,#0f1c3d 0,transparent 60%),#0a1226}
+.hkd.dark .blob{opacity:.18}
+.hkd.dark .side,.hkd.dark .rep,.hkd.dark .say,.hkd.dark .box,.hkd.dark .detail,.hkd.dark .need li,.hkd.dark .case,.hkd.dark .paper,.hkd.dark .hkd-sheet,.hkd.dark .hkd-draft,.hkd.dark .hkd-findings li,.hkd.dark .hkd-to,.hkd.dark .drop,.hkd.dark .vdraft,.hkd.dark .dlg,.hkd.dark .hkd-src pre{background:#14203d;border-color:var(--line);color:var(--ink)}
+.hkd.dark .side{background:linear-gradient(#14203d,#101a33)}
+.hkd.dark .pill,.hkd.dark .tbtn,.hkd.dark .chip,.hkd.dark .hkd-rate,.hkd.dark .side .newc,.hkd.dark .hkd-signed-btn,.hkd.dark .hkd-casebtns button,.hkd.dark .ract .p,.hkd.dark .dlg .c,.hkd.dark .dact .rm{background:#19274a;color:var(--ink);border-color:var(--line)}
+.hkd.dark .tbtn[aria-pressed=true],.hkd.dark .lang button[aria-pressed=true],.hkd.dark .tabs button[aria-selected=true],.hkd.dark .stabs button[aria-selected=true]{background:var(--deep);color:#fff}
+.hkd.dark .lang,.hkd.dark .tabs,.hkd.dark .stabs{background:#0f1933}
+.hkd.dark .scene{background:#162547;border-color:var(--line)}
+.hkd.dark .hkd-ta,.hkd.dark .hkd-fact-grid input,.hkd.dark .hkd-fact-grid select,.hkd.dark .detail select,.hkd.dark .detail input,.hkd.dark .hkd-details input{background:#0f1933;color:var(--ink);border-color:var(--line)}
+.hkd.dark .hkd-grp+.hkd-grp,.hkd.dark .hkd-row+.hkd-row,.hkd.dark .hkd-draft .hkd-to,.hkd.dark .hkd-draft .hkd-subj{border-color:#23335a}
+.hkd.dark .hkd-vd2.risk h3,.hkd.dark .hkd-grp.risk h4,.hkd.dark .hkd-amt{color:#fca5a5}
+.hkd.dark .hkd-grp.ask h4{color:#fcd34d}
+.hkd.dark .hkd-grp.risk .ic{background:#3b1620;color:#fca5a5}
+.hkd.dark .hkd-grp.ask .ic{background:#38260e;color:#fcd34d}
+.hkd.dark .hkd-print-btn,.hkd.dark .hkd-mini{background:#19274a;color:#93b4ff;border-color:var(--line)}
+.hkd.dark .hkd-links a{border-bottom-color:rgba(124,163,255,.4)}
+
+/* Clean print / Save PDF summary sheet on / */
+@media print{
+  @page{margin:14mm}
+  .hkd,.hkd.dark{position:static!important;inset:auto!important;height:auto!important;overflow:visible!important;display:block!important;background:#fff!important;color:#111!important;--ink:#111;--mute:#475569;--blue:#1d4ed8;--line:#cbd5e1;--soft:#f8fafc;--sky:#eff6ff}
+  .hkd .blob,.hkd .top,.hkd .side,.hkd .stage,.hkd .modal,.hkd .toast,.hkd .rhead,.hkd .hkd-send,.hkd .hkd-card-act,.hkd .hkd-src,.hkd-fact-actions{display:none!important}
+  .hkd .main{display:block!important;padding:0!important}
+  .hkd .rep{position:static!important;width:100%!important;max-width:none!important;visibility:visible!important;overflow:visible!important;border:0!important;box-shadow:none!important;background:#fff!important}
+  .hkd .rbody{overflow:visible!important;padding:0!important;background:#fff!important}
+  .hkd .hkd-ta,.hkd .hkd-paper-ta{display:none!important}
+  .hkd .hkd-print-body{display:block!important;padding:12px 16px;border-top:1px solid #e2e8f0}
+  .hkd .paper .hkd-print-body{border-top:0;padding:8px 0}
+  .hkd .hkd-sheet,.hkd .hkd-draft,.hkd .paper{box-shadow:none!important;break-inside:avoid-page;border:1px solid #cbd5e1!important}
+}

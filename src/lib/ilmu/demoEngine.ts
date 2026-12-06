@@ -237,7 +237,7 @@ export function runDemoTts(params: {
 }) {
   return {
     executionMode: "demo" as const,
-    modelUsed: "ilmu-tts-v2 (Browser Voice Fallback)",
+    modelUsed: "ilmu-tts-v2.1 (Browser Voice Fallback)",
     audioDataUrl: null as string | null,
     fallbackSpeechText: params.text,
     locale: params.locale,

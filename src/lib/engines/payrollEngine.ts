@@ -16,13 +16,15 @@ function roundToNearestFiveSen(n: number): number {
 /**
  * Computes EPF (KWSP) employee & employer contributions per Malaysian statutory rules:
  * - Citizens/PR < 60: Third Schedule Part A (RM20 bands up to RM5,000 -> 11%/13%; RM100 bands RM5,000.01-RM20,000 -> 11%/12%; >RM20,000 exact), rounded up to next RM1.
- * - Citizens/PR >= 60: Part E (0% employee mandatory, 4% employer).
+ * - Permanent Residents >= 60: Third Schedule Part C (5.5% employee, 6.5% employer <= RM5,000 or 6.0% > RM5,000).
+ * - Citizens >= 60: Part E (0% employee mandatory, 4% employer).
  * - Foreign workers (mandatory Oct 2025): Part F (2% employee + 2% employer on actual wages, each rounded up to next RM1).
  */
 export function calculateEpfContributions(
   wagesRm: number,
   citizenship: "citizen" | "foreign",
-  ageGroup: "under_60" | "60_plus"
+  ageGroup: "under_60" | "60_plus",
+  isPermanentResident = false
 ): { employeeRm: number; employerRm: number } {
   if (wagesRm <= 10) {
     return { employeeRm: 0, employerRm: 0 };
@@ -46,6 +48,13 @@ export function calculateEpfContributions(
   }
 
   if (ageGroup === "60_plus") {
+    if (isPermanentResident) {
+      const prEmployerRate = wagesRm <= 5000 ? 0.065 : 0.06;
+      return {
+        employeeRm: Math.ceil(bracketUpper * 0.055),
+        employerRm: Math.ceil(bracketUpper * prEmployerRate),
+      };
+    }
     return {
       employeeRm: 0,
       employerRm: Math.ceil(bracketUpper * 0.04),
@@ -132,6 +141,34 @@ export function calculateLindung24Jam(
   return roundToNearestFiveSen(midpoint * STATUTORY_CONSTANTS_2026.lindung24JamPhase1Rate);
 }
 
+/** Computes rest-day (s.60(3)) or public-holiday (s.60D(3)) pay using per-day hours when available. */
+function computeSpecialDayPay(
+  hoursByDay: number[] | undefined,
+  fallbackHours: number,
+  dailyHours: number,
+  orpRm: number,
+  hrpRm: number,
+  kind: "rest_day" | "public_holiday"
+): number {
+  const excessMult = kind === "rest_day" ? 2.0 : 3.0;
+  if (!hoursByDay?.length) {
+    return round2(fallbackHours * hrpRm * excessMult);
+  }
+  return round2(
+    hoursByDay.reduce((sum, rawH) => {
+      const hours = Math.max(0, rawH);
+      if (hours === 0) return sum;
+      const base =
+        kind === "rest_day"
+          ? hours <= dailyHours / 2
+            ? orpRm / 2
+            : orpRm
+          : 2 * orpRm;
+      return sum + base + Math.max(0, hours - dailyHours) * hrpRm * excessMult;
+    }, 0)
+  );
+}
+
 /**
  * Runs a complete deterministic statutory audit for one employee (for both SME pre-payroll check & worker payslip verification).
  */
@@ -153,9 +190,26 @@ export function auditEmployeePayroll(
   const hrpRm = round2(orpRm / dailyHours);
 
   const normalOtPay = round2(input.normalOtHours * hrpRm * 1.5);
-  const restDayOtPay = round2(input.restDayHours * hrpRm * 2.0);
-  const publicHolidayOtPay = round2(input.publicHolidayHours * hrpRm * 3.0);
+  const restDayOtPay = computeSpecialDayPay(
+    input.restDayHoursByDay,
+    input.restDayHours,
+    dailyHours,
+    orpRm,
+    hrpRm,
+    "rest_day"
+  );
+  const publicHolidayOtPay = computeSpecialDayPay(
+    input.publicHolidayHoursByDay,
+    input.publicHolidayHours,
+    dailyHours,
+    orpRm,
+    hrpRm,
+    "public_holiday"
+  );
   const expectedOtPayRm = round2(normalOtPay + restDayOtPay + publicHolidayOtPay);
+  const isOtStatutorilyCovered =
+    effectiveBasicFloor <= STATUTORY_CONSTANTS_2026.ea1955OtWageCeilingRm ||
+    input.isManualWorker === true;
 
   // Statutory wages for EPF/PERKESO include basic, fixed allowances, commissions, and rest/PH pay (standard OT excluded from EPF wages)
   const epfEligibleWagesRm = round2(
@@ -168,7 +222,8 @@ export function auditEmployeePayroll(
   const epf = calculateEpfContributions(
     epfEligibleWagesRm,
     input.citizenship,
-    input.ageGroup
+    input.ageGroup,
+    Boolean(input.isPermanentResident)
   );
   const socsoEis = calculateSocsoAndEis(
     socsoEligibleWagesRm,
@@ -236,17 +291,27 @@ export function auditEmployeePayroll(
   if (input.declaredPayslip) {
     const d = input.declaredPayslip;
 
-    // 2. Overtime comparison
+    // 2. Overtime comparison (respects First Schedule RM4,000 wage ceiling unless manual/driver role)
     if (expectedOtPayRm > 0 && Math.abs(d.otPaidRm - expectedOtPayRm) > 0.05) {
       const otGap = round2(expectedOtPayRm - d.otPaidRm);
-      if (otGap > 0) totalShortfallOrVarianceRm = round2(totalShortfallOrVarianceRm + otGap);
+      if (isOtStatutorilyCovered && otGap > 0) {
+        totalShortfallOrVarianceRm = round2(totalShortfallOrVarianceRm + otGap);
+      }
       findings.push({
         code: "OT_VARIANCE",
-        severity: otGap > 0 ? "action_needed" : "warning",
-        titleEn: `Overtime calculation differs by RM${Math.abs(otGap).toFixed(2)}`,
-        titleBm: `Kiraan kerja lebih masa berbeza sebanyak RM${Math.abs(otGap).toFixed(2)}`,
-        detailEn: `Using HRP RM${hrpRm.toFixed(2)}/hr (ORP RM${orpRm.toFixed(2)}/day), statutory OT is RM${expectedOtPayRm.toFixed(2)} vs RM${d.otPaidRm.toFixed(2)} recorded on payslip.`,
-        detailBm: `Menggunakan KBJ RM${hrpRm.toFixed(2)}/jam (KGB RM${orpRm.toFixed(2)}/hari), OT statutori ialah RM${expectedOtPayRm.toFixed(2)} berbanding RM${d.otPaidRm.toFixed(2)} pada slip gaji.`,
+        severity: !isOtStatutorilyCovered ? "warning" : otGap > 0 ? "action_needed" : "warning",
+        titleEn: isOtStatutorilyCovered
+          ? `Overtime calculation differs by RM${Math.abs(otGap).toFixed(2)}`
+          : `Overtime variance (RM${Math.abs(otGap).toFixed(2)}) — confirm manual-work or contract OT terms`,
+        titleBm: isOtStatutorilyCovered
+          ? `Kiraan kerja lebih masa berbeza sebanyak RM${Math.abs(otGap).toFixed(2)}`
+          : `Perbezaan OT (RM${Math.abs(otGap).toFixed(2)}) — semak kelayakan kerja manual atau terma kontrak`,
+        detailEn: isOtStatutorilyCovered
+          ? `Using HRP RM${hrpRm.toFixed(2)}/hr (ORP RM${orpRm.toFixed(2)}/day), statutory OT is RM${expectedOtPayRm.toFixed(2)} vs RM${d.otPaidRm.toFixed(2)} recorded on payslip.`
+          : `Basic salary exceeds RM4,000: under EA 1955 First Schedule, statutory OT (RM${expectedOtPayRm.toFixed(2)}) is mandatory for manual workers/drivers (set isManualWorker) and contractual for others.`,
+        detailBm: isOtStatutorilyCovered
+          ? `Menggunakan KBJ RM${hrpRm.toFixed(2)}/jam (KGB RM${orpRm.toFixed(2)}/hari), OT statutori ialah RM${expectedOtPayRm.toFixed(2)} berbanding RM${d.otPaidRm.toFixed(2)} pada slip gaji.`
+          : `Gaji pokok melebihi RM4,000: di bawah Jadual Pertama Akta Kerja 1955, OT statutori (RM${expectedOtPayRm.toFixed(2)}) wajib untuk pekerja manual/pemandu dan mengikut kontrak bagi lain-lain.`,
         varianceRm: Math.max(0, otGap),
         citation: CITATIONS.EA_1955_OVERTIME,
       });

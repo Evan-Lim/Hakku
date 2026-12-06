@@ -14,6 +14,7 @@ export const STATUTORY_CONSTANTS_2026 = {
   act872SkspsContributionRate: 0.0125, // 1.25% PERKESO Lindung Kendiri / SKSPS
   iSaraanMatchRate: 0.2, // 20% gov matching incentive
   iSaraanAnnualCapRm: 500, // Standard annual matching cap benchmark
+  iSaraanPlusAnnualCapRm: 600, // KWSP i-Saraan Plus (e-hailing & p-hailing platform riders, RM600/yr)
   stampItem4ExemptionSalaryRm: 3000, // Effective 1 Jan 2026
   stampItem4StandardDutyRm: 10,
   stampDuplicateCopyDutyRm: 10,
@@ -32,7 +33,7 @@ export const STATUTORY_CONSTANTS_2026 = {
 
 export const CITATIONS: Record<string, StatutoryCitation> = {
   MIN_WAGE_1700: {
-    act: "Minimum Wages Order (2025/2026)",
+    act: "Minimum Wages Order 2024 (P.U.(A) 376/2024)",
     section: "RM1,700 Basic Wage Floor",
     summaryEn:
       "Basic monthly salary must be at least RM1,700 excluding allowances, overtime, or service charges.",
@@ -49,11 +50,11 @@ export const CITATIONS: Record<string, StatutoryCitation> = {
   },
   EPF_THIRD_SCHEDULE: {
     act: "EPF Act 1991 (Act 452)",
-    section: "Third Schedule (Part A & Part E)",
+    section: "Third Schedule (Part A, Part C [PR 60+], & Part E [Citizen 60+])",
     summaryEn:
-      "Citizen/PR contributions follow fixed Third Schedule bands (11% employee, 13% employer <= RM5,000 or 12% > RM5,000), rounded up to the next RM1.",
+      "Citizen/PR (<60) follow Part A (11% employee, 13% employer <= RM5,000 or 12% > RM5,000). Citizens 60+ follow Part E (0% / 4%), while PRs 60+ follow Part C (5.5% EE, 6.5% / 6.0% ER), rounded up to the next RM1.",
     summaryBm:
-      "Caruman warganegara/PR mengikut jadual kadar berjadual Jadual Ketiga (11% pekerja, 13% majikan <= RM5,000 atau 12% > RM5,000), dibundarkan ke RM1 teratas.",
+      "Warganegara/PR (<60) mengikut Bahagian A (11% pekerja, 13% majikan <= RM5,000 atau 12% > RM5,000). Warganegara 60+ mengikut Bahagian E (0% / 4%), manakala PR 60+ mengikut Bahagian C (5.5% pekerja, 6.5% / 6.0% majikan), dibundarkan ke RM1 teratas.",
   },
   EPF_FOREIGN_2PCT: {
     act: "EPF Act 1991 (Amended 2025)",

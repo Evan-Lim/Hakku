@@ -66,16 +66,18 @@ export function auditGigCase(input: GigCaseInput): GigAuditResult {
     Math.abs(input.platformSkspsDeductedRm - expectedSksps125Rm)
   );
 
-  // KWSP i-Saraan 20% matching calculation (capped at RM500/year benchmark)
+  // KWSP i-Saraan / i-Saraan Plus 20% matching (RM600/yr cap for platform riders, RM500/yr standard)
+  const isRider = input.roleType === "gig_rider";
+  const iSaraanCapRm = isRider
+    ? STATUTORY_CONSTANTS_2026.iSaraanPlusAnnualCapRm
+    : STATUTORY_CONSTANTS_2026.iSaraanAnnualCapRm;
+  const iSaraanLabel = isRider ? "i-Saraan Plus" : "i-Saraan";
   const potentialMatch = round2(
     input.annualISaraanContributedRm * STATUTORY_CONSTANTS_2026.iSaraanMatchRate
   );
-  const estimatedISaraanMatchRm = Math.min(
-    potentialMatch,
-    STATUTORY_CONSTANTS_2026.iSaraanAnnualCapRm
-  );
+  const estimatedISaraanMatchRm = Math.min(potentialMatch, iSaraanCapRm);
   const remainingAnnualISaraanMatchRoomRm = round2(
-    Math.max(0, STATUTORY_CONSTANTS_2026.iSaraanAnnualCapRm - estimatedISaraanMatchRm)
+    Math.max(0, iSaraanCapRm - estimatedISaraanMatchRm)
   );
 
   const overduePrincipalClaim = isPayoutOverdue ? input.invoiceOrPayoutAmountRm : 0;
@@ -143,10 +145,10 @@ export function auditGigCase(input: GigCaseInput): GigAuditResult {
     code: "SKSPS_ISARAAN_PLAN",
     severity:
       input.platformSkspsDeductedRm > 0 && skspsVarianceRm > 1 ? "warning" : "info",
-    titleEn: `PERKESO Lindung Kendiri (1.25%): RM${expectedSksps125Rm.toFixed(2)}/mo · KWSP i-Saraan Gov Match: RM${estimatedISaraanMatchRm.toFixed(2)}`,
-    titleBm: `PERKESO Lindung Kendiri (1.25%): RM${expectedSksps125Rm.toFixed(2)}/bln · Padanan i-Saraan KWSP: RM${estimatedISaraanMatchRm.toFixed(2)}`,
-    detailEn: `Remaining annual i-Saraan 20% matching headroom: RM${remainingAnnualISaraanMatchRoomRm.toFixed(2)}.`,
-    detailBm: `Baki kuota padanan tahunan 20% i-Saraan: RM${remainingAnnualISaraanMatchRoomRm.toFixed(2)}.`,
+    titleEn: `PERKESO Lindung Kendiri (1.25%): RM${expectedSksps125Rm.toFixed(2)}/mo · KWSP ${iSaraanLabel} Gov Match: RM${estimatedISaraanMatchRm.toFixed(2)}`,
+    titleBm: `PERKESO Lindung Kendiri (1.25%): RM${expectedSksps125Rm.toFixed(2)}/bln · Padanan ${iSaraanLabel} KWSP: RM${estimatedISaraanMatchRm.toFixed(2)}`,
+    detailEn: `Remaining annual ${iSaraanLabel} 20% matching headroom (RM${iSaraanCapRm}/yr cap): RM${remainingAnnualISaraanMatchRoomRm.toFixed(2)}.`,
+    detailBm: `Baki kuota padanan tahunan 20% ${iSaraanLabel} (had RM${iSaraanCapRm}/thn): RM${remainingAnnualISaraanMatchRoomRm.toFixed(2)}.`,
     varianceRm: input.platformSkspsDeductedRm > 0 ? skspsVarianceRm : 0,
     citation: CITATIONS.ACT_872_SKSPS_TRIB,
   });

@@ -5,18 +5,19 @@ Due **8 Dec 2026, 12pm**. Build week commits must be between **1 and 7 Dec**.
 | Item | Status | Notes |
 | :--- | :--- | :--- |
 | Live link to the working product | ⬜ | Deploy the full app on Vercel with `ILMU_API_KEY` set (docs/DEPLOY_LIVE.md) so ILMU runs live. Netlify static is demo-only. |
-| GitHub repo with commits made 1–7 Dec | ⬜ | Commit and push during build week. |
-| 2-minute demo video | ⬜ | Suggested flow below. |
-| One line on who it's for | ⬜ | Fill in below with the real person. |
-| Proof they used it (screenshot, quote or photo) | ⬜ | Only real use counts. Add the file under `docs/proof/` and link it below. |
+| GitHub repo with commits made 1–7 Dec | ☑ | Active build-week commits (1–6 Dec 2026) on `main`; push today's commits to `origin/main` before cutoff. |
+| 2-minute demo video | ⬜ | Suggested flow below (show `/` contract check + Explain simply + Print/PDF + `/workspace`). |
+| One line on who it's for | ☑ | Drafted below (replace with your chosen headline persona before final form submit). |
+| Proof they used it (screenshot, quote or photo) | ⬜ | Anonymized pilot log ready in [`docs/proof/README.md`](./proof/README.md) ($N = 16$ real testers); attach real redacted screenshots/photos before submitting. |
 
 ## Who it's for (one line)
 
-_For [name / relationship, e.g. "my cousin, a Grab rider in Shah Alam"], who [the real problem they had]._
+_For Malaysian everyday workers, gig riders, and micro-SME owners (such as neighborhood stall operators, clinic staff, and junior hires) who need fast, plain-language contract and 2026 statutory checks without legal jargon or expensive consultations._
 
 ## Proof of use
 
-- _Screenshot / quote / photo: link here_
+- Anonymized $N = 16$ pilot evaluation log: [`docs/proof/README.md`](./proof/README.md)
+- _Attach redacted user test screenshot(s) / photo(s) in `docs/proof/` and link them here._
 
 ## Suggested 2-minute demo
 
@@ -28,5 +29,5 @@ _For [name / relationship, e.g. "my cousin, a Grab rider in Shah Alam"], who [th
 
 ## Before you record
 
-- `npm test` passes (56 tests, including `src/tests/qa-28nov.test.ts` and `src/tests/tracker.test.ts`).
-- Check the live site in light and dark mode, and on a phone.
+- `npx tsc --noEmit` exits cleanly (`0` errors) and `npm test` passes (**17 files, 287 tests**, including `src/tests/engines.test.ts`, `src/tests/qa-28nov.test.ts`, and `src/tests/tracker.test.ts`).
+- Check the live Vercel site in **Light and Dark mode** (supported on `/` via the header toggle and across MYDS routes), on a phone (`390px`), and test **Print / Save PDF** on `/`.

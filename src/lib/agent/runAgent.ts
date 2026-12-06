@@ -118,6 +118,7 @@ function employeeFindings(f: AgentFacts): AgentFinding[] {
       // Rest-day and public-holiday hours are paid by the day under s.60(3) and s.60D(3), not at 1.5×,
       // so they're never folded into the normal-day OT figure.
       normalDailyHours: 8, normalOtHours: f.otHours ?? 0, restDayHours: 0, publicHolidayHours: 0,
+      isManualWorker: f.manualOrDriver === true,
       lindung24JamOptOut: f.optedOutLindung ?? false,
     };
     // Pass 1: what the law expects. Pass 2: compare against what the user says was paid;

@@ -295,7 +295,7 @@ export function DraftingAndRagStudio({
               <Volume2 className="mr-1.5 h-3.5 w-3.5 text-txt-primary" />
               {locale === "bm"
                 ? "Dengar Ringkasan (TTS)"
-                : "Listen Summary (ilmu-tts-v2)"}
+                : "Listen Summary (ilmu-tts-v2.1)"}
             </Button>
           </div>
 
