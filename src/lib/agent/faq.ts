@@ -28,7 +28,7 @@ const TOPICS: Topic[] = [
   {
     id: "passport",
     always: true,
-    match: /(passport|pasport|护照|護照|கடவுச்சீட்டு)/i,
+    match: /^(?!.*(?:renew|expired|hilang|lost|baharu|perbaharui|过期|過期|丢了|丟了|遗失|遺失|更新|补办|補辦|申请护照|申請護照)).*(passport|pasport|护照|護照|கடவுச்சீட்டு)/i,
     text: {
       en: "No. Your employer can't keep your passport, even if you agree. Holding someone else's passport is an offence under the Passports Act 1966 (s.12), and it can also be a sign of forced labour. Ask for it back in writing; if they refuse, report it to the Labour Department (JTKSM) or the police.",
       ms: "Tidak boleh. Majikan tidak boleh menyimpan pasport anda, walaupun anda bersetuju. Menyimpan pasport orang lain ialah kesalahan di bawah Akta Pasport 1966 (s.12), dan boleh menjadi tanda buruh paksa. Minta pasport anda secara bertulis; jika enggan, laporkan kepada Jabatan Tenaga Kerja (JTKSM) atau polis.",
@@ -86,7 +86,7 @@ const TOPICS: Topic[] = [
     id: "deduction",
     always: true,
     match: /(deduct|potong|扣|fine[sd]?\b|denda|罚|cut (?:my )?(?:pay|salary|wage)|கழி)/i,
-    also: /(late|lewat|lambat|迟到|遲到|mistake|silap|salah|damage|rosak|弄坏|错|resign|berhenti|辞职|absent|ponteng|MC|uniform|fine|denda|罚|可以吗|boleh|can|allowed|legal|ok|slow|perlahan|lembap|生意不好)/i,
+    also: /(late|lewat|lambat|迟到|遲到|mistake|silap|salah|damage|rosak|弄坏|错|resign|berhenti|辞职|absent|ponteng|MC|uniform|fine|denda|罚|可以吗|可以|能不能|吗|嗎|boleh|can|allowed|legal|ok|slow|perlahan|lembap|生意不好)/i,
     findingIds: ["deduction"],
     text: {
       en: "Generally no. Under s.24 of the Employment Act, your employer can only deduct what the law allows: EPF, SOCSO, EIS, tax (PCB), salary advances, overpayments, or something you agreed to in writing that benefits you. Fines for being late, mistakes or damage are not on that list, and your employer also can't cut your agreed salary without your consent, even if business is slow. If it already happened, keep your payslips: I can work out the amount and write the complaint.",
@@ -107,8 +107,8 @@ const TOPICS: Topic[] = [
   },
   {
     id: "report",
-    match: /(report|complain|aduan|adu|lapor|投诉|投訴|举报|舉報|புகார்)/i,
-    also: /(labour|labor|JTK|JTKSM|tenaga kerja|劳工|勞工|boss|employer|majikan|company|syarikat|老板|公司|how|where|macam mana|bagaimana|mana|怎么|哪里|எப்படி)/i,
+    match: /(report|complain|aduan|adu|lapor|投诉|投訴|举报|舉報|புகார்|JTKSM|JTK\b|labou?r (?:department|office)|jabatan tenaga kerja|劳工局|勞工局)/i,
+    also: /(labour|labor|JTK|JTKSM|tenaga kerja|劳工|勞工|boss|employer|majikan|company|syarikat|老板|公司|how|where|contact|call|macam mana|bagaimana|mana|hubungi|怎么|哪里|在哪|联系|聯絡|电话|எப்படி)/i,
     text: {
       en: "For unpaid wages, overtime, leave or illegal deductions, you can file a complaint with the Labour Department (JTKSM) online through the Working for Workers portal, or at your nearest labour office. Bring your IC, payslips, contract or offer letter, and any proof like attendance records or chats. Tell me what happened and I'll calculate what you're owed and write the complaint letter for you.",
       ms: "Untuk gaji tidak dibayar, kerja lebih masa, cuti atau potongan haram, anda boleh membuat aduan kepada Jabatan Tenaga Kerja (JTKSM) secara dalam talian melalui portal Working for Workers, atau di pejabat tenaga kerja terdekat. Bawa IC, slip gaji, kontrak atau surat tawaran, dan bukti lain seperti rekod kehadiran atau mesej. Ceritakan apa yang berlaku, saya akan kira jumlah yang patut anda terima dan tulis surat aduan untuk anda.",
@@ -117,7 +117,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "min_wage",
-    match: /(minimum wage|min(?:imum)? salary|gaji minimum|gaji minima|最低工资|最低薪|最低工錢|குறைந்தபட்ச சம்பளம்)/i,
+    match: /(minimum (?:hourly )?(?:wage|pay|rate)|min(?:imum)? (?:salary|hourly)|lowest (?:pay|wage|salary)|gaji (?:minimum|minima)|kadar minimum|gaji paling rendah|最低的?工资|最低的?工資|最低的?薪|最低的?时薪|最低的?時薪|最低的?人工|时薪最低|時薪最低|最低工錢|最少(?:要)?(?:给|付)?多少钱?(?:一个?小时|时薪)|குறைந்தபட்ச சம்பளம்)/i,
     findingIds: ["pay_min", "pay_hourly"],
     text: {
       en: `The minimum wage is ${rm(C.minimumWageRm)} a month (basic pay, not counting allowances or overtime), or ${rm(MIN_HOURLY_WAGE_2026_RM)} an hour for hourly workers. For daily pay it's RM65.38 (6-day week), RM78.46 (5-day) or RM98.08 (4-day). It has applied to all employers since 1 Aug 2025, for locals and foreign workers.`,
@@ -175,7 +175,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "hours",
-    match: /(working hours|work(?:ing)? hours|how (?:many|long) hours|waktu kerja|jam kerja|berapa jam|工作时间|工时|几个小时|வேலை நேரம்|\d+\s*(?:hours?|hrs?|jam)\s*(?:a|per|each|every|se)?\s*(?:day|hari)|\d+\s*(?:days?|hari)\s*(?:a|per|se)?\s*(?:week|minggu)|一天(?:做|工作)?\s*\d+\s*个?小时|每天(?:做|工作)?\s*\d+\s*个?小时|(?:一|每)周(?:做|工作)?\s*\d+\s*天|没有休息日|no rest day|tiada hari rehat)/i,
+    match: /(working hours|work(?:ing)? hours|max(?:imum)? (?:working )?hours|一天最多|每天最多|最多(?:可以|能)?(?:工作|做)|几个钟|幾個鐘|jam maksimum|maksimum jam|how (?:many|long) hours|waktu kerja|jam kerja|berapa jam|工作时间|工时|几个小时|வேலை நேரம்|\d+\s*(?:hours?|hrs?|jam)\s*(?:a|per|each|every|se)?\s*(?:day|hari)|\d+\s*(?:days?|hari)\s*(?:a|per|se)?\s*(?:week|minggu)|一天(?:做|工作)?\s*\d+\s*个?小时|每天(?:做|工作)?\s*\d+\s*个?小时|(?:一|每)周(?:做|工作)?\s*\d+\s*天|没有休息日|no rest day|tiada hari rehat)/i,
     findingIds: ["hours", "rest_day"],
     text: {
       en: "Normal hours can't be more than 8 a day or 45 a week, and you must get at least 30 minutes' break after 5 hours of work and one rest day a week. Anything beyond your normal hours is overtime and must be paid (Employment Act s.59 and s.60A).",
@@ -185,7 +185,7 @@ const TOPICS: Topic[] = [
   },
   {
     id: "notice",
-    match: /(resign|quit|notice period|letak jawatan|berhenti kerja|notis|辞职|辭職|通知期|离职|ராஜினாமா)/i,
+    match: /(resign|quit|notice period|letak jawatan|berhenti kerja|notis|辞职|辭職|辞工|辭工|通知期|提前多久|离职|離職|ராஜினாமா)/i,
     findingIds: ["notice"],
     text: {
       en: "You can resign by giving the notice written in your contract, and it must be the same length for you and the company. If the contract says nothing, the minimum is 4 weeks if you've worked under 2 years, 6 weeks for 2 to 5 years, and 8 weeks after 5 years. Either side can pay salary instead of notice (Employment Act s.12 and s.13).",
@@ -243,14 +243,22 @@ const TOPICS: Topic[] = [
   },
 ];
 
-const QUESTION = /(\?|？|吗|嗎|呢$|可不可以|可以不|能不能|有没有|几天|多少|怎么|怎样|是不是|\bcan\b|\bcould\b|\bis it\b|\bam i\b|\bdo i\b|\bdoes\b|\bshould\b|\bhow\b|\bwhat\b|\bwhen\b|\bwhich\b|\ballowed\b|\blegal\b|\bentitled\b|\bboleh\b|\bke\b\s*$|\bkah\b|\bberapa\b|\bbila\b|\bapa\b|\bbagaimana\b|\bmacam mana\b|\bpatut\b|\bberhak\b|என்ன|எப்படி|எத்தனை|முடியுமா)/i;
+const QUESTION = /(\?|？|吗|嗎|呢$|可不可以|可以不|能不能|会不会|有没有|有沒有|几天|几个|幾個|几号|几点|多少|多久|多长|怎么|怎麼|怎样|怎樣|如何|什么|什麼|哪里|哪裡|哪些|哪个|哪個|在哪|为什么|為什麼|是不是|要不要|\bwhere\b|\bwhy\b|\bwho\b|\bhow much\b|\bhow many\b|\bmana\b|\bkenapa\b|\bsiapa\b|\bperlu\b|\bwajib\b|\bcan\b|\bcould\b|\bis it\b|\bam i\b|\bdo i\b|\bdoes\b|\bshould\b|\bhow\b|\bwhat\b|\bwhen\b|\bwhich\b|\ballowed\b|\blegal\b|\bentitled\b|\bboleh\b|\bke\b\s*$|\bkah\b|\bberapa\b|\bbila\b|\bapa\b|\bbagaimana\b|\bmacam mana\b|\bpatut\b|\bberhak\b|என்ன|எப்படி|எத்தனை|முடியுமா)/i;
 /** A story of something that already happened (with amounts), which is a claim to calculate. */
 const CLAIM =
   /(hasn'?t paid|haven'?t paid|has not paid|have not paid|not been paid|wasn'?t paid|belum dapat gaji|tak dapat gaji|没发薪|没出粮|还没发|didn'?t pay|did not pay|not paid|unpaid|never paid|tak bayar|x bayar|tidak dibayar|belum (?:di)?bayar|tak dibayar|拖欠|没给|沒給|没付|未付|欠我|kena pecat|dipecat|diberhentikan|got (?:fired|sacked|terminated)|was (?:fired|sacked|terminated)|被炒|被辞退|被解雇|digantung|suspended|invois|invoice|deducted|dipotong|kena potong|扣了|被扣)/i;
 
 /** A story of something that already happened and needs a calculation. */
 export function looksLikeClaim(text: string): boolean {
-  return CLAIM.test(text);
+  if (!CLAIM.test(text)) return false;
+  return !isHypothetical(text);
+}
+
+/** "Can they fire me during probation?" asks about a rule; "I was fired yesterday" tells what happened. */
+const HAPPENED = /(了|已经|已經|昨天|今天|上个?月|上週|上周|我被|I (?:was|got|have been|been)|(?:they|he|she|boss|company) (?:has|have|already)|yesterday|last (?:week|month)|saya (?:dah|telah|sudah|kena)|dah kena|semalam|bulan lepas|RM\s?\d)/i;
+const HYPOTHETICAL = /(可以|可不可以|能不能|会不会|會不會|算不算|合法|是不是|\bcan\b|\bcould\b|\bis it\b|\ballowed\b|\blegal\b|\bif\b|\bboleh\b|\bbolehkah\b|\bkalau\b|\bjika\b|\bsah\b|如果|要是)/i;
+function isHypothetical(text: string): boolean {
+  return isQuestion(text) && HYPOTHETICAL.test(text) && !HAPPENED.test(text);
 }
 
 export function isQuestion(text: string): boolean {
@@ -260,8 +268,8 @@ export function isQuestion(text: string): boolean {
 /** A ready answer when the message is a general question about a topic Hakku knows. */
 export function answerFaq(text: string): FaqAnswer | null {
   const t = text.trim();
-  if (!t || CLAIM.test(t)) return null;
-  const asked = isQuestion(t);
+  if (!t || looksLikeClaim(t)) return null;
+  const asked = isQuestion(t) || justAsking(t);
   for (const topic of TOPICS) {
     if (!asked && !topic.always) continue;
     if (topic.match.test(t) && (!topic.also || topic.also.test(t))) return { id: topic.id, text: topic.text, findingIds: topic.findingIds };
@@ -286,8 +294,32 @@ export function smallTalk(text: string): Record<FaqLang, string> | null {
       zh: "你好！工作上发生了什么事？你可以问我问题、签约前让我检查合约，或告诉我薪水哪里没付对。",
     };
   }
+  if (/(what can you do|what do you do|how can you help|who are you|what are you|apa (?:awak|kamu|anda) boleh (?:buat|bantu|tolong)|awak (?:ni )?siapa|你(?:可以|能)?(?:帮|幫)(?:我)?(?:做)?什么|你(?:会|會|能)做什么|你是谁|你是誰|你是做什么的)/i.test(t)) {
+    return {
+      en: "I'm Hakku, like a staff member at a labour help desk. I can: answer questions about pay, minimum wage, overtime, leave, EPF/SOCSO and your rights at work; check a contract before you sign; work out how much you're owed; and write the complaint to HR or the Labour Department (JTKSM). I can also point you to the right government office for other things. Just ask in BM, English or 中文.",
+      ms: "Saya Hakku, macam pegawai di kaunter bantuan buruh. Saya boleh: jawab soalan tentang gaji, gaji minimum, kerja lebih masa, cuti, KWSP/PERKESO dan hak anda di tempat kerja; semak kontrak sebelum tandatangan; kira berapa yang patut anda dapat; dan tulis aduan kepada HR atau Jabatan Tenaga Kerja (JTKSM). Saya juga boleh tunjukkan pejabat kerajaan yang betul untuk hal lain. Tanya sahaja dalam BM, English atau 中文.",
+      zh: "我是 Hakku，就像劳工服务柜台的职员。我可以：回答薪水、最低工资、加班、假期、公积金/社险和工作权益的问题；签约前帮你检查合约；算出你应该拿多少钱；帮你写投诉信给 HR 或劳工局（JTKSM）。其他生活上的事，我也可以告诉你该找哪个政府部门。用中文、BM 或 English 问我都可以。",
+    };
+  }
   if (/^(bye|goodbye|see you|jumpa lagi|selamat tinggal|拜拜|再见|再見)\b/i.test(t)) {
     return { en: "Take care! Come back any time.", ms: "Jaga diri! Datang lagi bila-bila masa.", zh: "保重！有需要随时回来。" };
   }
   return null;
 }
+
+/** "I just want to know…" — the user isn't opening a case, they only want an answer. */
+const JUST_ASKING = /(只是想(?:知道|问|問|了解)|只想(?:知道|问|問)|单纯(?:想)?(?:问|知道)|單純(?:想)?(?:問|知道)|随便问问|隨便問問|就问问|just (?:want(?:ed)?|wanna|trying) to (?:know|ask)|only want(?:ed)? to (?:know|ask)|just asking|just curious|saja (?:nak|mahu|ingin) (?:tahu|tanya)|cuma (?:nak|mahu|ingin) (?:tahu|tanya)|nak tahu je|tanya je)/i;
+export function justAsking(text: string): boolean {
+  return JUST_ASKING.test(text);
+}
+
+/**
+ * A general question to answer directly (not a case to calculate): "最低时薪是多少", "Can they fire
+ * me during probation?", "怎么报税". Questions with amounts or a story of what happened are cases.
+ */
+export function isGeneralQuestion(text: string): boolean {
+  const t = text.trim().replace(DONT_KNOW_LEAD, "").trim();
+  if (!t || !isQuestion(t) || looksLikeClaim(t)) return false;
+  return !/RM\s?\d|\d{3,}/i.test(t) && !/\d+\s*(?:hours?|hrs?|jam|个?小时|小時|days?|hari|天)(?![a-z])/i.test(t);
+}
+const DONT_KNOW_LEAD = /^(?:i\s*)?(?:don'?t know|dunno|not sure|no idea|tak tahu|tidak tahu|tak pasti|我不知道|不知道|不清楚)[,，.。!！ ]*(?:but|tapi|但是?|可是)?\s*/i;
