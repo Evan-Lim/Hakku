@@ -56,6 +56,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** Government topics that beat a similar work-rights answer ("EPF 怎么提款" is about withdrawing, not contributions). */
+/** Both Chinese or both not: don't tack a Chinese case question onto a BM answer, or the reverse. */
+const sameScript = (a: string, b: string) => /[\u3400-\u9fff]/.test(a) === /[\u3400-\u9fff]/.test(b);
 const GOV_FIRST = new Set(["epf_withdraw", "socso_claim", "passport_ic", "scam", "emergency", "tax", "str"]);
 
 const T = {
@@ -735,7 +737,7 @@ export default function HakkuDesk() {
     let reply = faq.text[lang];
     const hit = contract?.findings.find((f) => f.level !== "ok" && faq.findingIds?.includes(f.id));
     if (hit) reply += " " + S().faqContract(lang === "ms" ? hit.titleMs : hit.titleEn);
-    if (mode === "complaint" && question) reply += " " + S().backTo(question.text);
+    if (mode === "complaint" && question && sameScript(question.text, reply)) reply += " " + S().backTo(question.text);
     say(reply);
   };
   // A general question with no ready answer: ILMU (live) with the recent chat, else the
@@ -747,7 +749,8 @@ export default function HakkuDesk() {
     const gov = answerGov(text);
     const answer = await askHakku({ question: text, lang: talkLang(), mode: ilmuMode, contractText: contract?.sourceText, history });
     go("ask");
-    say((lead ? lead + " " : "") + (answer ?? (gov ? gov.text[talkLang()] : S().askFallback)) + (resume ? " " + resume : ""));
+    const body = answer ?? (gov ? gov.text[talkLang()] : S().askFallback);
+    say((lead ? lead + " " : "") + body + (resume && sameScript(resume, body) ? " " + resume : ""));
     setBusy(false);
   };
   // Stop asking form questions; keep the case so a later number can pick it up again.
@@ -874,7 +877,8 @@ export default function HakkuDesk() {
     setBusy(true);
     go("listen", true);
     const pending = mode === "complaint" && question ? { key: question.key, text: question.text, kind: question.kind, options: question.options?.map((o) => o.label) } : null;
-    const facts = agent ? Object.entries(agent.facts ?? {}).filter(([, v]) => v !== undefined && v !== null && v !== "").map(([k, v]) => `${k}=${v}`).join(", ") : "";
+    const known = agent ? Object.entries(agent.facts ?? {}).filter(([, v]) => typeof v === "number") : [];
+    const facts = known.map(([k, v]) => `${k}=${v}`).join(", ");
     const decision = await chatHakku({
       text,
       lang: talkLang(),
@@ -882,6 +886,7 @@ export default function HakkuDesk() {
       history: caps.slice(-8).map((c) => ({ role: c.w === "u" ? ("user" as const) : ("assistant" as const), content: c.text })).filter((m) => m.content),
       pending,
       caseSummary: mode === "complaint" && message ? `${agent?.caseType ?? "unknown role"}: "${message.slice(0, 300)}"${facts ? `; known: ${facts}` : ""}` : undefined,
+      knownKeys: mode === "complaint" ? known.map(([k]) => k) : [],
       contractText: contract?.sourceText,
     });
     setBusy(false);
@@ -896,10 +901,20 @@ export default function HakkuDesk() {
       void runAgentStep(message, next);
       return;
     }
+    if (decision.action === "correct") {
+      // "不是2000，是2500": fix that fact and carry on with the case.
+      const next = { ...answers, ...(agent?.caseType ? { caseType: agent.caseType } : {}), [decision.key]: decision.value };
+      setAnswers(next);
+      lastAsked.current = null;
+      void runAgentStep(message, next);
+      return;
+    }
     if (decision.action === "reply") {
       const keep = mode === "complaint" && question && !decision.dropCase;
       if (decision.dropCase && mode === "complaint") holdCase();
-      say(decision.reply + (keep && question ? " " + S().backTo(question.text) : ""));
+      // A reply that already asks something ("你大概做了几天？") doesn't need the case question too.
+      const asks = /[?？]\s*$/.test(decision.reply);
+      say(decision.reply + (keep && question && !asks && sameScript(question.text, decision.reply) ? " " + S().backTo(question.text) : ""));
       return;
     }
     if (decision.action === "contract") {
