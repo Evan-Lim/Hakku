@@ -26,16 +26,6 @@ interface Topic extends FaqAnswer {
 
 const TOPICS: Topic[] = [
   {
-    id: "report",
-    match: /(report|complain|aduan|adu|lapor|投诉|投訴|举报|舉報|புகார்)/i,
-    also: /(labour|labor|JTK|JTKSM|tenaga kerja|劳工|勞工|boss|employer|majikan|company|syarikat|老板|公司|how|where|macam mana|bagaimana|mana|怎么|哪里|எப்படி)/i,
-    text: {
-      en: "For unpaid wages, overtime, leave or illegal deductions, you can file a complaint with the Labour Department (JTKSM) online through the Working for Workers portal, or at your nearest labour office. Bring your IC, payslips, contract or offer letter, and any proof like attendance records or chats. Tell me what happened and I'll calculate what you're owed and write the complaint letter for you.",
-      ms: "Untuk gaji tidak dibayar, kerja lebih masa, cuti atau potongan haram, anda boleh membuat aduan kepada Jabatan Tenaga Kerja (JTKSM) secara dalam talian melalui portal Working for Workers, atau di pejabat tenaga kerja terdekat. Bawa IC, slip gaji, kontrak atau surat tawaran, dan bukti lain seperti rekod kehadiran atau mesej. Ceritakan apa yang berlaku, saya akan kira jumlah yang patut anda terima dan tulis surat aduan untuk anda.",
-      zh: "如果是欠薪、加班费、假期或非法扣薪，可以在网上通过 Working for Workers 平台向劳工局（JTKSM）投诉，或者去最近的劳工局办公室。请带上身份证、工资单、合约或录取信，以及打卡记录、聊天记录等证据。告诉我发生了什么，我帮你算可以拿多少，并帮你写投诉信。",
-    },
-  },
-  {
     id: "passport",
     always: true,
     match: /(passport|pasport|护照|護照|கடவுச்சீட்டு)/i,
@@ -105,6 +95,27 @@ const TOPICS: Topic[] = [
     },
   },
   {
+    id: "pay_day",
+    always: true,
+    match: /(gaji[^.?]{0,20}(?:lambat|lewat)|(?:lambat|lewat)[^.?]{0,10}(?:bayar )?gaji|salary[^.?]{0,20}\blate\b|薪水[^。？]{0,6}(?:迟|遲)|(?:迟|遲)(?:发|發)|pay ?day|when (?:should|do|will) (?:i|we) (?:get|be) paid|salary (?:is )?late|late salary|gaji lewat|bila (?:dapat|masuk) gaji|几号发薪|几号出粮|迟发薪|迟出粮|薪水迟|சம்பளம் தாமத)/i,
+    findingIds: ["pay_day"],
+    text: {
+      en: "Your salary must be paid no later than the 7th day after each wage period ends; for a monthly salary, by the 7th of the next month (Employment Act s.19). If it's later than that, it's a breach you can report to the Labour Department (JTKSM).",
+      ms: "Gaji mesti dibayar tidak lewat daripada hari ke-7 selepas tamat setiap tempoh gaji; untuk gaji bulanan, sebelum 7 haribulan bulan berikutnya (Akta Kerja s.19). Jika lewat daripada itu, ia satu pelanggaran yang boleh dilaporkan kepada Jabatan Tenaga Kerja (JTKSM).",
+      zh: "薪水必须在每个工资期结束后的第7天之前发；月薪的话，就是下个月7号之前（《雇佣法》第19条）。比这个迟就是违法，可以向劳工局（JTKSM）投诉。",
+    },
+  },
+  {
+    id: "report",
+    match: /(report|complain|aduan|adu|lapor|投诉|投訴|举报|舉報|புகார்)/i,
+    also: /(labour|labor|JTK|JTKSM|tenaga kerja|劳工|勞工|boss|employer|majikan|company|syarikat|老板|公司|how|where|macam mana|bagaimana|mana|怎么|哪里|எப்படி)/i,
+    text: {
+      en: "For unpaid wages, overtime, leave or illegal deductions, you can file a complaint with the Labour Department (JTKSM) online through the Working for Workers portal, or at your nearest labour office. Bring your IC, payslips, contract or offer letter, and any proof like attendance records or chats. Tell me what happened and I'll calculate what you're owed and write the complaint letter for you.",
+      ms: "Untuk gaji tidak dibayar, kerja lebih masa, cuti atau potongan haram, anda boleh membuat aduan kepada Jabatan Tenaga Kerja (JTKSM) secara dalam talian melalui portal Working for Workers, atau di pejabat tenaga kerja terdekat. Bawa IC, slip gaji, kontrak atau surat tawaran, dan bukti lain seperti rekod kehadiran atau mesej. Ceritakan apa yang berlaku, saya akan kira jumlah yang patut anda terima dan tulis surat aduan untuk anda.",
+      zh: "如果是欠薪、加班费、假期或非法扣薪，可以在网上通过 Working for Workers 平台向劳工局（JTKSM）投诉，或者去最近的劳工局办公室。请带上身份证、工资单、合约或录取信，以及打卡记录、聊天记录等证据。告诉我发生了什么，我帮你算可以拿多少，并帮你写投诉信。",
+    },
+  },
+  {
     id: "min_wage",
     match: /(minimum wage|min(?:imum)? salary|gaji minimum|gaji minima|最低工资|最低薪|最低工錢|குறைந்தபட்ச சம்பளம்)/i,
     findingIds: ["pay_min", "pay_hourly"],
@@ -170,17 +181,6 @@ const TOPICS: Topic[] = [
       en: "Normal hours can't be more than 8 a day or 45 a week, and you must get at least 30 minutes' break after 5 hours of work and one rest day a week. Anything beyond your normal hours is overtime and must be paid (Employment Act s.59 and s.60A).",
       ms: "Waktu kerja biasa tidak boleh melebihi 8 jam sehari atau 45 jam seminggu, dan anda mesti dapat rehat sekurang-kurangnya 30 minit selepas 5 jam bekerja serta satu hari rehat seminggu. Kerja melebihi waktu biasa ialah kerja lebih masa dan mesti dibayar (Akta Kerja s.59 dan s.60A).",
       zh: "正常工时每天不能超过8小时、每周不能超过45小时；连续工作5小时后至少要有30分钟休息，每周要有1天休息日。超过正常工时就是加班，必须付加班费（《雇佣法》第59条和第60A条）。",
-    },
-  },
-  {
-    id: "pay_day",
-    always: true,
-    match: /(gaji[^.?]{0,20}(?:lambat|lewat)|(?:lambat|lewat)[^.?]{0,10}(?:bayar )?gaji|salary[^.?]{0,20}\blate\b|薪水[^。？]{0,6}(?:迟|遲)|(?:迟|遲)(?:发|發)|pay ?day|when (?:should|do|will) (?:i|we) (?:get|be) paid|salary (?:is )?late|late salary|gaji lewat|bila (?:dapat|masuk) gaji|几号发薪|几号出粮|迟发薪|迟出粮|薪水迟|சம்பளம் தாமத)/i,
-    findingIds: ["pay_day"],
-    text: {
-      en: "Your salary must be paid no later than the 7th day after each wage period ends; for a monthly salary, by the 7th of the next month (Employment Act s.19). If it's later than that, it's a breach you can report to the Labour Department (JTKSM).",
-      ms: "Gaji mesti dibayar tidak lewat daripada hari ke-7 selepas tamat setiap tempoh gaji; untuk gaji bulanan, sebelum 7 haribulan bulan berikutnya (Akta Kerja s.19). Jika lewat daripada itu, ia satu pelanggaran yang boleh dilaporkan kepada Jabatan Tenaga Kerja (JTKSM).",
-      zh: "薪水必须在每个工资期结束后的第7天之前发；月薪的话，就是下个月7号之前（《雇佣法》第19条）。比这个迟就是违法，可以向劳工局（JTKSM）投诉。",
     },
   },
   {

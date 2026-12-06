@@ -607,3 +607,12 @@
 /* logo B */
 .hkd .brand .hkd-logo{flex:none;border-radius:10px;box-shadow:0 6px 14px -6px rgba(31,79,216,.7)}
 .hkd .ilogo-mark{display:grid;place-items:center;background:#fff;border-radius:14px;padding:3px}
+/* voice draft: check or edit what the mic heard before it's sent */
+.hkd .vdraft{position:relative;overflow:hidden;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1.5px solid var(--blue);border-radius:14px;padding:10px 12px;margin:0 0 8px;box-shadow:0 10px 24px -16px rgba(31,79,216,.6);animation:hkd-drop .2s ease-out}
+.hkd .vdraft .vd-t{flex:1;min-width:180px;font-size:14px;color:var(--ink)}
+.hkd .vdraft .vd-t b{color:var(--blue)}
+.hkd .vdraft button{border-radius:10px;font:800 14px "Plus Jakarta Sans",sans-serif;min-height:40px;padding:0 14px;cursor:pointer}
+.hkd .vdraft .vd-edit{border:1.5px solid var(--blue);background:#fff;color:var(--blue)}
+.hkd .vdraft .vd-send{border:0;background:var(--blue);color:#fff}
+.hkd .vdraft .vd-bar{position:absolute;left:0;bottom:0;height:3px;background:var(--blue);animation:hkd-vdbar linear forwards}
+@keyframes hkd-vdbar{from{width:100%}to{width:0}}
