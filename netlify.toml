@@ -1,0 +1,11 @@
+# Netlify builds the site from GitHub on every push to the deploy branch.
+# Static export (same as the netlify-static folder): the desk runs in the browser, no API routes.
+[build]
+  command = "npm run build:netlify"
+  publish = "netlify-static"
+
+[build.environment]
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+  # Use the static export above instead of Netlify's Next.js server runtime.
+  NETLIFY_NEXT_PLUGIN_SKIP = "true"
