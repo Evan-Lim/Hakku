@@ -393,7 +393,9 @@ export default function HakkuDesk() {
   rateRef.current = rate;
   const [sideOpen, setSideOpen] = useState(true);
   const [openStep, setOpenStep] = useState<Stage | null>(null);
-  const [showIntro, setShowIntro] = useState(false);
+  const [showIntro, setShowIntro] = useState(
+    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("intro") === "1",
+  );
   const [sideTab, setSideTab] = useState<"steps" | "cases">("steps");
   const [repOpen, setRepOpen] = useState(false);
   const [tab, setTab] = useState<"ev" | "rp">("ev");
