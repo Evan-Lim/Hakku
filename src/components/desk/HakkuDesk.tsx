@@ -1617,7 +1617,9 @@ export default function HakkuDesk() {
   const contractReportBody = fillIn(reportText ?? contract?.report?.body ?? "");
   const agentReportBody = fillIn(reportText ?? agent?.report?.body ?? "");
   const blanks = (target: "hr" | "report" | "complaint") => [...new Set(bodyFor(target).match(/\[(?:nama|no\.|nombor|jawatan|alamat|tarikh)[^\]]{0,40}\]/gi) ?? [])];
-  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  // Real phones/tablets only: a touchscreen laptop also reports a coarse pointer, and there "mailto:" usually
+  // opens nothing (no mail app set up), so laptops always get Gmail in the browser.
+  const coarse = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
   const subjectFor = (target: "hr" | "report" | "complaint") =>
     target === "hr" ? (L === "ms" ? "Pertanyaan tentang kontrak pekerjaan" : "Questions about my employment contract") : target === "report" ? contract?.report?.perkara ?? "" : agent?.report?.perkara ?? "";
   const bodyFor = (target: "hr" | "report" | "complaint") => (target === "hr" ? hrBody : target === "report" ? contractReportBody : agentReportBody);
