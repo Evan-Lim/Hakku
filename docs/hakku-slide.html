@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hakku</title>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--paper:#f6f3ec;--ink:#141414;--soft:#5b5b57;--faint:#a3a19a;--rule:#dcd7cb;--blue:#1d4ed8;--navy:#0b1f4b;--mark:#ffe14d;--red:#c2410c}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#111;overflow:hidden;font-family:Inter,-apple-system,'Segoe UI',sans-serif;color:var(--ink)}
+#vp{position:fixed;inset:0;display:grid;place-items:center}
+#stage{width:1280px;height:720px;position:relative;transform-origin:center}
+.s{position:absolute;inset:0;background:var(--paper);padding:72px 96px;opacity:0;visibility:hidden;transition:opacity .5s}
+.s.on{opacity:1;visibility:visible}
+.s.black{background:#101010;color:#f6f3ec}
+.s.navy{background:var(--navy);color:#fff}
+.serif{font-family:Fraunces,Georgia,serif;font-weight:600;letter-spacing:-.02em}
+.big{font-size:84px;line-height:1.02}
+.mid{font-size:56px;line-height:1.08}
+.small{font-size:22px;line-height:1.5;color:var(--soft)}
+.black .small{color:#9a978f}
+mark{background:linear-gradient(100deg,transparent 2%,var(--mark) 4%,var(--mark) 96%,transparent 98%);color:inherit;padding:0 .12em}
+.foot{position:absolute;left:96px;right:96px;bottom:30px;display:flex;justify-content:space-between;font-size:12px;color:var(--faint);font-family:'JetBrains Mono',monospace}
+.black .foot,.navy .foot{color:#6b6962}
+.mono{font-family:'JetBrains Mono',monospace}
+.fade{opacity:0;transform:translateY(10px);transition:opacity .6s,transform .6s}
+.s.on .fade{opacity:1;transform:none}
+.s.on .d1{transition-delay:.5s}.s.on .d2{transition-delay:1.1s}.s.on .d3{transition-delay:1.7s}
+
+/* documents */
+.doc{background:#fff;box-shadow:0 1px 0 var(--rule),0 24px 60px rgba(0,0,0,.12);padding:40px 46px;font-family:'Times New Roman',Georgia,serif;color:#222;position:absolute}
+.doc h6{font-family:Inter;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:#888;margin-bottom:18px}
+.doc p{font-size:17px;line-height:1.75;margin-bottom:6px}
+.doc .num{font-weight:700}
+.note{position:absolute;font-family:'Segoe Print','Bradley Hand','Comic Sans MS',cursive;color:var(--red);font-size:24px;line-height:1.25}
+.slip{background:#fff;box-shadow:0 24px 60px rgba(0,0,0,.12);width:440px;font-family:'JetBrains Mono',monospace;font-size:15px;position:absolute}
+.slip .hd{padding:18px 22px;border-bottom:2px dashed var(--rule);font-weight:600}
+.slip .r{display:flex;justify-content:space-between;padding:11px 22px;border-bottom:1px solid #eee}
+.slip .r.bad{color:var(--red);font-weight:600}
+.circle{position:absolute;border:3px solid var(--red);border-radius:50%;transform:rotate(-4deg)}
+
+/* product */
+.frame{position:absolute;left:96px;right:96px;top:150px;bottom:70px;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 30px 80px rgba(0,0,0,.18);border:1px solid var(--rule)}
+.frame .bar{height:34px;background:#ece8de;display:flex;align-items:center;gap:7px;padding:0 14px;font-size:12px;color:var(--soft)}
+.frame .bar i{width:10px;height:10px;border-radius:50%;background:#cfc9bb;display:block}
+.frame .bar span{margin-left:14px;font-family:'JetBrains Mono',monospace}
+.frame iframe{width:100%;height:calc(100% - 34px);border:0;background:#fff}
+.frame .fallback{position:absolute;inset:34px 0 0;display:grid;place-items:center;text-align:center;color:var(--soft);font-size:18px;pointer-events:none}
+.frame .fallback a{pointer-events:auto;color:var(--blue);font-weight:600}
+
+.eq{font-family:Fraunces,Georgia,serif;font-size:96px;font-weight:600;letter-spacing:-.03em;line-height:1}
+.eq .lbl{display:block;font-family:Inter;font-size:14px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);font-weight:600;margin-top:12px}
+.eq td{padding-right:28px;vertical-align:top}
+.eq .op{color:var(--faint)}
+.eq .ans{background:var(--mark);padding:0 14px}
+.eq input{font:inherit;width:1.7em;border:none;border-bottom:3px dotted var(--faint);background:transparent;text-align:center;color:inherit;outline:none}
+
+.bubble{background:#fff;border-radius:22px 22px 22px 6px;padding:26px 30px;font-size:26px;line-height:1.45;box-shadow:0 20px 50px rgba(0,0,0,.1);max-width:760px}
+.quote{font-family:Fraunces,Georgia,serif;font-size:32px;line-height:1.3;font-weight:400}
+.arrow{font-family:Inter;font-size:20px;font-weight:600;color:var(--blue);margin-top:14px}
+.logo svg{display:block}
+
+.gmail{position:absolute;right:96px;top:90px;width:560px;background:#fff;border-radius:12px 12px 6px 6px;box-shadow:0 30px 80px rgba(0,0,0,.18);overflow:hidden;font-size:14px}
+.gmail .gh{background:#404040;color:#fff;padding:11px 16px;display:flex;justify-content:space-between;font-weight:600}
+.gmail .gr{padding:10px 16px;border-bottom:1px solid #eee;display:flex;gap:10px;align-items:center;color:#333}
+.gmail .gr b{color:#777;font-weight:500;width:54px}
+.gmail .pill{background:#e8eefc;color:#1d4ed8;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600}
+.gmail .gb{padding:16px;line-height:1.6;color:#333;font-family:Georgia,serif;font-size:14px;min-height:190px}
+.gmail .att{display:inline-block;margin-top:6px;border:1px solid #ddd;border-radius:6px;padding:6px 10px;font-family:Inter;font-size:13px}
+.gmail .gf{padding:12px 16px;display:flex;align-items:center;gap:14px;color:#888;font-size:13px}
+.send{background:#0b57d0;color:#fff;border:none;border-radius:999px;padding:10px 26px;font:600 15px Inter;cursor:pointer;box-shadow:0 0 0 0 rgba(11,87,208,.5);animation:ring 2s infinite}
+@keyframes ring{50%{box-shadow:0 0 0 10px rgba(11,87,208,0)}}
+.send.done{background:#15803d;animation:none}
+.cases{margin-top:36px;background:#fff;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.1);overflow:hidden;max-width:980px}
+.cases .ch{display:flex;justify-content:space-between;padding:14px 26px;background:#ece8de;font:600 12px Inter;letter-spacing:.12em;text-transform:uppercase;color:var(--soft)}
+.cases .cr{display:flex;justify-content:space-between;align-items:center;padding:20px 26px;border-top:1px solid #eee}
+.cases b{font-size:19px}.cases small{display:block;color:var(--soft);font-size:14px;margin-top:4px}
+.st{font:600 13px Inter;padding:6px 14px;border-radius:999px}
+.st.sent{background:#dcfce7;color:#15803d}.st.wait{background:#fef3c7;color:#b45309}.st.draft{background:#eee;color:#555}
+.chatmini{margin-top:22px;display:flex;flex-direction:column;gap:10px;font-size:17px}
+.chatmini .u{align-self:flex-end;background:#1d4ed8;color:#fff;padding:10px 16px;border-radius:16px 16px 4px 16px}
+.chatmini .h{background:#262626;color:#e5e1d6;padding:12px 16px;border-radius:16px 16px 16px 4px;line-height:1.45}
+.lnk{color:#facc15;font-weight:600;text-decoration:underline}
+#hud{position:fixed;right:16px;bottom:12px;display:flex;gap:8px;z-index:9;font:12px Inter;color:#777}
+#hud button{background:#222;color:#ddd;border:1px solid #333;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit}
+#bar{position:fixed;left:0;top:0;height:2px;background:var(--mark);z-index:9;transition:width .4s}
+#notes{position:fixed;left:0;right:0;bottom:0;max-height:34vh;overflow:auto;background:#111;color:#ddd;border-top:2px solid var(--mark);padding:18px 26px 54px;font:15px/1.65 Inter;display:none;z-index:8}
+#notes.show{display:block}
+.sp{display:none}
+@media print{html,body{overflow:visible;height:auto}#hud,#bar,#notes{display:none!important}#vp{position:static;display:block}#stage{transform:none!important;height:auto}.s{position:relative;opacity:1;visibility:visible;page-break-after:always;width:1280px;height:720px}.fade{opacity:1;transform:none}@page{size:1280px 720px;margin:0}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><symbol id="H" viewBox="0 0 100 100"><rect x="4" y="4" width="92" height="92" rx="24" fill="#1d4ed8"/><rect x="24" y="22" width="12" height="56" rx="6" fill="#fff"/><rect x="64" y="22" width="12" height="56" rx="6" fill="#fff"/><path d="M33 50 L45 61 L69 37" fill="none" stroke="#facc15" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></symbol></svg>
+<div id="bar"></div>
+<div id="vp"><div id="stage">
+
+<!-- 1 -->
+<section class="s black">
+  <div style="position:absolute;left:96px;top:220px;right:96px">
+    <div class="serif big">I got my first job offer.</div>
+    <div class="serif big fade d1" style="color:#8b887f">I didn’t dare sign it.</div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>01</span></div>
+  <div class="sp">[Pause. Don't rush the second line.] When I started working, I was handed a contract. I read it. I didn't understand half of it. And I didn't dare sign. I didn't know what to ask, or who to ask.</div>
+</section>
+
+<!-- 2 -->
+<section class="s">
+  <div class="doc" style="left:96px;top:90px;width:600px;transform:rotate(-1.2deg)">
+    <h6>Letter of Offer · Clause 4–7</h6>
+    <p>4. Basic salary of <span class="num">RM2,500</span> per month.</p>
+    <p>5. Annual leave of 8 days. Sick leave of 14 days.</p>
+    <p>6. Contributions to EPF and SOCSO as per statute.</p>
+    <p>7. The Employee agrees to a training bond of <mark class="num">RM10,000</mark> payable upon early termination…</p>
+  </div>
+  <div class="note fade d1" style="left:760px;top:330px;width:380px">RM10,000 =<br>4 months of my pay??<br><span style="font-size:20px">what does it even cover</span></div>
+  <div class="small fade d2" style="position:absolute;left:96px;bottom:70px;max-width:900px">Signing means agreeing to whatever that clause means.</div>
+  <div class="foot"><span>HAKKU</span><span>02</span></div>
+  <div class="sp">This is a real kind of offer letter. RM2,500 a month. Then, further down, a RM10,000 training bond. That's four months of pay. What does it cover? When do I have to pay it back? What do I even ask HR?</div>
+</section>
+
+<!-- 3 -->
+<section class="s">
+  <div class="slip" style="left:96px;top:110px;transform:rotate(1deg)">
+    <div class="hd">PAYSLIP · NOVEMBER</div>
+    <div class="r"><span>Basic (part-time)</span><span>RM 1,280.00</span></div>
+    <div class="r"><span>Allowance</span><span>RM 50.00</span></div>
+    <div class="r bad"><span>Overtime (8 hrs)</span><span>RM 0.00</span></div>
+    <div class="r"><span>Net pay</span><span>RM 1,330.00</span></div>
+  </div>
+  <div class="circle fade d1" style="left:80px;top:250px;width:480px;height:64px"></div>
+  <div style="position:absolute;left:640px;top:150px;width:540px">
+    <div class="serif mid">Or payday comes, and 8 hours are just… gone.</div>
+    <div class="small fade d2" style="margin-top:24px">You know it’s wrong. You don’t know how much, or how to ask your boss without it becoming a fight.</div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>03</span></div>
+  <div class="sp">Second case: a part-timer. Payday comes, overtime is missing. They know something's off. But how much exactly? And how do you raise it without turning a question into a confrontation?</div>
+</section>
+
+<!-- 4 -->
+<section class="s black">
+  <div style="position:absolute;left:96px;top:200px;right:140px">
+    <div class="serif mid">Google can tell you the law.</div>
+    <div class="serif mid fade d1" style="margin-top:14px">Nobody tells you what it means <mark style="color:#141414">for your payslip</mark>, or what to say next.</div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>04</span></div>
+  <div class="sp">Finding information is only the first step. The hard part is applying it to your own hours or contract, and putting it into words you're comfortable sending.</div>
+</section>
+
+<!-- 5 -->
+<section class="s navy">
+  <div style="position:absolute;left:96px;top:170px">
+    <svg width="96" height="96"><use href="#H"/></svg>
+    <div class="serif" style="font-size:120px;line-height:1;margin-top:22px">Hakku</div>
+    <div class="serif fade d1" style="font-size:40px;margin-top:20px;color:#cdd7f0">Know what you sign. <span style="color:#facc15">Check what you earn.</span></div>
+    <div class="fade d2" style="margin-top:34px;font-size:24px;color:#fff;line-height:1.5">A government staff member, online. <span style="color:#8fa3d1">Just ask.</span><br>It writes the report. <mark style="color:#0b1f4b">You only press Send.</mark></div>
+    <div class="fade d3" style="margin-top:22px;font-size:17px;color:#8fa3d1">English · Bahasa Melayu · 中文 · தமிழ்</div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>05</span></div>
+  <div class="sp">So we built Hakku: a simulated government staff member at an online counter. You don't fill forms or learn the law. You just ask, in your own language, by voice or text. Hakku asks what it needs, checks the numbers, and writes the report. Your only job is to read it and press Send.</div>
+</section>
+
+<!-- 6 live -->
+<section class="s" id="live">
+  <div class="serif" style="font-size:40px">This is live. No login. Try it while I talk.</div>
+  <div class="frame">
+    <div class="bar"><i></i><i></i><i></i><span>hakku-pickmyright.netlify.app</span></div>
+    <div class="fallback"><div>Live preview loads here.<br><a href="https://hakku-pickmyright.netlify.app/" target="_blank" rel="noopener">Open Hakku Desk ↗</a></div></div>
+    <iframe data-src="https://hakku-pickmyright.netlify.app/" title="Hakku Desk" loading="lazy"></iframe>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>06</span></div>
+  <div class="sp">[If the embed is blocked or the Wi-Fi is bad, switch to your recorded demo video.] Check my pay → "My boss never paid my OT as a part-timer." → RM10 rate, 8 hours.</div>
+</section>
+
+<!-- 7 math -->
+<section class="s">
+  <div class="small" style="margin-bottom:34px">Every number shows its working.</div>
+  <table class="eq"><tr>
+    <td>RM<input id="r" value="10"><span class="lbl">your hourly rate</span></td>
+    <td class="op">×</td>
+    <td>1.5<span class="lbl">overtime rate</span></td>
+    <td class="op">×</td>
+    <td><input id="h" value="8"><span class="lbl">hours unpaid</span></td>
+  </tr></table>
+  <div class="eq" style="margin-top:40px"><span class="op">=</span> <span class="ans" id="t">RM120.00</span></div>
+  <div class="doc fade d1" style="right:96px;bottom:70px;width:470px;padding:26px 30px;transform:rotate(1.5deg)">
+    <h6>Draf aduan · editable</h6>
+    <p style="font-size:15px;line-height:1.6" id="bm">…bayaran kerja lebih masa sebanyak 8 jam masih belum dibayar. Berdasarkan kadar RM10.00 sejam × 1.5, jumlah tertunggak ialah RM120.00.</p>
+    <p style="font-family:Inter;font-size:12px;color:#888;margin-top:10px">Save PDF · Prepare JTKSM report</p>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>07</span></div>
+  <div class="sp">RM10 × 1.5 × 8 = RM120. The worker sees exactly which rate, multiplier and hours made that number. So when the boss asks "how did you get RM120?", they have the working as well as the letter, a formal Bahasa Melayu draft they can edit, save as PDF, or turn into a JTKSM report. [You can retype the rate/hours live.]</div>
+</section>
+
+<!-- 8 HR -->
+<section class="s">
+  <div class="small">And that RM10,000 bond becomes one clear question:</div>
+  <div class="bubble fade d1" style="margin-top:40px">“What training does the RM10,000 bond cover, and does the amount I would owe go down for each month I stay?”</div>
+  <div class="fade d2" style="margin-top:34px;font-size:20px;color:var(--soft)">Salary, leave, EPF, SOCSO: <b style="color:#15803d">clear.</b> &nbsp; Training bond: <b style="color:var(--red)">ask before you sign.</b></div>
+  <div class="foot"><span>HAKKU</span><span>08</span></div>
+  <div class="sp">Paste the contract. Hakku separates salary and leave from the bond, flags the bond, and drafts a question for HR. That's the question I wish I'd had for my first job.</div>
+</section>
+
+<!-- OUTPUT: one click send -->
+<section class="s">
+  <div class="serif mid" style="max-width:560px">One click.<br>Hakku writes it.<br><mark>You press Send.</mark></div>
+  <div class="small fade d1" style="margin-top:28px;max-width:480px">Hakku opens Gmail with everything filled in: recipient, subject, a formal Bahasa Melayu letter, and the PDF with the working attached.</div>
+  <div class="gmail fade d1">
+    <div class="gh">New Message<span>— ⤢ ✕</span></div>
+    <div class="gr"><b>To</b><span class="pill">JTKSM</span><span class="pill">HR · employer</span></div>
+    <div class="gr"><b>Subject</b>Aduan: Bayaran kerja lebih masa tertunggak (RM120.00)</div>
+    <div class="gb">Tuan/Puan,<br><br>Saya ingin memaklumkan bahawa bayaran kerja lebih masa sebanyak 8 jam masih belum dibayar. Berdasarkan kadar RM10.00 sejam × 1.5, jumlah tertunggak ialah RM120.00…<br><br>
+      <span class="att">📄 Hakku_Laporan_OT.pdf</span></div>
+    <div class="gf"><button class="send" id="sendBtn">Send</button><span>✎ edit anything before sending</span></div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span></span></div>
+  <div class="sp">This is our output, and it's the part we care about most. Hakku doesn't stop at advice. It writes the formal Bahasa Melayu report, attaches the PDF with the working, and opens Gmail addressed to HR or to JTKSM. The worker reads it, edits if they want, and presses Send. That's it.</div>
+</section>
+
+<!-- CASES -->
+<section class="s">
+  <div class="serif mid">And you can check your cases afterwards.</div>
+  <div class="cases fade d1">
+    <div class="ch"><span>My cases</span><span>Status</span></div>
+    <div class="cr"><div><b>Unpaid overtime · RM120.00</b><small>Report sent to JTKSM + HR · PDF saved</small></div><span class="st sent">Sent</span></div>
+    <div class="cr"><div><b>Offer letter · RM10,000 training bond</b><small>Question sent to HR</small></div><span class="st wait">Waiting for reply</span></div>
+    <div class="cr"><div><b>Freelance invoice · overdue</b><small>Draft ready, not sent yet</small></div><span class="st draft">Draft</span></div>
+  </div>
+  <div class="small fade d2" style="margin-top:26px">Every check stays on record, with the figures, the letter and where it went, ready for the follow-up.</div>
+  <div class="foot"><span>HAKKU</span><span></span></div>
+  <div class="sp">After sending, nothing disappears. Every case is kept: what was calculated, what letter was sent, to whom. When the boss replies, or doesn't, the worker comes back and picks up from here. [Example cases for illustration.]</div>
+</section>
+
+<!-- HONEST: ecosystem -->
+<section class="s black">
+  <div class="serif mid" style="max-width:1000px">We’re honest about today.</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:44px">
+    <div class="fade d1">
+      <div class="mono" style="color:#facc15;font-size:14px;letter-spacing:.1em">FULL FLOW TODAY</div>
+      <div class="serif" style="font-size:40px;margin-top:10px">JTKSM</div>
+      <div class="small" style="margin-top:10px">Hakku calculates, writes the report and opens it ready to send.</div>
+    </div>
+    <div class="fade d2">
+      <div class="mono" style="color:#8b887f;font-size:14px;letter-spacing:.1em">OTHER AGENCIES</div>
+      <div class="serif" style="font-size:40px;margin-top:10px">We show you where to go.</div>
+      <div class="chatmini">
+        <div class="u">I want to check my EPF.</div>
+        <div class="h">You can check your EPF balance on the official KWSP site: <span class="lnk">kwsp.gov.my ↗</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span></span></div>
+  <div class="sp">To be clear about what works today: the full report flow is built for JTKSM. For other agencies, the ecosystem isn't connected yet, so Hakku acts like a good front-desk staff member: it tells you exactly where to go. Ask "I want to check my EPF" and it gives you the official KWSP link. Connecting more agencies is our next step.</div>
+</section>
+
+<!-- 9 under hood -->
+<section class="s black">
+  <div style="position:absolute;left:96px;top:170px;right:96px">
+    <div class="serif big">ILMU reads.<br><span style="color:#facc15">Code counts.</span></div>
+    <div class="small fade d1" style="margin-top:34px;max-width:860px">YTL ILMU understands multilingual stories and pulls facts out of documents. Hakku cross-checks them with the user, then tested TypeScript rules do the maths. The AI never makes up the ringgit amounts.</div>
+    <div class="mono fade d2" style="margin-top:30px;font-size:18px;color:#e5e1d6">287 tests passing · 17 test files</div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>09</span></div>
+  <div class="sp">A contract can have several ringgit figures. A worker might mention hours worked and money already paid in the same sentence. ILMU gets each number into the right field; deterministic code does the calculation. That's why the submission build has 287 automated tests.</div>
+</section>
+
+<!-- 10 pilot -->
+<section class="s">
+  <div class="serif mid" style="max-width:900px">16 people used it.<br>Two of them changed it.</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:56px;margin-top:50px">
+    <div class="fade d1"><div class="quote">“Can I read this clause in Bahasa Melayu first?”</div><div class="arrow">→ BM / EN on every flagged clause</div></div>
+    <div class="fade d2"><div class="quote">“I want a copy after I close the app.”</div><div class="arrow">→ Print / Save PDF</div></div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>10</span></div>
+  <div class="sp">We piloted with 16 Malaysian users, workers and small-business owners. Two requests shaped what you can try today. We learned that a check has to survive beyond the chat window: you need to explain a figure, bring a question to HR, or keep a record.</div>
+</section>
+
+<!-- 11 close -->
+<section class="s navy">
+  <div style="position:absolute;left:96px;top:190px;right:96px">
+    <div class="serif mid" style="color:#cdd7f0">Next time someone hands you a contract,</div>
+    <div class="serif big" style="margin-top:10px">you won’t sign it blind.</div>
+    <div class="mono fade d1" style="margin-top:56px;font-size:26px;color:#facc15">hakku-pickmyright.netlify.app</div>
+    <div class="mono fade d1" style="margin-top:10px;font-size:15px;color:#8fa3d1">github.com/Evan-Lim/Hakku</div>
+  </div>
+  <div class="foot"><span>HAKKU</span><span>11</span></div>
+  <div class="sp">Gig riders checking payouts, freelancers chasing payments, small employers checking payroll: same approach. But it started with one contract I didn't dare sign. Hakku. Thank you.</div>
+</section>
+
+</div></div>
+<div id="notes"></div>
+<div id="hud"><span id="ct"></span><button id="pv">←</button><button id="nx">→</button><button id="nb">Notes (N)</button><button id="fb">Full (F)</button></div>
+<script>
+(()=>{
+const S=[...document.querySelectorAll('.s')],st=document.getElementById('stage');let c=0;
+const fit=()=>st.style.transform='scale('+Math.min(innerWidth/1280,innerHeight/720)+')';addEventListener('resize',fit);fit();
+function go(i){c=Math.max(0,Math.min(S.length-1,i));S.forEach((s,k)=>s.classList.toggle('on',k===c));
+ ct.textContent=(c+1)+' / '+S.length;bar.style.width=((c+1)/S.length*100)+'%';
+ const sp=S[c].querySelector('.sp');notes.textContent=sp?sp.textContent:'';
+ const f=S[c].querySelector('iframe[data-src]');if(f&&!f.src)f.src=f.dataset.src;
+ try{history.replaceState(null,'','#'+(c+1))}catch(e){}}
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;
+ if(['ArrowRight','PageDown',' '].includes(e.key)){e.preventDefault();go(c+1)}
+ else if(['ArrowLeft','PageUp'].includes(e.key)){e.preventDefault();go(c-1)}
+ else if(e.key.toLowerCase()==='n')notes.classList.toggle('show');
+ else if(e.key.toLowerCase()==='f')fs();});
+const fs=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen();
+pv.onclick=()=>go(c-1);nx.onclick=()=>go(c+1);nb.onclick=()=>notes.classList.toggle('show');fb.onclick=fs;
+let tx=null;document.addEventListener('touchstart',e=>tx=e.touches[0].clientX,{passive:true});
+document.addEventListener('touchend',e=>{if(tx==null)return;const d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>50)go(c+(d<0?1:-1));tx=null});
+const R=document.getElementById('r'),Hh=document.getElementById('h');
+function calc(){const r=parseFloat(R.value)||0,h=parseFloat(Hh.value)||0,t=r*1.5*h;
+ document.getElementById('t').textContent='RM'+t.toFixed(2);
+ bm.textContent=`…bayaran kerja lebih masa sebanyak ${h} jam masih belum dibayar. Berdasarkan kadar RM${r.toFixed(2)} sejam × 1.5, jumlah tertunggak ialah RM${t.toFixed(2)}.`}
+R.oninput=Hh.oninput=calc;
+S.forEach((s,k)=>{const f=s.querySelector('.foot span:last-child');if(f)f.textContent=String(k+1).padStart(2,'0')});
+const sb=document.getElementById('sendBtn');sb.onclick=()=>{sb.textContent='Sent ✓';sb.classList.add('done')};
+const n=parseInt(location.hash.slice(1),10);go(isNaN(n)?0:n-1);
+})();
+</script>
+</body>
+</html>
