@@ -33,6 +33,7 @@ import type { AgentCaseType, AgentQuestion, AgentRequest, AgentResponse } from "
 import { callIlmuAsr, callIlmuStatus, callIlmuTts } from "@/lib/ilmu/browserBridge";
 import { createRecognizer, speak, speechLangFor, stopSpeaking } from "@/components/agent/speech";
 import { SCENE_SVG } from "./scene";
+import { attachmentsThatFit, gmailConfigured, JTKSM_EMAIL, linkGmail, linkIsFresh, loadGmailLink, preloadGmail, sendGmail, unlinkGmail, type GmailLink } from "./gmail";
 
 type Lc = "en" | "ms";
 type Stage = "listen" | "ask" | "read" | "law" | "calc" | "write" | "confirm";
@@ -40,7 +41,7 @@ type Mode = null | "contract" | "complaint";
 type Cap = { w: "h" | "u"; text: string; audio?: string };
 type Chip = { label: string; act?: "upload" | "sample" | "paste" | "signed" | "new" | "contract" | "pay"; value?: string };
 type Doc = { id: number; name: string; size: number; kind: "contract" | "payslip" | "other"; url: string | null; file?: File; textContent?: string };
-type Pending = { kind: "gmail" | "mail" | "copy" | "portal" | "lapor"; target: "hr" | "report" | "complaint" } | null;
+type Pending = { kind: "gmail" | "mail" | "copy" | "portal" | "lapor" | "send"; target: "hr" | "report" | "complaint" } | null;
 type SpeechLang = "auto" | "ms" | "en" | "zh" | "ta";
 
 const RATES = [0.75, 1, 1.25, 1.5];
@@ -123,6 +124,18 @@ const T = {
     dH: "Your details (fills in the [brackets] in the letter)", dName: "Your full name (as in MyKad)", dCo: "Company / employer name", dPhone: "Phone number",
     mLeft: (xs: string) => `Still blank: ${xs}. Fill these in before you send.`,
     mailApp: "Open in email app", otherApp: "Use another email app",
+    gLink: "Link my Gmail to send automatically", gLinked: (e: string) => `Sending from ${e}`, gUnlink: "Unlink",
+    gWhy: "Hakku can only send e-mails you approve. It cannot read your inbox.",
+    gSend: "Send now from my Gmail", gSendJtksm: "Send to JTKSM now", gSending: "Sending…",
+    gSent: (to: string) => `Sent to ${to}. A copy is in your Gmail Sent folder.`,
+    gFail: (why: string) => `Could not send: ${why}. Try again, or use Open in Gmail.`,
+    gExpired: "Your Gmail link expired. Tap Link my Gmail again, then Send.",
+    gPopup: "Google sign-in was closed or blocked. Allow pop-ups for this site and try again.",
+    gWait: "Google sign-in is still loading. Tap again in a second.",
+    govTo: "JTKSM's official complaint e-mail. You can change it to your state JTK office.",
+    gAttach: (n: number) => `${n} uploaded document${n === 1 ? "" : "s"} will be attached as evidence.`,
+    mSend: (to: string, from: string) => `Hakku will send this e-mail now from ${from} to ${to}. It is really sent: you cannot undo it.`,
+    mFill: "Fill in your name and the other [brackets] before sending this to a government office.",
     emptyFile: "That file is empty. Please upload the full document, or paste the text.",
     pickRole: "Tap the one that fits you below, or tell me a bit more, for example \"I'm a full-time cashier\" or \"I deliver for Grab\".",
     noMatch2: "I still need numbers to work it out. For example: \"basic RM2,000, 10 hours OT not paid\", \"boss cut RM50 for being late\" or \"2 months salary not paid\". You can also just ask me a question.",
@@ -145,7 +158,7 @@ const T = {
     wfw: "Copy and open Working for Workers (JTKSM)", lapor: "Prepare the JTKSM report",
     owedNow: "Owed now", later: "Possible later, not in the total", total: "Total owed now", how: "How we worked it out",
     mTitle: "Check before sending", mCheck: "I have checked that the details are correct", cancel: "Cancel", go: "Continue",
-    mText: { gmail: "This opens a Gmail draft. Nothing is sent until you press Send in Gmail.", mail: "This opens a draft in your email app. Nothing is sent until you press Send there.", copy: "This copies the text so you can paste it into WhatsApp.", portal: "This copies your report and opens the JTKSM Working for Workers portal. You log in and submit it yourself.", lapor: "This opens the JTKSM report page with your case filled in." },
+    mText: { gmail: "This opens a Gmail draft. Nothing is sent until you press Send in Gmail.", mail: "This opens a draft in your email app. Nothing is sent until you press Send there.", copy: "This copies the text so you can paste it into WhatsApp.", portal: "This copies your report and opens the JTKSM Working for Workers portal. You log in and submit it yourself.", lapor: "This opens the JTKSM report page with your case filled in.", send: "" },
     sent: "Done. I've saved this case to My cases and I'll show you when to follow up.",
     copied: "Copied. Paste it into WhatsApp or the form.",
     noCases: "No cases yet. They appear here after you send something.",
@@ -228,6 +241,18 @@ const T = {
     dH: "Butiran anda (mengisi [kurungan] dalam surat)", dName: "Nama penuh (seperti dalam MyKad)", dCo: "Nama syarikat / majikan", dPhone: "Nombor telefon",
     mLeft: (xs: string) => `Masih kosong: ${xs}. Isi sebelum menghantar.`,
     mailApp: "Buka dalam aplikasi e-mel", otherApp: "Guna aplikasi e-mel lain",
+    gLink: "Pautkan Gmail saya untuk hantar terus", gLinked: (e: string) => `Dihantar daripada ${e}`, gUnlink: "Nyahpaut",
+    gWhy: "Hakku hanya boleh menghantar e-mel yang anda luluskan. Ia tidak boleh membaca peti masuk anda.",
+    gSend: "Hantar sekarang dari Gmail saya", gSendJtksm: "Hantar kepada JTKSM sekarang", gSending: "Menghantar…",
+    gSent: (to: string) => `Dihantar kepada ${to}. Salinan ada dalam folder Dihantar Gmail anda.`,
+    gFail: (why: string) => `Tidak dapat dihantar: ${why}. Cuba lagi, atau guna Buka dalam Gmail.`,
+    gExpired: "Pautan Gmail anda telah tamat. Tekan Pautkan Gmail sekali lagi, kemudian Hantar.",
+    gPopup: "Log masuk Google ditutup atau disekat. Benarkan pop-up untuk laman ini dan cuba lagi.",
+    gWait: "Log masuk Google masih dimuatkan. Tekan sekali lagi sebentar lagi.",
+    govTo: "E-mel aduan rasmi JTKSM. Anda boleh tukar kepada pejabat JTK negeri anda.",
+    gAttach: (n: number) => `${n} dokumen yang dimuat naik akan dilampirkan sebagai bukti.`,
+    mSend: (to: string, from: string) => `Hakku akan menghantar e-mel ini sekarang daripada ${from} kepada ${to}. Ia betul-betul dihantar dan tidak boleh dibatalkan.`,
+    mFill: "Isi nama anda dan [kurungan] lain sebelum menghantar ini kepada pejabat kerajaan.",
     emptyFile: "Fail itu kosong. Sila muat naik dokumen penuh, atau tampal teksnya.",
     pickRole: "Tekan pilihan yang sesuai di bawah, atau ceritakan sedikit lagi, contohnya \"saya juruwang sepenuh masa\" atau \"saya rider Grab\".",
     noMatch2: "Saya masih perlukan nombor untuk mengira. Contohnya: \"gaji pokok RM2,000, OT 10 jam tak dibayar\", \"bos potong RM50 sebab lewat\" atau \"gaji 2 bulan tak dibayar\". Anda juga boleh tanya soalan.",
@@ -250,7 +275,7 @@ const T = {
     wfw: "Salin dan buka Working for Workers (JTKSM)", lapor: "Sediakan laporan JTKSM",
     owedNow: "Patut dibayar sekarang", later: "Mungkin kemudian, tidak dalam jumlah", total: "Jumlah patut dibayar sekarang", how: "Cara kiraan",
     mTitle: "Semak sebelum hantar", mCheck: "Saya telah menyemak bahawa butiran adalah betul", cancel: "Batal", go: "Teruskan",
-    mText: { gmail: "Ini membuka draf Gmail. Tiada apa dihantar sehingga anda tekan Hantar dalam Gmail.", mail: "Ini membuka draf dalam aplikasi e-mel anda. Tiada apa dihantar sehingga anda tekan Hantar di sana.", copy: "Ini menyalin teks supaya anda boleh tampal dalam WhatsApp.", portal: "Ini menyalin laporan anda dan membuka portal Working for Workers JTKSM. Anda log masuk dan hantar sendiri.", lapor: "Ini membuka halaman laporan JTKSM dengan kes anda telah diisi." },
+    mText: { gmail: "Ini membuka draf Gmail. Tiada apa dihantar sehingga anda tekan Hantar dalam Gmail.", mail: "Ini membuka draf dalam aplikasi e-mel anda. Tiada apa dihantar sehingga anda tekan Hantar di sana.", copy: "Ini menyalin teks supaya anda boleh tampal dalam WhatsApp.", portal: "Ini menyalin laporan anda dan membuka portal Working for Workers JTKSM. Anda log masuk dan hantar sendiri.", lapor: "Ini membuka halaman laporan JTKSM dengan kes anda telah diisi.", send: "" },
     sent: "Selesai. Saya simpan kes ini dalam Kes saya dan akan beritahu bila perlu susulan.",
     copied: "Disalin. Tampal dalam WhatsApp atau borang.",
     noCases: "Belum ada kes. Kes muncul di sini selepas anda menghantar sesuatu.",
@@ -388,6 +413,11 @@ export default function HakkuDesk() {
   const [answers, setAnswers] = useState<AgentRequest["answers"]>({});
   const [question, setQuestion] = useState<AgentQuestion | null>(null);
   const [emailTo, setEmailTo] = useState("");
+  // Reports go to JTKSM by default; HR letters go to whatever the user types.
+  const [govTo, setGovTo] = useState(JTKSM_EMAIL);
+  const [gLink, setGLink] = useState<GmailLink | null>(null);
+  const [gSending, setGSending] = useState(false);
+  const [gSentTo, setGSentTo] = useState<Partial<Record<"hr" | "report" | "complaint", string>>>({});
   const [details, setDetails] = useState({ name: "", co: "", phone: "" });
   const [pending, setPending] = useState<Pending>(null);
   const [checked, setChecked] = useState(false);
@@ -486,6 +516,8 @@ export default function HakkuDesk() {
       /* storage blocked */
     }
     setCases(sortCases(loadCases()));
+    setGLink(loadGmailLink());
+    void preloadGmail().catch(() => undefined);
     if (window.innerWidth <= 900) setSideOpen(false);
     callIlmuStatus()
       .then((s) => {
@@ -674,6 +706,8 @@ export default function HakkuDesk() {
     setAnswers({});
     setQuestion(null);
     setEmailTo("");
+    setGovTo(JTKSM_EMAIL);
+    setGSentTo({});
     setPasteText("");
     setVisited([]);
     setFlippedCards({});
@@ -1589,6 +1623,29 @@ export default function HakkuDesk() {
   const bodyFor = (target: "hr" | "report" | "complaint") => (target === "hr" ? hrBody : target === "report" ? contractReportBody : agentReportBody);
   const fullText = (target: "hr" | "report" | "complaint") => (target === "hr" ? hrBody : `Perkara: ${subjectFor(target)}\n\n${bodyFor(target)}`);
 
+  const toFor = (target: "hr" | "report" | "complaint") => (target === "hr" ? emailTo : govTo);
+  // Uploaded payslips / contracts go with the report to JTKSM as evidence (not with HR questions).
+  const evidence = attachmentsThatFit(docs.filter((d) => d.file).map((d) => ({ name: d.name, file: d.file as File })));
+  const gmailError = (e: unknown) => {
+    const m = e instanceof Error ? e.message : "";
+    if (m === "expired") {
+      setGLink(null);
+      return t.gExpired;
+    }
+    if (/popup/.test(m)) return t.gPopup;
+    if (m === "gis-not-ready" || m === "gis-load") return t.gWait;
+    return t.gFail(m || "error");
+  };
+  // Must run straight from the click: Google's popup is blocked if it opens after an await.
+  const connectGmail = () => {
+    linkGmail(gLink?.email)
+      .then((l) => {
+        setGLink(l);
+        showToast(t.gLinked(l.email));
+      })
+      .catch((e) => showToast(gmailError(e)));
+  };
+
   const confirmSend = async () => {
     if (!pending) return;
     const { kind, target } = pending;
@@ -1598,7 +1655,7 @@ export default function HakkuDesk() {
     const text = fullText(target);
     if (kind === "gmail" || kind === "mail") {
       // Phones: the default mail app (Gmail app on most Android phones). Desktop: Gmail in the browser.
-      const draft = { to: emailTo, subject: subjectFor(target), body: bodyFor(target) };
+      const draft = { to: toFor(target), subject: subjectFor(target), body: bodyFor(target) };
       const url = kind === "mail" || coarse ? buildMailtoUrl(draft) : buildGmailComposeUrl(draft);
       if (url) {
         if (url.startsWith("mailto:")) window.location.href = url;
@@ -1612,6 +1669,25 @@ export default function HakkuDesk() {
       }
       showToast(t.copied);
       if (kind === "portal") window.open(WFW_URL, "_blank", "noopener,noreferrer");
+    } else if (kind === "send") {
+      // Really sends, from the user's own Gmail. Failures stop here, so nothing is tracked as sent.
+      const to = toFor(target);
+      if (!linkIsFresh(gLink)) {
+        setGLink(null);
+        showToast(t.gExpired);
+        return;
+      }
+      setGSending(true);
+      try {
+        await sendGmail(gLink, { to, subject: subjectFor(target), body: bodyFor(target), attachments: target === "hr" ? [] : evidence });
+      } catch (e) {
+        setGSending(false);
+        showToast(gmailError(e));
+        return;
+      }
+      setGSending(false);
+      setGSentTo((x) => ({ ...x, [target]: to }));
+      showToast(t.gSent(to));
     } else if (kind === "lapor" && agent) {
       const pack = buildJtksmReportPack(agent);
       if (pack) {
@@ -1619,8 +1695,9 @@ export default function HakkuDesk() {
         router.push("/lapor");
       }
     }
-    const isMail = kind === "gmail" || kind === "mail";
-    const channel: TrackChannel = target === "hr" ? (isMail ? "email" : "wa") : isMail && target === "complaint" ? "email" : "jtk";
+    const isMail = kind === "gmail" || kind === "mail" || kind === "send";
+    const toLabour = kind === "send" && /@mohr\.gov\.my$/i.test(toFor(target));
+    const channel: TrackChannel = target === "hr" ? (isMail ? "email" : "wa") : toLabour ? "jtk" : isMail && target === "complaint" ? "email" : "jtk";
     const perkara = target === "hr" ? (L === "ms" ? "Semakan kontrak: soalan kepada HR" : "Contract check: questions to HR") : subjectFor(target);
     const total = target === "complaint" ? agent?.totalRm ?? 0 : 0;
     // Sending the same case by Gmail, WhatsApp and JTKSM is still one case in My cases.
@@ -1629,6 +1706,8 @@ export default function HakkuDesk() {
     say(S().sent);
   };
 
+  // A report with "[nama penuh]" still in it must not go to a government office for real.
+  const sendBlocked = !!pending && pending.kind === "send" && pending.target !== "hr" && blanks(pending.target).length > 0;
   const ask = (kind: NonNullable<Pending>["kind"], target: NonNullable<Pending>["target"]) => {
     setChecked(false);
     setPending({ kind, target });
@@ -1642,13 +1721,57 @@ export default function HakkuDesk() {
       <input type="email" inputMode="email" autoComplete="email" value={emailTo} placeholder={t.toPh} onChange={(e) => setEmailTo(e.target.value)} />
     </label>
   );
+  const govField = (
+    <>
+      <label className="hkd-to">
+        <span>{t.to}</span>
+        <input type="email" inputMode="email" autoComplete="off" value={govTo} placeholder={JTKSM_EMAIL} onChange={(e) => setGovTo(e.target.value)} />
+      </label>
+      <p className="rnote">{t.govTo}</p>
+    </>
+  );
   const sendBox = (target: "hr" | "report" | "complaint", toInDraft = false) => {
-    const gmailOk = isValidEmail(emailTo);
+    const to = toFor(target);
+    const gmailOk = isValidEmail(to);
+    const live = linkIsFresh(gLink) ? gLink : null;
+    const linked = !!live;
+    const sentTo = gSentTo[target];
     return (
       <div className="hkd-send">
-        {!toInDraft && toField}
+        {!toInDraft && (target === "hr" ? toField : govField)}
+        {gmailConfigured() && (
+          <div className="hkd-glink">
+            {live ? (
+              <p className="hkd-glinked">
+                <span>✓ {t.gLinked(live.email)}</span>
+                <button
+                  type="button"
+                  className="hkd-linkbtn"
+                  onClick={() => {
+                    unlinkGmail(live);
+                    setGLink(null);
+                  }}
+                >
+                  {t.gUnlink}
+                </button>
+              </p>
+            ) : (
+              <button type="button" className="g" onClick={connectGmail}>
+                {t.gLink}
+              </button>
+            )}
+            <p className="rnote">{t.gWhy}</p>
+          </div>
+        )}
+        {linked && (
+          <button type="button" className="g" disabled={!gmailOk || gSending} onClick={() => ask("send", target)}>
+            {gSending ? t.gSending : target !== "hr" && to.trim().toLowerCase() === JTKSM_EMAIL ? t.gSendJtksm : t.gSend}
+          </button>
+        )}
+        {linked && target !== "hr" && evidence.length > 0 && <p className="rnote">{t.gAttach(evidence.length)}</p>}
+        {sentTo && <p className="hkd-gsent">✓ {t.gSent(sentTo)}</p>}
         <div className="ract hkd-ract">
-          <button type="button" className="g" disabled={!gmailOk} onClick={() => ask(coarse ? "mail" : "gmail", target)}>
+          <button type="button" className={linked ? "p" : "g"} disabled={!gmailOk} onClick={() => ask(coarse ? "mail" : "gmail", target)}>
             {coarse ? t.mailApp : t.gmail}
           </button>
           {!gmailOk && <p className="rnote">{t.emailNeed}</p>}
@@ -2372,8 +2495,9 @@ export default function HakkuDesk() {
       <div className={`modal${pending ? " show" : ""}`} role="dialog" aria-modal="true" aria-labelledby="hkd-mt">
         <div className="dlg">
           <h3 id="hkd-mt">{t.mTitle}</h3>
-          <p>{pending ? t.mText[pending.kind] : ""}</p>
+          <p>{pending ? (pending.kind === "send" ? t.mSend(toFor(pending.target), gLink?.email ?? "") : t.mText[pending.kind]) : ""}</p>
           {pending && blanks(pending.target).length > 0 && <p className="hkd-warn">{t.mLeft(blanks(pending.target).join(", "))}</p>}
+          {sendBlocked && <p className="hkd-warn">{t.mFill}</p>}
           <label>
             <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
             <span>{t.mCheck}</span>
@@ -2382,7 +2506,7 @@ export default function HakkuDesk() {
             <button className="c" type="button" onClick={() => setPending(null)}>
               {t.cancel}
             </button>
-            <button className="ok" type="button" disabled={!checked} onClick={() => void confirmSend()}>
+            <button className="ok" type="button" disabled={!checked || sendBlocked || gSending} onClick={() => void confirmSend()}>
               {t.go}
             </button>
           </div>

@@ -731,3 +731,9 @@
   .hkd .paper .hkd-print-body{border-top:0;padding:8px 0}
   .hkd .hkd-sheet,.hkd .hkd-draft,.hkd .paper{box-shadow:none!important;break-inside:avoid-page;border:1px solid #cbd5e1!important}
 }
+/* Link Gmail + send for real */
+.hkd .hkd-glink{display:grid;gap:4px}
+.hkd .hkd-glink .rnote{margin-top:0}
+.hkd .hkd-glinked{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0;font-size:14px;font-weight:600;color:var(--ink)}
+.hkd .hkd-gsent{margin:0;padding:10px 12px;border-radius:12px;background:#e8f7ee;color:#11703d;font-size:14px;font-weight:600}
+.hkd.dark .hkd-gsent{background:#12321f;color:#7fe0a5}
