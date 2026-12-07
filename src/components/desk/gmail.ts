@@ -8,7 +8,10 @@
 /** JTKSM's official complaint e-mail (jtksm.mohr.gov.my → Services → Labour complaint). */
 export const JTKSM_EMAIL = "jtksm@mohr.gov.my";
 
-const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ?? "";
+// Hakku's own Google OAuth web client (Cloud project "Hakku"). An OAuth client ID is public by design, so it
+// can live in the code; NEXT_PUBLIC_GOOGLE_CLIENT_ID overrides it for another deployment.
+const DEFAULT_CLIENT_ID = "513555424247-8t0h6ap82nv7m4t04g6ng6gmt3f79jk2.apps.googleusercontent.com";
+const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || DEFAULT_CLIENT_ID;
 const SCOPES = "https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/userinfo.email";
 const GIS_SRC = "https://accounts.google.com/gsi/client";
 const STORE_KEY = "hakku.gmailLink.v1";
